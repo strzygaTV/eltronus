@@ -1,15 +1,15 @@
 # NAPIERDALATOR™ – Eltronus
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has an English version (button "Language / skin"), a modern skin, a pedalboard with 23 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.6.4/NAPIERDALATOR_Eltronus_1.6.4.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has an English version (button "Language / skin"), a modern skin, a pedalboard with 23 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.6.5/NAPIERDALATOR_Eltronus_1.6.5.zip)**, unpack it and read `README_EN.txt`.
 
 **Wzmacniacz gitarowy do death metalu z automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 1.6.4** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 1.6.5** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.6.4.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.6.4/NAPIERDALATOR_Eltronus_1.6.4.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.6.5.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.6.5/NAPIERDALATOR_Eltronus_1.6.5.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `48d3adb61a6adfb84f1d0331a49a10325b2cf672ad1c2d958a8c86ba96952529`
+Suma kontrolna SHA-256 pliku ZIP: `d682e3591908ea42e09c5fc81a58ed279ae2e3df007d6a4cf82045b6baf4a289`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -86,6 +86,8 @@ Specjalne pozdrowienia dla: Kurczak Niszczyciel, Death Reich, Imprecation, Salig
 ## Podoba się?
 
 Zaobserwuj **FEKALIA DIABŁA** na Facebooku – to najlepsze podziękowanie: https://www.facebook.com/share/1BoDjJRAUF/
+
+☕ Program jest i zostanie darmowy. Jeśli Ci się przydał, możesz **postawić autorowi kawę**: https://buycoffee.to/strzygatv
 Tam też zgłaszaj pomysły.
 
 ## Zgłaszanie błędów
@@ -104,6 +106,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **1.6.5** (13.12.2026) – przycisk **„Postaw kawę”** (otwiera buycoffee.to/strzygatv w przeglądarce). Dobrowolne, program jest i zostanie darmowy. Brzmienia bez zmian.
 - **1.6.4** (13.12.2026) – **nowe, opisowe nazwy brzmień** (np. „Sprzęt: brytyjski crunch lampowy”, „STYL: czołg”). Same brzmienia bez zmian, kolejność na liście ta sama.
 - **1.6.3** (12.12.2026) – **stroik z wyborem wzorca stroju:** A = 440 Hz, 432 Hz i inne (415, 430, 435, 438, 442, 444, 446), wybór jest zapamiętywany. Wszystkie stroje sprawdzone nuta po nucie.
 - **1.6.2** (12.12.2026) – dopisek „Jedyne oryginalne źródło”. Nowy ekran powitalny: kartka ze zdjęciem wypalona jak wyjęta z ognia, popiół, w tle koncert. Brzmienia bez zmian.
