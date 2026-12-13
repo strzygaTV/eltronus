@@ -8,7 +8,7 @@
 #include ELT_PRE
 #include <cstdio>
 using namespace juce;
-static const double SR = 48000.0;
+static double SR = 48000.0;
 // syntetyczna gitara DI (Karplus-Strong z tlumieniem dloni), strój B
 static void pluck (std::vector<float>& out, int start, double f, double dur, float amp, float damp, Random& rnd)
 {
@@ -53,6 +53,41 @@ int main (int argc, char** argv)
         std::vector<float> in (mb.getSize() / sizeof (float)); std::memcpy (in.data(), mb.getData(), in.size() * sizeof (float)); in.resize ((in.size() + 511) / 512 * 512, 0.0f);
         const int pi = jlimit (0, elt::kNumPresets - 1, String (argv[4]).getIntValue()); elt::Engine e; setup (e, elt::kPresets[pi]); auto y = run (e, in);
         File o (argv[3]); o.deleteFile(); o.appendData (y.data(), y.size() * sizeof (float)); std::printf ("%s: %d probek\n", elt::kPresets[pi].name, (int) y.size()); return 0;
+    }
+    if (argc >= 2 && String (argv[1]) == "--sr")                                      // --sr: to samo granie (liczone wzorem, wiec identyczne) przy roznych czestotliwosciach probkowania; pasma powinny wyjsc takie same
+    {
+        const double rates[5] = { 48000.0, 44100.0, 88200.0, 96000.0, 192000.0 }; const double edges[9] = { 0, 80, 250, 800, 2500, 5000, 8000, 12000, 20000 };
+        std::printf ("ZGODNOSC MIEDZY CZESTOTLIWOSCIAMI PROBKOWANIA (roznica w dB wzgledem 48 kHz; idealnie 0.0)\n%-34s %6s | %5s %5s %5s %5s %5s %5s %5s %5s | %s\n", "preset / sr", "RMS", "<80", "-250", "-800", "-2k5", "-5k", "-8k", "-12k", "-20k", "atak/wybrz.");
+        double worst = 0, worstHi = 0;
+        for (int pi : { 0, 5, 12, 19, 27, 33, elt::kNumPresets - 1 - 9 })
+        {
+            double ref[10] {};
+            for (int ri = 0; ri < 5; ++ri)
+            {
+                SR = rates[ri]; const int n = (int) (SR * 4.0); std::vector<float> x ((size_t) ((n + 511) / 512 * 512), 0.0f);
+                for (int note = 0; note < 8; ++note)                                    // 4 stlumione uderzenia + 4 dlugie akordy, struna = suma harmonicznych z zanikiem
+                {
+                    const double t0 = 0.1 + (note < 4 ? note * 0.2 : 0.9 + (note - 4) * 0.7), tau = note < 4 ? 0.05 : 0.6; const int i0 = (int) std::lround (t0 * SR);
+                    for (double f0 : { 61.74, 92.5, 123.47 }) for (int k = 1; k * f0 < 6000.0; ++k)
+                    {
+                        const double a = 0.22 / std::pow ((double) k, 1.1), w = 2.0 * MathConstants<double>::pi * k * f0, tk = tau / (1.0 + 0.02 * k); const int len = (int) (jmin (0.69, tk * 9.0) * SR);
+                        for (int i = 0; i < len && i0 + i < n; ++i) { const double t = (double) i / SR; x[(size_t) (i0 + i)] += (float) (a * std::sin (w * t) * std::exp (-t / tk) * jmin (1.0, t * 800.0)); }
+                    }
+                }
+                elt::Engine e; elt::Preset p = elt::kPresets[pi]; p.gate = 0; setup (e, p); auto y = run (e, x);
+                int order = 15; while ((1 << order) < (int) (SR * 3.95)) ++order; std::vector<float> seg ((size_t) (1 << order), 0.0f); const int a0 = (int) (0.05 * SR); std::copy (y.begin() + a0, y.begin() + jmin ((int) y.size(), a0 + (int) (SR * 3.9)), seg.begin());
+                dsp::FFT f (order); std::vector<float> w ((size_t) (2 << order), 0.0f); std::copy (seg.begin(), seg.end(), w.begin()); f.performFrequencyOnlyForwardTransform (w.data());
+                double v[10] {}; const double bw = SR / (double) (1 << order);
+                for (int i = 1; i < (1 << order) / 2; ++i) { const double fr = i * bw, pw = (double) w[(size_t) i] * w[(size_t) i] / SR / (double) (1 << order); v[0] += pw; for (int b = 0; b < 8; ++b) if (fr >= edges[b] && fr < edges[b + 1]) v[1 + b] += pw; }
+                // dynamika: stosunek glosnosci pierwszych 30 ms dlugiego akordu do jego srodka (0.25-0.45 s)
+                const int c0 = (int) (1.0 * SR); v[9] = rmsDb (y.data() + c0, (int) (0.03 * SR)) - rmsDb (y.data() + c0 + (int) (0.25 * SR), (int) (0.2 * SR));
+                if (ri == 0) { std::copy (v, v + 10, ref); std::printf ("%-34.34s\n", elt::kPresets[pi].name); }
+                std::printf ("  %-32d %6.2f |", (int) SR, 10 * std::log10 (v[0] / ref[0]));
+                for (int b = 1; b <= 8; ++b) { const double d = 10 * std::log10 ((v[b] + 1e-30) / (ref[b] + 1e-30)); std::printf (" %5.2f", d); if (ri > 0) { if (b <= 6) worst = jmax (worst, std::abs (d)); else if (10 * std::log10 (ref[b] / ref[0] + 1e-30) > -45.0) worstHi = jmax (worstHi, std::abs (d)); } }
+                std::printf (" | %5.2f\n", v[9] - ref[9] * (ri == 0 ? 0.0 : 1.0));
+            }
+        }
+        std::printf ("NAJWIEKSZA ROZNICA do 8 kHz: %.2f dB, powyzej 8 kHz (gdzie slychac): %.2f dB\n", worst, worstHi); return 0;
     }
     const bool wav = argc > 1; auto x = riff (true);
     std::printf ("%-52s %6s %6s | %5s %5s %5s %5s %5s %5s %5s | %6s %s\n", "preset", "RMS", "peak", "<80", "-250", "-800", "-2k5", "-5k", "-8k", ">8k", "cisza", "bramka");

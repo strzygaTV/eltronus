@@ -52,6 +52,26 @@ struct Biquad                                                    // filtry wg "A
 
 //==============================================================================
 // Modele wzmacniacza (0-5 klasyczne, 6 = "NOKAUT")
+// Filtr liczony tak, jakby projekt mial 44,1/48 kHz, takze przy 88,2-192 kHz: M przeplecionych filtrow = H(z^M).
+// Dzieki temu barwa w pasmie slyszalnym jest identyczna przy kazdej czestotliwosci probkowania (zwykly filtr cyfrowy
+// przy 48 kHz tnie gore mocniej niz ten sam filtr przy 96 kHz, wiec to samo brzmienie wychodziloby jasniejsze).
+struct RateBiquad
+{
+    Biquad b[4]; int M = 1, ph = 0;
+    void setM (int m) { M = jlimit (1, 4, m); ph = 0; reset(); }
+    float process (float x) { const float y = b[ph].process (0, x); if (++ph >= M) ph = 0; return y; }
+    float process2 (float x, float& x2) { const float y = b[ph].process (0, x); x2 = b[ph].process (1, x2); if (++ph >= M) ph = 0; return y; }   // stereo (wlasna IR)
+    void reset() { for (auto& f : b) f.reset(); ph = 0; }
+    void spread() { for (int i = 1; i < 4; ++i) { b[i].b0 = b[0].b0; b[i].b1 = b[0].b1; b[i].b2 = b[0].b2; b[i].a1 = b[0].a1; b[i].a2 = b[0].a2; } }
+    void identity() { b[0].identity(); spread(); }
+    void peak (double sr, double f, double db, double q) { b[0].peak (sr, f, db, q); spread(); }
+    void lowShelf (double sr, double f, double db, double q = 0.707) { b[0].lowShelf (sr, f, db, q); spread(); }
+    void highShelf (double sr, double f, double db, double q = 0.707) { b[0].highShelf (sr, f, db, q); spread(); }
+    void highPass (double sr, double f, double q = 0.707) { b[0].highPass (sr, f, q); spread(); }
+    void lowPass (double sr, double f, double q = 0.707) { b[0].lowPass (sr, f, q); spread(); }
+};
+static int rateDiv (double sr) { return sr <= 50000.0 ? 1 : (sr <= 100000.0 ? 2 : 4); }            // 88,2/96 kHz -> 2, 176,4/192 kHz -> 4
+
 struct AmpModel { const char* name; int stages; float baseGain, bias, midDb, midHz; bool boost; };
 static const int kNumModels = 7;
 static const AmpModel kAmpModels[kNumModels] = {
@@ -458,9 +478,12 @@ public:
         mono.assign ((size_t) blockMax, 0.0f); mono2.assign ((size_t) blockMax, 0.0f);
         lpA = 1.0f - std::exp (-2.0f * MathConstants<float>::pi * 6000.0f / (float) (sr * osFactor)); dcR = 1.0f - 2.0f * MathConstants<float>::pi * 12.2f / (float) (sr * osFactor);
         gainSm = -1.0f; outSm = -1.0f; fadeIn = 0;
+        rateM = rateDiv (sr); for (auto* b : { &bassF, &midF, &trebF, &presF, &meatF, &fizzLp, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) b->setM (rateM);
+        imgLp[0].lowPass (sr, 21500.0, 0.5412); imgLp[1].lowPass (sr, 21500.0, 1.3066); imgLp[0].reset(); imgLp[1].reset();   // przy 88,2+ kHz: ucina odbicia widma powyzej slyszalnego pasma
+        sagUp = 1.0f - std::pow (1.0f - 0.002f, (float) (48000.0 / sr)); sagDn = 1.0f - std::pow (1.0f - 0.0004f, (float) (48000.0 / sr));   // ugiecie zasilacza: te same czasy przy kazdej czestotliwosci
         for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
-        cacheValid = false; sag = 0.0f; mode = 0; pwPrev = 0.0f; gate.prepare (sr); board.prepare (sr);
-        for (auto* b : { &tightHp, &boostF, &bassF, &midF, &trebF, &presF, &meatF, &fizzLp, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) b->reset();
+        cacheValid = false; sag = 0.0f; mode = 0; pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.prepare (sr); board.prepare (sr);
+        tightHp.reset(); boostF.reset(); for (auto* b : { &bassF, &midF, &trebF, &presF, &meatF, &fizzLp, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) b->reset();
     }
     // Wywolywac poza watkiem audio (watek wiadomosci). Kolumny wbudowane: IR liczona i wstawiana od razu. Wlasna IR: dsp::Convolution, stereo.
     void setCab (const CabSettings& s)
@@ -468,7 +491,9 @@ public:
         cabNow = s;
         if (s.cab == kCabNone) { mode = 0; return; }
         if (s.cab == kCabIR) { mode = userIR ? 2 : 0; return; }
-        cabConv.setIR (buildCabIR (s, sampleRate)); mode = 1;
+        const int M = rateDiv (sampleRate); auto h = buildCabIR (s, sampleRate / M);              // kolumna liczona jak przy 44,1/48 kHz...
+        if (M > 1) { std::vector<float> up (h.size() * (size_t) M, 0.0f); for (size_t i = 0; i < h.size(); ++i) up[i * (size_t) M] = h[i]; h.swap (up); }   // ...i rozsunieta = ta sama barwa
+        cabConv.setIR (h); mode = 1;
     }
     // Plik IR moze przyjsc z cudzego projektu albo presetu, dlatego: tylko zwykly plik dzwiekowy z dysku tego komputera
     // (zadnych adresow sieciowych - samo sprawdzenie takiej sciezki laczy sie z obcym serwerem), nie wiekszy niz 64 MB.
@@ -518,8 +543,8 @@ public:
     void startFade() { fadeLen = jmax (16, (int) (0.012 * sampleRate)); fadeIn = fadeLen; }      // 12 ms narastania (np. po przelaczeniu gitara/bas)
     void clearState()
     {
-        for (auto* f : { &meatF, &fizzLp, &tightHp, &boostF, &bassF, &midF, &trebF, &presF, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) f->reset();
-        eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; pwPrev = 0; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
+        tightHp.reset(); boostF.reset(); imgLp[0].reset(); imgLp[1].reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) f->reset();
+        eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
     }
     int recoveries = 0;
 private:
@@ -555,17 +580,18 @@ private:
         for (int i = 0; i < n; ++i)
         {
             float y = mono[(size_t) i];
-            y = bassF.process (0, y); y = midF.process (0, y); y = trebF.process (0, y); y = presF.process (0, y);
-            y = meatF.process (0, y);
-            const float aY = std::abs (y); sag += (aY - sag) * (aY > sag ? 0.002f : 0.0004f);
+            y = bassF.process (y); y = midF.process (y); y = trebF.process (y); y = presF.process (y);
+            y = meatF.process (y);
+            const float aY = std::abs (y); sag += (aY - sag) * (aY > sag ? sagUp : sagDn);
             const float drv = (elt ? 1.6f : 1.15f) / (1.0f + (elt ? 0.15f : 0.45f) * sag);
             if (elt) { const float v = y * drv; y = v / std::pow (1.0f + std::pow (std::abs (v), 6.0f), 1.0f / 6.0f); }
             else
             {   // tanh z wygladzaniem antyaliasingowym (ADAA 1. rzedu): srednia z funkcji pierwotnej ln(cosh) miedzy probkami
-                const float v = y * drv, dv = v - pwPrev;
-                y = std::abs (dv) < 1.0e-4f ? std::tanh (0.5f * (v + pwPrev)) : (lnCosh (v) - lnCosh (pwPrev)) / dv; pwPrev = v;
+                // Przy 88,2-192 kHz srednia liczona z tego samego odcinka czasu co przy 44,1/48 kHz (probka sprzed rateM probek) - ta sama barwa gory.
+                const float v = y * drv, vp = pwHist[pwPos], dv = v - vp;
+                y = std::abs (dv) < 1.0e-4f ? std::tanh (0.5f * (v + vp)) : (lnCosh (v) - lnCosh (vp)) / dv; pwHist[pwPos] = v; if (++pwPos >= rateM) pwPos = 0;
             }
-            y = fizzLp.process (0, y);
+            y = fizzLp.process (y);
             mono[(size_t) i] = y;
         }
         const int md = mode.load();
@@ -580,8 +606,9 @@ private:
         for (int i = 0; i < n; ++i)
         {
             float y = mono[(size_t) i], y2 = md == 2 ? mono2[(size_t) i] : y;
-            for (auto& f : lcF) { y = f.process (0, y); if (md == 2) y2 = f.process (1, y2); }
-            for (auto& f : hcF) { y = f.process (0, y); if (md == 2) y2 = f.process (1, y2); }
+            for (auto& f : lcF) y = f.process2 (y, y2);
+            for (auto& f : hcF) y = f.process2 (y, y2);
+            if (rateM > 1) for (auto& f : imgLp) { y = f.process (0, y); y2 = f.process (1, y2); }
             if (md != 2) y2 = y;
             const float outGain = og0 + dOg * (float) (i + 1);
             l[i] = y * outGain; if (r != nullptr) r[i] = y2 * outGain;
@@ -604,10 +631,10 @@ private:
     {
         const float cur[11] = { p.gain, p.bass, p.mid, p.treble, p.presence, p.tight, (float) p.model, p.lowCut, p.highCut, 0, 0 };
         if (cacheValid && std::equal (cur, cur + 9, cache)) return;
-        std::copy (cur, cur + 9, cache); cacheValid = true; const double sr = sampleRate; const int mi = jlimit (0, kNumModels - 1, p.model); const auto& m = kAmpModels[mi];
+        std::copy (cur, cur + 9, cache); cacheValid = true; const double sr = sampleRate / rateM, srFull = sampleRate; const int mi = jlimit (0, kNumModels - 1, p.model); const auto& m = kAmpModels[mi];
         bassF.lowShelf (sr, 100.0, (p.bass - 5.0) * 2.4); midF.peak (sr, m.midHz, (p.mid - 5.0) * 2.4 + m.midDb, 0.9);
         trebF.highShelf (sr, 3200.0, (p.treble - 5.0) * 2.4); presF.highShelf (sr, 6500.0, (p.presence - 5.0) * 2.4, 0.5);
-        tightHp.highPass (sr, 60.0 + 18.0 * p.tight); boostF.peak (sr, 800.0, 5.0, 0.9);
+        tightHp.highPass (srFull, 60.0 + 18.0 * p.tight); boostF.peak (srFull, 800.0, 5.0, 0.9);
         if (mi == 5) { meatF.lowShelf (sr, 100.0, 4.0); fizzLp.lowPass (sr, 12500.0); }
         else if (mi == 6) { meatF.peak (sr, 190.0, 3.5, 0.7); fizzLp.lowPass (sr, 9000.0); }            // NOKAUT: wiecej "miesa" 150-250 Hz, mniej zgrzytu
         else { meatF.peak (sr, 170.0, mi == 0 ? 1.0 : 2.5, 0.8); fizzLp.lowPass (sr, 9500.0); }
@@ -617,8 +644,8 @@ private:
     }
     double sampleRate = 48000.0; int blockMax = 2048; bool cacheValid = false; float cache[11] {};
     std::atomic<int> mode { 0 }; bool userIR = false; PartConv cabConv;
-    float sag = 0.0f, pwPrev = 0.0f; Biquad meatF, fizzLp; float lpA = 0.1f, dcR = 0.9998f, gainSm = -1.0f, outSm = -1.0f, dcX[4] {}, dcY[4] {}, lp[4] {};
-    Biquad tightHp, boostF, bassF, midF, trebF, presF, lcF[2], hcF[2]; std::vector<float> mono, mono2;
+    float sag = 0.0f, pwHist[4] {}, sagUp = 0.002f, sagDn = 0.0004f; int rateM = 1, pwPos = 0; RateBiquad meatF, fizzLp; Biquad imgLp[2]; float lpA = 0.1f, dcR = 0.9998f, gainSm = -1.0f, outSm = -1.0f, dcX[4] {}, dcY[4] {}, lp[4] {};
+    Biquad tightHp, boostF; RateBiquad bassF, midF, trebF, presF, lcF[2], hcF[2]; std::vector<float> mono, mono2;
     dsp::Oversampling<float> os8, os4, os2; dsp::Oversampling<float>* os = &os8; int osFactor = 8, fadeIn = 0, fadeLen = 512; dsp::Convolution conv;
 };
 } // namespace elt

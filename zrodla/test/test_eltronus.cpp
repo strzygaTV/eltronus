@@ -212,6 +212,21 @@ int main (int argc, char** argv)
             bool fin = true; for (int s = 0; s < o.getNumSamples(); ++s) fin = fin && std::isfinite (o.getSample (0, s));
             check (fin && rmsDb (o.getReadPointer (0), o.getNumSamples()) > -40, String (rate / 1000.0, 1) + " kHz, bufor " + String (bs) + ": dziala");
         }
+    for (int pi : { 0, 19 })                                                              // ta sama barwa przy kazdej czestotliwosci probkowania (akord liczony wzorem, wiec identyczny)
+    {
+        double ref[3] {};
+        for (double rate : { 48000.0, 96000.0, 192000.0 })
+        {
+            const int n = (int) (rate * 2.0); AudioBuffer<float> g (1, n); g.clear();
+            for (double f0 : { 61.74, 92.5, 123.47 }) for (int k = 1; k * f0 < 6000.0; ++k)
+            { const double a = 0.2 / std::pow ((double) k, 1.1), w = 2.0 * MathConstants<double>::pi * k * f0 / rate; for (int i = 0; i < n; ++i) g.getWritePointer (0)[i] += (float) (a * std::sin (w * i) * std::exp (-(double) i / rate / 0.8)); }
+            EltronusProcessor p; p.prepareToPlay (rate, 512); p.applyPreset (pi); p.refreshCab(); auto o = runProc (p, g, rate, 512);
+            const double all = bandDb (o, rate, 20, 20000), v[3] = { bandDb (o, rate, 2500, 5000) - all, bandDb (o, rate, 5000, 8000) - all, bandDb (o, rate, 8000, 12000) - all };
+            if (rate == 48000.0) { std::copy (v, v + 3, ref); continue; }
+            const double d = jmax (std::abs (v[0] - ref[0]), std::abs (v[1] - ref[1]), std::abs (v[2] - ref[2]));
+            check (d < 0.8, String::fromUTF8 (elt::kPresets[pi].name) + " @" + String (rate / 1000.0, 0) + " kHz: barwa jak przy 48 kHz (najwieksza roznica pasm 2,5-12 kHz: " + String (d, 2) + " dB)");
+        }
+    }
     {
         EltronusProcessor p; p.prepareToPlay (sr, 256); p.applyPreset (19); p.refreshCab(); auto o = runProc (p, in, sr, 256, 1);
         check (rmsDb (o.getReadPointer (0), o.getNumSamples()) > -40, "Mono (1 kanal) dziala");
