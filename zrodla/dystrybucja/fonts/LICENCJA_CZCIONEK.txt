@@ -1,1 +1,1 @@
-Czcionki Allura i Righteous: licencja SIL Open Font License 1.1 (Google Fonts). Uzyte tylko do wyrenderowania napisow na grafice.
+Czcionki Allura, Righteous i Pirata One (Copyright (c) 2012, Rodrigo Fuenzalida, Nicolas Massi, Reserved Font Name 'Pirata'): licencja SIL Open Font License 1.1 (Google Fonts). Uzyte tylko do wyrenderowania napisow na grafice.

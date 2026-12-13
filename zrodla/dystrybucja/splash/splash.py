@@ -193,16 +193,76 @@ tint = np.where(blobs((ys, xs), 4, 71) > 0.5, 1.0, 0.12)[:, :, None]            
 canvas = canvas*(1-fl[:, :, None]*0.85)+np.array([138, 148, 170], np.float32)[None, None, :]*tint*fl[:, :, None]*0.85
 noise = np.random.rand(H*S, W*S).astype(np.float32); canvas *= (0.90+0.2*noise)[:, :, None]
 speck = np.random.rand(H*S, W*S) > 0.9985; canvas[speck] = paper*0.8
-res = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(res)
-tx = x1+int(10*S); P = tuple(int(v) for v in paper); B = (70, 140, 255)
-d.text((tx, 40*S), "NAPIERDALATOR", font=FB(62*S), fill=P)
-tw = d.textlength("NAPIERDALATOR", font=FB(62*S)); d.text((tx+tw+3*S, 44*S), "TM", font=F('mono', 11*S), fill=P)
-d.rectangle([tx, 112*S, W*S-24*S, 116*S], fill=B)
-d.text((tx, 122*S), "ELTRONUS", font=FB(50*S), fill=B)
-d.text((tx, 180*S), "WZMACNIACZ  •  PEDALBOARD  •  AUTOMAT PERKUSYJNY", font=F('mono', 9*S), fill=P)
-d.text((tx, 196*S), "DEATH METAL AMP  •  DRUM MACHINE", font=F('mono', 10*S), fill=(130, 160, 215))
-# autor: maly, dyskretny podpis na dole
-if ver: d.text((tx, 356*S), "wersja " + ver, font=F('mono', 12*S), fill=P)   # pusta wersja = numer dopisuje program
+
+import os
+V = 2                                   # wybrany wariant: gotyk z ksiezycem (1 = snopy swiatla, 3 = rysy i zacieki; zostawione do prob)
+FD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'fonts', ''); TF = 'PirataOne-Regular.ttf'   # kroj Pirata One (licencja OFL)
+tx = x1+int(10*S); P = tuple(int(v) for v in paper); B = (70, 140, 255); R = W*S-22*S
+ys, xs = H*S, W*S
+# --- klimat: ciemniej, mgla, swiatla
+vg = 1-0.75*np.clip((((gx-xs*0.5)/(xs*0.5))**2+((gy-ys*0.5)/(ys*0.5))**2), 0, 1.4)**1.5
+canvas *= np.clip(vg, 0.12, 1)[:, :, None]
+fog = blobs((ys, xs), 90, 5)*0.6+blobs((ys, xs), 34, 6)*0.4
+rightm = np.clip((gx-x1)/(80.0*S), 0, 1)
+if V == 1:   # snopy zimnego swiatla ze sceny + dym
+    for (ox, ang, wd, st) in ((0.62, 0.32, 0.05, 0.50), (0.80, -0.10, 0.045, 0.60), (0.96, -0.42, 0.05, 0.45)):
+        dxb = (gx-xs*ox)-(gy+ys*0.05)*math.tan(ang); beam = np.exp(-(dxb/(xs*wd*(0.35+gy/ys)))**2)*np.clip(1.1-gy/ys*0.75, 0, 1)
+        canvas += np.array([40, 96, 230], np.float32)[None, None, :]*(beam*st*rightm)[:, :, None]
+    canvas += np.array([30, 60, 140], np.float32)[None, None, :]*(fog*np.clip((gy/ys-0.45)*1.6, 0, 1)*rightm*0.55)[:, :, None]
+elif V == 2: # ksiezyc za napisem, mgla cmentarna
+    mx, my, mr = xs*0.83, ys*0.50, ys*0.26; dm = np.sqrt((gx-mx)**2+(gy-my)**2)
+    moon = np.clip(1-(dm-mr)/(3.0*S), 0, 1)*(0.55+0.45*blobs((ys, xs), 26, 9)); halo = np.exp(-np.clip(dm-mr, 0, None)/(60.0*S))
+    canvas += np.array([70, 110, 200], np.float32)[None, None, :]*(moon*0.34*rightm)[:, :, None]+np.array([24, 52, 130], np.float32)[None, None, :]*(halo*0.6*rightm)[:, :, None]
+    canvas += np.array([60, 90, 160], np.float32)[None, None, :]*(fog*np.clip((gy/ys-0.52)*2.2, 0, 1)*0.75)[:, :, None]*np.clip((gx-x1+60*S)/(60.0*S), 0, 1)[:, :, None]
+else:        # rzeznia: zimna stal, rysy, zacieki
+    canvas *= (0.62+0.5*blobs((ys, xs), 50, 12))[:, :, None]
+    sl = Image.new('L', (xs, ys), 0); sd = ImageDraw.Draw(sl); r3 = random.Random(13)
+    for k in range(150):
+        px = r3.uniform(x1, xs); py = r3.uniform(0, ys); ln = r3.uniform(30, 260)*S; an = r3.gauss(1.15, 0.18)
+        sd.line([(px, py), (px+math.cos(an)*ln, py+math.sin(an)*ln)], fill=r3.randint(40, 170), width=r3.choice((1, 1, 2, 3)))
+    for k in range(26):                                                                  # zacieki splywajace z gory
+        px = r3.uniform(x1+20*S, xs); ln = r3.uniform(40, 330)*S; w0 = r3.uniform(2, 6)*S
+        sd.line([(px, 0), (px, ln)], fill=r3.randint(60, 140), width=int(w0)); sd.ellipse([px-w0, ln-w0, px+w0, ln+w0*1.6], fill=150)
+    sl = np.asarray(sl.filter(ImageFilter.GaussianBlur(0.8))).astype(np.float32)/255.0
+    canvas = canvas*(1-sl[:, :, None]*0.55)+np.array([60, 96, 180], np.float32)[None, None, :]*sl[:, :, None]*0.5
+res = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8))
+# --- napisy: agresywny kroj, poswiata, zdarcie
+def fitf(txt, maxw, start):
+    sz = start
+    while sz > 10:
+        f = ImageFont.truetype(FD+TF, sz); b = f.getbbox(txt)
+        if b[2]-b[0] <= maxw: return f, b
+        sz -= 2
+    return f, b
+lay_t = Image.new('L', (xs, ys), 0); lay_b = Image.new('L', (xs, ys), 0); dt = ImageDraw.Draw(lay_t); db = ImageDraw.Draw(lay_b)
+maxw = R-tx-16*S
+f1, b1 = fitf("NAPIERDALATOR", maxw, 120*S); y1 = 34*S
+dt.text((tx-b1[0], y1-b1[1]), "NAPIERDALATOR", font=f1, fill=255); h1 = b1[3]-b1[1]
+dt.text((tx+(b1[2]-b1[0])+3*S, y1), "TM", font=F('mono', 10*S), fill=255)
+yb = y1+h1+12*S
+f2, b2 = fitf("ELTRONUS", maxw*(0.80 if V != 2 else 0.62), 120*S); y2 = yb+(40*S if V == 3 else 14*S)
+db.text((tx-b2[0], y2-b2[1]), "ELTRONUS", font=f2, fill=255); h2 = b2[3]-b2[1]
+if V == 3:                                                                               # krople z belki
+    r4 = random.Random(5)
+    for k in range(22):
+        px = r4.uniform(tx+6*S, R-6*S); ln = r4.uniform(5, 30)*S; w0 = r4.uniform(1.2, 3.0)*S
+        db.line([(px, yb+3*S), (px, yb+ln)], fill=255, width=int(w0*1.4)); db.ellipse([px-w0, yb+ln-w0, px+w0, yb+ln+w0*1.7], fill=255)
+db.rectangle([tx, yb, R, yb+4*S], fill=255)
+wear = np.clip((blobs((ys, xs), 3, 31)*0.5+blobs((ys, xs), 9, 32)*0.5-0.20)*6, 0, 1)       # zdarta farba
+T = np.asarray(lay_t).astype(np.float32)/255.0*wear; Bm = np.asarray(lay_b).astype(np.float32)/255.0*wear
+gl = np.asarray(Image.fromarray((np.clip(T+Bm, 0, 1)*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(9*S))).astype(np.float32)/255.0
+shd = np.asarray(Image.fromarray((np.clip(T+Bm, 0, 1)*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.5*S))).astype(np.float32)/255.0
+arr = np.asarray(res).astype(np.float32)
+arr = arr*(1-np.roll(np.roll(shd, 3*S, 0), 3*S, 1)[:, :, None]*0.8)                       # cien pod literami
+arr += np.array([30, 80, 220], np.float32)[None, None, :]*gl[:, :, None]*0.9             # zimna poswiata
+grad = (1.0-0.30*np.clip((gy-y1)/max(1, h1), 0, 1))[:, :, None]                          # litery: jasna gora, ciemniejszy dol
+arr = arr*(1-T[:, :, None])+np.array(P, np.float32)[None, None, :]*grad*T[:, :, None]
+arr = arr*(1-Bm[:, :, None])+np.array(B, np.float32)[None, None, :]*Bm[:, :, None]
+res = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(res)
+yt = y2+h2+(30*S if V == 3 else 18*S)
+d.text((tx, yt), "WZMACNIACZ  •  PEDALBOARD  •  AUTOMAT PERKUSYJNY", font=F('mono', 9*S), fill=P)
+d.text((tx, yt+16*S), "DEATH METAL AMP  •  DRUM MACHINE", font=F('mono', 10*S), fill=(130, 160, 215))
+if ver: d.text((tx, 356*S), "wersja " + ver, font=F('mono', 12*S), fill=P)
 d.text((tx, 380*S), "underground od lat 90.  •  GNU GPL 3", font=F('mono', 10*S), fill=(130, 160, 215))
 d.text((tx, 398*S), "autor: Ron Cyanide / FEKALIA DIABŁA  •  zrobione w Polsce", font=F('mono', 9*S), fill=(96, 122, 170))
 # linie skanowania (monitor CRT)
