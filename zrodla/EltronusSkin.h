@@ -82,6 +82,7 @@ static const char* kDedication = "Przede wszystkim dedykuję ten program Sękacz
                                  "Ukłon i hołd dla wszystkich ziomali ze starej ekipy z parku z lat 90. Pamięci tych, co odeszli: Sękacz, Praezy, Marek, Brzoza – R.I.P. "
                                  "I dla wszystkich innych, których zapomniałem – tych, co są, i tych, co już odeszli. Ave Ziomy!";
 static const char* kFacebookUrl = "https://www.facebook.com/share/1BoDjJRAUF/";
+static const char* kCoffeeUrl = "https://buycoffee.to/strzygatv";      // dobrowolne wsparcie autora (otwiera sie w przegladarce)
 static const char* kGreetings = "Specjalne pozdrowienia dla: Kurczak Niszczyciel, Death Reich, Imprecation, Saligia, Torment Christ, Innocent Cry, Xedryles, Beerhead. Salut!";
 static const char* kRightsShort = "© Ron Cyanide / FEKALIA DIABŁA. Licencja GNU GPL 3, otwarty kod.";
 static const char* kRightsFull =

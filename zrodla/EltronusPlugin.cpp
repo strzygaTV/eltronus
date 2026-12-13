@@ -25,7 +25,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.6.4"
+ #define ELTRONUS_VERSION "1.6.5"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -363,7 +363,10 @@ public:
         aboutBtn.setButtonText (eltlang::tr ("O wtyczce / prawa"));
         aboutBtn.onClick = [this] { eltsplash::AboutPanel::show (String::fromUTF8 ("NAPIERDALATOR™ – Eltronus (" ELTRONUS_VERSION ")"), eltlang::tr ("Wersja ") + ELTRONUS_VERSION + eltlang::tr (" – wersja stabilna.\n\n") + eltlang::tr (eltskin::kRightsFull) +
             "\n\n" + eltlang::tr (eltskin::kDedication) + "\n" + eltlang::tr (eltskin::kGreetings), eltlang::tr ("RON CYANIDE\nautor programu"), this); };
-        for (auto* c : std::initializer_list<Component*> { &prevBtn, &nextBtn, &saveBtn, &delBtn, &irBtn, &fbLink, &aboutBtn }) addAndMakeVisible (c);
+        coffeeBtn.setButtonText (eltlang::tr ("Postaw kawę")); coffeeBtn.setTooltip (eltlang::tr ("Program jest i zostanie darmowy. Jeśli Ci się przydał, możesz postawić autorowi kawę – otworzy się strona buycoffee.to w przeglądarce."));
+        coffeeBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e)); coffeeBtn.setColour (TextButton::textColourOffId, Colours::white);
+        coffeeBtn.onClick = [] { URL (eltskin::kCoffeeUrl).launchInDefaultBrowser(); };
+        for (auto* c : std::initializer_list<Component*> { &prevBtn, &nextBtn, &saveBtn, &delBtn, &irBtn, &fbLink, &aboutBtn, &coffeeBtn }) addAndMakeVisible (c);
         refreshPresets(); presetBox.setSelectedId (proc.getCurrentProgram() + 1, dontSendNotification);
                 eqBtn.setButtonText (eltlang::tr ("Korektor"));
         eqBtn.setTooltip (eltlang::tr ("Osobne okno: żywe widmo dźwięku i korektor z punktami przesuwanymi myszką"));
@@ -595,7 +598,7 @@ public:
         saveBtn.setBounds (486, 8, 76, 26); delBtn.setBounds (566, 8, 66, 26); irBtn.setBounds (640, 8, 144, 26);
         if (standalone) { bassBtn.setBounds (16, 38, 92, 24); modelBox.setBounds (112, 38, 190, 24); boostBox.setBounds (306, 38, 148, 24); audioBtn.setBounds (458, 38, 148, 24); }
         else { bassBtn.setBounds (16, 38, 92, 24); modelBox.setBounds (112, 38, 262, 24); boostBox.setBounds (378, 38, 226, 24); }
-        bHeadBox.setBounds (modelBox.getBounds().withRight (boostBox.getRight())); fbLink.setBounds (610, 38, 174, 24); aboutBtn.setBounds (664, 64, 120, 18); optBtn.setBounds (552, 64, 108, 18);
+        bHeadBox.setBounds (modelBox.getBounds().withRight (boostBox.getRight())); fbLink.setBounds (610, 38, 174, 24); aboutBtn.setBounds (664, 64, 120, 18); optBtn.setBounds (552, 64, 108, 18); coffeeBtn.setBounds (362, 64, 96, 18);
         const auto h = headRect(); const int w = (h.getWidth() - 36) / 8;
         for (int i = 0; i < 8; ++i) knob[i].setBounds (h.getX() + 18 + i * w + 2, h.getY() + 90, w - 4, 122);
         const auto pr = panelRect();
@@ -719,7 +722,7 @@ private:
     }
 
     EltronusProcessor& proc; eltskin::KnobLAF laf;
-    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
+    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
     bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; bool standalone = false; float vuShown = 0.0f; HyperlinkButton fbLink;
     Slider knob[14]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[14];

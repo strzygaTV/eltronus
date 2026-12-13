@@ -47,6 +47,13 @@ static std::vector<double> spectrum (const float* d, int order)
 }
 int main (int argc, char** argv)
 {
+    if (argc == 5 && String (argv[1]) == "--plik")                                    // --plik wejscie.f32 wyjscie.f32 nr_presetu: przepusc wlasne nagranie (mono, float 32, 48 kHz) przez wybrane brzmienie
+    {
+        MemoryBlock mb; if (! File (argv[2]).loadFileAsData (mb)) { std::printf ("brak pliku\n"); return 1; }
+        std::vector<float> in (mb.getSize() / sizeof (float)); std::memcpy (in.data(), mb.getData(), in.size() * sizeof (float)); in.resize ((in.size() + 511) / 512 * 512, 0.0f);
+        const int pi = jlimit (0, elt::kNumPresets - 1, String (argv[4]).getIntValue()); elt::Engine e; setup (e, elt::kPresets[pi]); auto y = run (e, in);
+        File o (argv[3]); o.deleteFile(); o.appendData (y.data(), y.size() * sizeof (float)); std::printf ("%s: %d probek\n", elt::kPresets[pi].name, (int) y.size()); return 0;
+    }
     const bool wav = argc > 1; auto x = riff (true);
     std::printf ("%-52s %6s %6s | %5s %5s %5s %5s %5s %5s %5s | %6s %s\n", "preset", "RMS", "peak", "<80", "-250", "-800", "-2k5", "-5k", "-8k", ">8k", "cisza", "bramka");
     const double edges[8] = { 0, 80, 250, 800, 2500, 5000, 8000, 24000 };

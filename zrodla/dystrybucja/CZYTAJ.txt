@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 1.6.4 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 1.6.5 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -22,6 +22,8 @@ PODOBA SIĘ?
   Zaobserwuj FEKALIA DIABŁA na Facebooku – to najlepsze podziękowanie:
   https://www.facebook.com/share/1BoDjJRAUF/
   Tam też zgłaszaj błędy i pomysły.
+  Program jest i zostanie darmowy. Jeśli chcesz, możesz postawić autorowi kawę (przycisk „Postaw kawę” w oknie):
+  https://buycoffee.to/strzygatv
 
 JAK ZAINSTALOWAĆ
   Wtyczka VST3 (do Reapera, Cubase, FL Studio, Abletona, Studio One itd.):
@@ -129,6 +131,8 @@ UCZCIWIE
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
 HISTORIA WERSJI
+  1.6.5 (13.12.2026) – przycisk „Postaw kawę” (otwiera stronę buycoffee.to/strzygatv w przeglądarce). Dobrowolne,
+          program jest i zostanie darmowy. Brzmienia i reszta bez zmian.
   1.6.4 (13.12.2026) – NOWE NAZWY BRZMIEŃ: opisowe, bez nazw zespołów, płyt i marek sprzętu (np. „Sprzęt: brytyjski crunch
           lampowy”, „STYL: czołg”). Same brzmienia bez zmian, kolejność na liście ta sama. Dopisek „zrobione w Polsce”.
   1.6.3 (12.12.2026) – STROIK: wybór wzorca stroju (A = 440 Hz, 432 Hz i inne: 415, 430, 435, 438, 442, 444, 446).
