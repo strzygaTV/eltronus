@@ -24,9 +24,19 @@ struct CapKnobLAF : LookAndFeel_V4
         g.setColour (Colour (0xfff4f1e4)); g.drawLine (cx + std::sin (a) * r * 0.15f, cy - std::cos (a) * r * 0.15f, cx + std::sin (a) * r * 0.92f, cy - std::cos (a) * r * 0.92f, 1.6f);
     }
 };
+// Miejsca na cudze wtyczki VST3 (wypelnia je procesor; pedalboard tylko je pokazuje i obsluguje klikniecia).
+struct HostRackUI
+{
+    virtual ~HostRackUI() = default;
+    virtual int numSlots() const = 0; virtual bool isPre (int) const = 0; virtual bool loaded (int) const = 0; virtual String name (int) const = 0; virtual String error (int) const = 0;
+    virtual bool isOn (int) const = 0; virtual void setOn (int, bool) = 0; virtual int version() const = 0;
+    virtual bool load (int, const String& path, const MemoryBlock* state = nullptr) = 0; virtual void unload (int) = 0; virtual void showEditor (int, Component* near) = 0;
+    std::function<void (const String&)> trust;                                          // dopisuje plik wybrany przez uzytkownika do zaufanych
+};
 class PedalPanel : public Component, private Timer
 {
 public:
+    void setHost (HostRackUI* h) { host = h; hostSeen = -1; relayout(); }
     std::function<void()> onGate, onEq, onSize;                 // klik w kostke "Bramka" / "Korektor" otwiera ich okna; onSize = deska zmienila rozmiar
     explicit PedalPanel (eltfx::Settings& ps) : s (ps)
     {
@@ -68,6 +78,27 @@ public:
         {
             const auto& e = sl[n]; const auto r = e.r.toFloat();
             if (n > 0 && sl[n - 1].r.getY() == e.r.getY()) { g.setColour (Colour (0xff050505)); g.drawLine ((float) sl[n - 1].r.getRight(), r.getY() + 60.0f, r.getX(), r.getY() + 60.0f, 4.0f); }          // kabel
+            if (e.kind == 6 && host != nullptr)
+            {   // miejsce na cudza wtyczke VST3
+                const bool ld = host->loaded (e.pedal), on = ld && host->isOn (e.pedal); const String er = host->error (e.pedal);
+                if (! ld)
+                {
+                    g.setColour (Colour (0x304f9bff)); g.drawRoundedRectangle (r.reduced (2.0f), 10.0f, 1.5f); g.setColour (Colour (0xff4f9bff)); g.setFont (Font (FontOptions (46.0f, Font::bold))); g.drawText ("+", e.r.withTrimmedBottom (70), Justification::centred);
+                    g.setFont (Font (FontOptions (12.0f, Font::bold))); g.setColour (Colour (0xffd8d4c8)); g.drawFittedText (eltlang::tr ("Wtyczka VST3"), e.r.withTrimmedTop (118).withHeight (20).reduced (6, 0), Justification::centred, 1);
+                    g.setFont (Font (FontOptions (10.0f))); g.setColour (er.isNotEmpty() ? Colour (0xffffc060) : Colour (0xffa8a49a)); g.drawFittedText (er.isNotEmpty() ? eltlang::tr (er) : eltlang::tr ("Kliknij i wybierz efekt innej firmy"), e.r.withTrimmedTop (140).withHeight (90).reduced (8, 0), Justification::centredTop, 7); continue;
+                }
+                const Colour body = Colour (0xff10224a).withMultipliedBrightness (on ? 1.0f : 0.55f);
+                g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (3.0f, 4.0f), 10.0f);
+                g.setGradientFill (ColourGradient (body.brighter (0.2f), r.getX(), r.getY(), body.darker (0.5f), r.getX(), r.getBottom(), false)); g.fillRoundedRectangle (r, 10.0f); g.setColour (Colour (0x504f9bff)); g.drawRoundedRectangle (r.reduced (1.0f), 10.0f, 1.5f);
+                g.setFont (Font (FontOptions (15.0f, Font::bold))); g.setColour (Colours::white.withAlpha (0.7f)); g.drawText (juce::CharPointer_UTF8 ("\xc3\x97"), e.r.withHeight (22).withWidth (24).translated (W / 2 - 12, 2), Justification::centred);
+                g.setFont (Font (FontOptions (10.0f, Font::bold))); g.setColour (Colour (0xff8fb6ff)); g.drawText ("VST3", e.r.withTrimmedTop (24).withHeight (12), Justification::centred);
+                g.setFont (Font (FontOptions (14.0f, Font::bold))); g.setColour (Colours::white); g.drawFittedText (host->name (e.pedal), e.r.withTrimmedTop (40).withHeight (56).reduced (6, 0), Justification::centred, 3, 0.7f);
+                const auto ob = juce::Rectangle<float> (r.getX() + 14.0f, r.getY() + 106.0f, (float) W - 28.0f, 26.0f); g.setColour (Colour (0xff1c58c8)); g.fillRoundedRectangle (ob, 5.0f); g.setColour (Colours::white); g.setFont (Font (FontOptions (11.5f, Font::bold))); g.drawText (eltlang::tr ("Otwórz okno"), ob, Justification::centred);
+                if (er.isNotEmpty()) { g.setFont (Font (FontOptions (9.5f))); g.setColour (Colour (0xffffc060)); g.drawFittedText (eltlang::tr (er), e.r.withTrimmedTop (134).withHeight (34).reduced (6, 0), Justification::centred, 3); }
+                const float lx = r.getCentreX(), ly = r.getBottom() - 64.0f; g.setColour (on ? Colour (0xff3d8bff) : Colour (0xff101c3a)); g.fillEllipse (lx - 5.0f, ly - 5.0f, 10.0f, 10.0f); if (on) { g.setColour (Colour (0x403d8bff)); g.fillEllipse (lx - 10.0f, ly - 10.0f, 20.0f, 20.0f); }
+                g.setGradientFill (ColourGradient (Colour (0xffd8d8d8), lx - 14.0f, r.getBottom() - 50.0f, Colour (0xff6c6c6c), lx + 14.0f, r.getBottom() - 16.0f, false)); g.fillEllipse (lx - 17.0f, r.getBottom() - 52.0f, 34.0f, 34.0f); g.setColour (Colours::black.withAlpha (0.6f)); g.drawEllipse (lx - 17.0f, r.getBottom() - 52.0f, 34.0f, 34.0f, 1.5f);
+                continue;
+            }
             if (e.kind >= 4)
             {
                 g.setColour (Colour (0x30ffffff)); g.drawRoundedRectangle (r.reduced (2.0f), 10.0f, 1.5f); g.setColour (Colour (0xffe8a040)); g.setFont (Font (FontOptions (46.0f, Font::bold))); g.drawText ("+", e.r.withTrimmedBottom (50), Justification::centred);
@@ -131,6 +162,15 @@ public:
         {
             if (! e.r.contains (ev.getPosition())) continue; const auto p = ev.getPosition() - e.r.getPosition();
             if (e.kind == 1) { if (onGate) onGate(); return; } if (e.kind == 3) { if (onEq) onEq(); return; } if (e.kind == 2) return;
+            if (e.kind == 6)
+            {
+                if (host == nullptr) return; const int i = e.pedal;
+                if (! host->loaded (i)) { chooseVst (i); return; }
+                if (p.y < 26 && std::abs (p.x - W / 2) < 16) { host->unload (i); relayout(); return; }
+                if (p.y > H - 84) { host->setOn (i, ! host->isOn (i)); repaint(); return; }
+                if (p.y >= 100 && p.y <= 138) host->showEditor (i, this);
+                return;
+            }
             if (e.kind >= 4) { showAddMenu (e.kind == 4, e.r); return; }
             if (p.y < 26 && e.pedal != eltfx::pdLimiter)
             {
@@ -145,6 +185,20 @@ public:
     static String upper (String t) { t = t.toUpperCase(); const char* lo[] = { "ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż" }; const char* up[] = { "Ą", "Ć", "Ę", "Ł", "Ń", "Ó", "Ś", "Ź", "Ż" };
                                     for (int i = 0; i < 9; ++i) t = t.replace (String::fromUTF8 (lo[i]), String::fromUTF8 (up[i])); return t; }
 private:
+    void chooseVst (int i)
+    {
+        File start;
+       #if JUCE_WINDOWS
+        start = File::getSpecialLocation (File::globalApplicationsDirectory).getChildFile ("Common Files").getChildFile ("VST3");
+       #endif
+        chooser = std::make_unique<FileChooser> (eltlang::tr ("Wybierz efekt VST3 (plik albo folder z końcówką .vst3)"), start, "*.vst3");
+        Component::SafePointer<PedalPanel> safe (this); chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectDirectories, [safe, i] (const FileChooser& fc)
+        {
+            if (safe == nullptr || safe->host == nullptr) return; const auto f = fc.getResult(); if (f == File()) return;
+            if (safe->host->trust) safe->host->trust (f.getFullPathName());                             // uzytkownik sam wskazal ten plik = zaufany na tym komputerze
+            safe->host->load (i, f.getFullPathName()); safe->relayout();
+        });
+    }
     void showAddMenu (bool pre, juce::Rectangle<int> at)
     {
         PopupMenu m; m.addSectionHeader (eltlang::tr (pre ? "Kostki przed wzmacniacz" : "Kostki za wzmacniacz"));
@@ -157,9 +211,10 @@ private:
         sl.clear(); int col = 0, y = TOP + 18; secY[0] = y;
         auto put = [&] (int kind, int pedal) { if (col >= COLS) { col = 0; y += H + GAP + 6; } sl.push_back ({ kind, pedal, juce::Rectangle<int> (X0 + col * (W + GAP), y, W, H) }); ++col; };
         bool morePre = false, morePost = false;
-        put (1, -1); for (int i = 0; i < eltfx::kNumPre; ++i) { const int id = s.orderPre[i].load(); if (s.placed[id].load()) put (0, id); else morePre = true; } if (morePre) put (4, -1); put (2, -1);
+        auto putHost = [&] (bool pre) { if (host == nullptr) return; bool freeShown = false; for (int i = 0; i < host->numSlots(); ++i) if (host->isPre (i) == pre) { if (host->loaded (i)) put (6, i); else if (! freeShown) { put (6, i); freeShown = true; } } };   // zajete miejsca + jedno wolne
+        put (1, -1); for (int i = 0; i < eltfx::kNumPre; ++i) { const int id = s.orderPre[i].load(); if (s.placed[id].load()) put (0, id); else morePre = true; } if (morePre) put (4, -1); putHost (true); put (2, -1);
         col = 0; y += H + SEC + 14; secY[1] = y;
-        for (int i = 0; i < eltfx::kNumPost; ++i) { const int id = s.orderPost[i].load(); if (s.placed[id].load()) put (0, id); else morePost = true; } if (morePost) put (5, -1); put (3, -1); put (0, eltfx::pdLimiter);
+        for (int i = 0; i < eltfx::kNumPost; ++i) { const int id = s.orderPost[i].load(); if (s.placed[id].load()) put (0, id); else morePost = true; } if (morePost) put (5, -1); putHost (false); put (3, -1); put (0, eltfx::pdLimiter);
         for (int p = 0; p < eltfx::pdCount; ++p) { for (int k = 0; k < eltfx::kPedals[p].nKnobs; ++k) knob[p][k].setVisible (false); typeBox[p].setVisible (false); }
         for (const auto& e : sl) if (e.kind == 0)
         {
@@ -190,8 +245,10 @@ private:
     void timerCallback() override
     {
         if (! isShowing()) return; if (s.version.load() != seen) { pull(); relayout(); }
+        if (host != nullptr && host->version() != hostSeen) { hostSeen = host->version(); relayout(); }
         const float gr = s.limGr.load(); if (std::abs (gr - shownGr) > 0.05f) { shownGr = gr; repaint(); }
     }
+    HostRackUI* host = nullptr; int hostSeen = -1; std::unique_ptr<FileChooser> chooser;
     CapKnobLAF capBlue { Colour (0xffa9b5e2) }, capMint { Colour (0xff80d8b4) };
     eltfx::Settings& s; Slider knob[eltfx::pdCount][eltfx::kMaxKnobs]; ComboBox typeBox[eltfx::pdCount]; TextButton resetBtn; bool loading = false; int seen = -1, secY[2] { 0, 0 }; float shownGr = 0.0f; std::vector<Slot> sl;
 };
@@ -199,10 +256,10 @@ private:
 class PedalWindow : public DocumentWindow
 {
 public:
-    PedalWindow (eltfx::Settings& ps, std::function<void()> openGate, std::function<void()> openEq, LookAndFeel* lf)
+    PedalWindow (eltfx::Settings& ps, std::function<void()> openGate, std::function<void()> openEq, LookAndFeel* lf, HostRackUI* hostRack = nullptr)
         : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 ("\xe2\x84\xa2 \xe2\x80\x93 Pedalboard"), Colour (0xff121214), DocumentWindow::closeButton)
     {
-        setUsingNativeTitleBar (true); panel = new PedalPanel (ps); panel->onGate = std::move (openGate); panel->onEq = std::move (openEq); if (lf != nullptr) panel->setLookAndFeel (lf);
+        setUsingNativeTitleBar (true); panel = new PedalPanel (ps); panel->onGate = std::move (openGate); panel->onEq = std::move (openEq); if (lf != nullptr) panel->setLookAndFeel (lf); panel->setHost (hostRack);
         view.setViewedComponent (panel, true); view.setScrollBarsShown (true, false); view.setScrollBarThickness (12); fit();
         setContentNonOwned (&view, true); setResizable (false, false); setAlwaysOnTop (true);
         panel->onSize = [this] { fit(); setContentComponentSize (view.getWidth(), view.getHeight()); };

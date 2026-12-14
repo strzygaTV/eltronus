@@ -17,6 +17,7 @@
 #include "EltronusAudioFix.h"
 #include "EltronusDrums.h"
 #include "EltronusDrumUI.h"
+#include "EltronusHost.h"
 #include "EltronusSplash.h"
 #include "EltronusUpdate.h"
 #if JucePlugin_Build_Standalone
@@ -25,7 +26,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.6.8"
+ #define ELTRONUS_VERSION "1.6.9"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -67,12 +68,14 @@ struct UserPresets
 class EltronusProcessor : public AudioProcessor, private Timer
 {
 public:
-    AudioProcessorValueTreeState apvts; elt::Engine engine; eltdrums::Machine drums; eltbass::Chain bass; String irPath; int currentProgram = elt::kNumClassicPresets;
+    AudioProcessorValueTreeState apvts; elt::Engine engine; eltdrums::Machine drums; elthost::Rack rack; eltbass::Chain bass; String irPath; int currentProgram = elt::kNumClassicPresets;
 
     EltronusProcessor()
         : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::stereo(), true).withOutput ("Out", AudioChannelSet::stereo(), true)),
           apvts (*this, nullptr, "ELTRONUS", layout())
     {
+        engine.extPre = [this] (float* x, int n) { rack.processPre (x, n); }; engine.extPost = [this] (float* l, float* r, int n) { rack.processPost (l, r, n); };
+        rack.trust = [] (const String& p) { eltdrums::Trusted::add (p); };
         for (int i = 0; i < 8; ++i) knob[i] = apvts.getRawParameterValue (kKnobIds[i]);
         for (int i = 0; i < 6; ++i) cabKnob[i] = apvts.getRawParameterValue (kCabKnobIds[i]);
         model = apvts.getRawParameterValue ("model"); boost = apvts.getRawParameterValue ("boost"); cab = apvts.getRawParameterValue ("cab");
@@ -175,7 +178,7 @@ public:
         try
         {
             engine.prepare (sr, maxBlock); setLatencySamples (engine.latency());
-            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); drums.latencyCompensation (engine.latency()); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
+            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); rack.prepare (sr, maxBlock); drums.latencyCompensation (engine.latency()); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
         }
         catch (...) { prepared = false; }                                         // np. brak pamieci: cisza zamiast awarii
     }
@@ -208,7 +211,7 @@ public:
             if (r == nullptr) FloatVectorOperations::copy (r2, l, n);
             engine.tapIn.push (l, n);                                                     // czysty bas dla stroika
             engine.gate.process (l, n, elt::GateSettings::knobToDb (bKnob[6]->load()), engine.gateSet, 2.0f);   // ta sama bramka co dla gitary, czasy 2x dluzsze (bas dlugo wybrzmiewa)
-            engine.board.processPre (l, n, engine.pedals);                                // kostki przed wzmacniaczem dzialaja tez na bas
+            engine.board.processPre (l, n, engine.pedals); rack.processPre (l, n);        // kostki (i cudze wtyczki) przed wzmacniaczem dzialaja tez na bas
             FloatVectorOperations::copy (r2, l, n);
             bass.process (l, r2, n); engine.postStage (l, r, n);
         }
@@ -263,7 +266,7 @@ public:
     void getStateInformation (MemoryBlock& d) override
     {
         auto st = apvts.copyState(); std::unique_ptr<XmlElement> x (st.createXml());
-        x->setAttribute ("ir", irPath); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); drums.save (*x); copyXmlToBinary (*x, d);
+        x->setAttribute ("ir", irPath); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); drums.save (*x); rack.save (*x); copyXmlToBinary (*x, d);
     }
     void setStateInformation (const void* data, int size) override
     {
@@ -276,7 +279,7 @@ public:
     {
         if (! x.hasTagName (apvts.state.getType())) return;
         apvts.replaceState (ValueTree::fromXml (x)); currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), x.getIntAttribute ("program", 0));
-        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); drums.load (x);
+        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); drums.load (x); rack.load (x);
         if (! elt::Engine::irPathAllowed (irPath)) irPath.clear();                                // obca sciezka z projektu: tylko lokalny plik dzwiekowy, nigdy adres sieciowy
         else if (! engine.loadUserIR (File (irPath))) { /* pliku nie ma na tym komputerze - zostaje sama nazwa, kolumna gra bez IR */ }
         for (auto* ap : getParameters()) if (! std::isfinite (ap->getValue())) ap->setValueNotifyingHost (ap->getDefaultValue());      // zepsuta liczba w projekcie = wartosc domyslna
@@ -286,7 +289,7 @@ public:
     }
     std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); return x; }
 private:
-    void timerCallback() override { refreshCab(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
+    void timerCallback() override { refreshCab(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
 public:
     bool safeStart = false; int armTicks = 0;                                  // tryb bezpieczny po awarii; znacznik "ryzykowna operacja" znika po 10 s spokojnej pracy
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
@@ -421,7 +424,7 @@ public:
         {
             if (pedalWin == nullptr)
             {
-                pedalWin = std::make_unique<eltpedal::PedalWindow> (proc.engine.pedals, [this] { gateBtn.triggerClick(); }, [this] { eqBtn.triggerClick(); }, &laf);
+                pedalWin = std::make_unique<eltpedal::PedalWindow> (proc.engine.pedals, [this] { gateBtn.triggerClick(); }, [this] { eqBtn.triggerClick(); }, &laf, &proc.rack);
                 pedalWin->centreAroundComponent (this, pedalWin->getWidth(), pedalWin->getHeight());
             }
             pedalWin->setVisible (true); pedalWin->toFront (true);
