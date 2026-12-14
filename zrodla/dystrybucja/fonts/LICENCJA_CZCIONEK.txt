@@ -1,1 +1,3 @@
 Czcionki Allura, Righteous i Pirata One (Copyright (c) 2012, Rodrigo Fuenzalida, Nicolas Massi, Reserved Font Name 'Pirata'): licencja SIL Open Font License 1.1 (Google Fonts). Uzyte tylko do wyrenderowania napisow na grafice.
+
+Czcionka Cinzel (Copyright 2020 The Cinzel Project Authors, https://github.com/NDISCOVER/Cinzel): licencja SIL Open Font License 1.1 (Google Fonts). Uzyta tylko do wyrenderowania napisow na grafice ekranu powitalnego.

@@ -40,7 +40,7 @@ public:
         {
             auto& sl = slider[i]; sl.setSliderStyle (Slider::LinearHorizontal); sl.setTextBoxStyle (Slider::TextBoxRight, false, 78, 20); sl.setRange (defs[i].lo, defs[i].hi, defs[i].step);
             if (defs[i].skewMid > 0) sl.setSkewFactorFromMidPoint (defs[i].skewMid); sl.setTextValueSuffix (defs[i].suffix); sl.setTooltip (eltlang::tr (defs[i].tip));
-            sl.setColour (Slider::trackColourId, Colour (0xffe8301f)); sl.setColour (Slider::thumbColourId, Colour (0xfff2efe6)); sl.setColour (Slider::backgroundColourId, Colour (0xff2a2a2e));
+            sl.setColour (Slider::trackColourId, Colour (0xff2f7cf0)); sl.setColour (Slider::thumbColourId, Colour (0xfff2efe6)); sl.setColour (Slider::backgroundColourId, Colour (0xff2a2a2e));
             sl.setColour (Slider::textBoxTextColourId, Colour (0xfff2efe6)); sl.setColour (Slider::textBoxOutlineColourId, Colour (0xff3a3a40)); sl.setColour (Slider::textBoxBackgroundColourId, Colour (0xff18181b));
             names.add (eltlang::tr (defs[i].name)); sl.onValueChange = [this, i] { if (! loading) push (i); }; addAndMakeVisible (sl);
         }
@@ -51,7 +51,7 @@ public:
         humBox.onChange = [this] { if (! loading) push (-1); }; addAndMakeVisible (humBox);
         quickBox.setTextWhenNothingSelected (eltlang::tr ("Gotowe ustawienia bramki…")); for (int i = 0; i < kNumQuick; ++i) quickBox.addItem (eltlang::tr (kQuick[i].name), i + 1);
         quickBox.onChange = [this] { const int i = quickBox.getSelectedId() - 1; if (i >= 0 && i < kNumQuick) applyQuick (i); }; addAndMakeVisible (quickBox);
-        learnBtn.setButtonText (eltlang::tr ("Naucz się szumu")); learnBtn.setColour (TextButton::buttonColourId, Colour (0xff8a1a12));
+        learnBtn.setButtonText (eltlang::tr ("Naucz się szumu")); learnBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
         learnBtn.setTooltip (eltlang::tr ("Podłącz gitarę, przytłum struny i NIE GRAJ. Kliknij: przez 2 sekundy bramka zmierzy szum sprzętu i sama ustawi próg tuż nad nim. Zrób to po wybraniu gotowego ustawienia."));
         learnBtn.onClick = [this] { s.startLearn (2.0); learning = true; learnBtn.setButtonText (eltlang::tr ("Słucham… nie graj")); }; addAndMakeVisible (learnBtn);
         resetBtn.setButtonText (eltlang::tr ("Przywróć standard")); resetBtn.onClick = [this] { applyQuick (0); quickBox.setSelectedId (0, dontSendNotification); }; addAndMakeVisible (resetBtn);
@@ -74,7 +74,7 @@ public:
         g.setColour (Colour (0xff8c8c92)); g.setFont (Font (FontOptions (10.5f)));
         for (int db = -80; db <= 0; db += 20) g.drawText (String (db), (int) xOf ((float) db) - 16, (int) m.getBottom() + 2, 32, 12, Justification::centred);
         g.drawText (eltlang::tr ("poziom gitary na wejściu (dB) • biała kreska = próg"), (int) m.getX(), (int) m.getY() - 16, (int) m.getWidth(), 14, Justification::centredLeft);
-        const auto lamp = juce::Rectangle<float> (m.getRight() - 150.0f, 12.0f, 150.0f, 22.0f); g.setColour (op ? Colour (0xff1f6e33) : Colour (0xff8a1a12)); g.fillRoundedRectangle (lamp, 5.0f);
+        const auto lamp = juce::Rectangle<float> (m.getRight() - 150.0f, 12.0f, 150.0f, 22.0f); g.setColour (op ? Colour (0xff1f6e33) : Colour (0xff14306e)); g.fillRoundedRectangle (lamp, 5.0f);
         g.setColour (Colours::white); g.setFont (Font (FontOptions (12.5f, Font::bold)));
         g.drawText (op ? eltlang::tr ("OTWARTA") : eltlang::tr ("ZAMKNIĘTA") + (shownGr > -89.0f && shownGr < -0.5f ? "  " + String (roundToInt (shownGr)) + " dB" : String()), lamp, Justification::centred);
         g.setColour (Colour (0xffa8a49a)); g.setFont (Font (FontOptions (11.5f)));

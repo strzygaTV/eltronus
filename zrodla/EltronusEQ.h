@@ -18,7 +18,7 @@ public:
     EqPanel (elt::PostEq& e, elt::SpectrumTap& pre, elt::SpectrumTap& post) : eq (e), tapPre (pre), tapPost (post)
     {
         auto setupToggle = [this] (ToggleButton& b, const char* txt, const char* tip)
-        { b.setButtonText (eltlang::tr (txt)); b.setTooltip (eltlang::tr (tip)); b.setColour (ToggleButton::textColourId, Colour (0xfff2efe6)); b.setColour (ToggleButton::tickColourId, Colour (0xffff5a3c)); addAndMakeVisible (b); };
+        { b.setButtonText (eltlang::tr (txt)); b.setTooltip (eltlang::tr (tip)); b.setColour (ToggleButton::textColourId, Colour (0xfff2efe6)); b.setColour (ToggleButton::tickColourId, Colour (0xff4f9bff)); addAndMakeVisible (b); };
         setupToggle (onBtn, "Korektor włączony", "Wyłącz, żeby porównać brzmienie bez korekcji");
         setupToggle (preBtn, "Pokaż widmo przed korekcją", "Szara linia = dźwięk przed korektorem");
         setupToggle (holdBtn, "Trzymaj szczyty", "Cienka linia pamięta najgłośniejsze miejsca widma");
@@ -41,7 +41,7 @@ public:
     float yOfDb (float db) const { const auto r = plot(); return r.getCentreY() - r.getHeight() * 0.5f * db / kRange; }
     float dbOfY (float y) const { const auto r = plot(); return jlimit (-kRange, kRange, (r.getCentreY() - y) / (r.getHeight() * 0.5f) * kRange); }
     float ySpec (float db) const { const auto r = plot(); return r.getBottom() - r.getHeight() * jlimit (0.0f, 1.0f, (db + 84.0f) / 84.0f); }      // widmo: -84..0 dB
-    static Colour bandColour (int i) { static const uint32 c[elt::kEqBands] = { 0xffff5a3c, 0xffffa040, 0xffffe060, 0xff9be36a, 0xff4fd6c0, 0xff5aa8ff, 0xffa58cff, 0xffff7ad0 }; return Colour (c[i]); }
+    static Colour bandColour (int i) { static const uint32 c[elt::kEqBands] = { 0xff4f9bff, 0xffffa040, 0xffffe060, 0xff9be36a, 0xff4fd6c0, 0xff5aa8ff, 0xffa58cff, 0xffff7ad0 }; return Colour (c[i]); }
 
     void paint (Graphics& g) override
     {
@@ -68,7 +68,7 @@ public:
                 if (close) { p.lineTo (r.getRight(), r.getBottom() + 2.0f); p.lineTo (r.getX(), r.getBottom() + 2.0f); p.closeSubPath(); }
                 return p;
             };
-            g.setGradientFill (ColourGradient (Colour (0xb0ff5a3c), 0, r.getY(), Colour (0x30801a10), 0, r.getBottom(), false)); g.fillPath (pathOf (smPost, true));
+            g.setGradientFill (ColourGradient (Colour (0xb04f9bff), 0, r.getY(), Colour (0x3010307a), 0, r.getBottom(), false)); g.fillPath (pathOf (smPost, true));
             g.setColour (Colour (0xffff7a5c)); g.strokePath (pathOf (smPost, false), PathStrokeType (1.4f));
             if (preBtn.getToggleState()) { g.setColour (Colour (0xffb8b8c0).withAlpha (0.75f)); g.strokePath (pathOf (smPre, false), PathStrokeType (1.1f)); }
             if (holdBtn.getToggleState()) { g.setColour (Colour (0xffffe060).withAlpha (0.8f)); g.strokePath (pathOf (peak, false), PathStrokeType (1.0f)); }

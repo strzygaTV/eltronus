@@ -86,7 +86,7 @@ public:
         for (int i = 0; i < kNumRefs; ++i) refBox.addItem ("A = " + String (kRefs[i]) + " Hz", kRefs[i]);
         refBox.setSelectedId (refA(), dontSendNotification); refBox.setTooltip (eltlang::tr ("Wzorzec stroju: częstotliwość dźwięku A. Zwykle 440 Hz."));
         refBox.onChange = [this] { const int v = refBox.getSelectedId(); if (refAllowed (v)) { refA() = v; saveRef (v); } repaint(); }; addAndMakeVisible (refBox);
-        muteBtn.setButtonText (eltlang::tr ("Wycisz dźwięk na czas strojenia")); muteBtn.setColour (ToggleButton::textColourId, Colour (0xfff2efe6)); muteBtn.setColour (ToggleButton::tickColourId, Colour (0xffff5a3c));
+        muteBtn.setButtonText (eltlang::tr ("Wycisz dźwięk na czas strojenia")); muteBtn.setColour (ToggleButton::textColourId, Colour (0xfff2efe6)); muteBtn.setColour (ToggleButton::tickColourId, Colour (0xff4f9bff));
         muteBtn.setToggleState (mute.load(), dontSendNotification); muteBtn.onClick = [this] { mute = muteBtn.getToggleState(); }; addAndMakeVisible (muteBtn);
         setSize (620, 330); startTimerHz (20);
     }
@@ -114,7 +114,7 @@ public:
             else { float bd = 1.0e9f; for (int i = 0; i < tu.count; ++i) { const float dd = std::abs (mf - (float) tu.notes[i]); if (dd < bd) { bd = dd; target = tu.notes[i]; } } }
             cents = (mf - (float) target) * 100.0f; name = noteName (target);
         }
-        const bool ok = hz > 0.0f && std::abs (cents) <= 3.0f; const Colour col = hz <= 0.0f ? Colour (0xff6a665e) : ok ? Colour (0xff6fe36a) : std::abs (cents) < 15.0f ? Colour (0xffffe060) : Colour (0xffff5a3c);
+        const bool ok = hz > 0.0f && std::abs (cents) <= 3.0f; const Colour col = hz <= 0.0f ? Colour (0xff6a665e) : ok ? Colour (0xff6fe36a) : std::abs (cents) < 15.0f ? Colour (0xffffe060) : Colour (0xff4f9bff);
         auto top = r.removeFromTop (120);
         g.setColour (col); g.setFont (Font (FontOptions (96.0f, Font::bold))); g.drawText (name, top, Justification::centred);
         g.setFont (Font (FontOptions (15.0f, Font::bold))); g.setColour (Colour (0xffb8b4a8));

@@ -175,7 +175,15 @@ def concert():
     # widac tylko z prawej, przechodzi miekko w kartke i w ciemne brzegi
     win = np.clip((gx-(x1-40*S))/(150.0*S), 0, 1)**1.3*np.clip((ws-gx)/(60.0*S)+0.55, 0, 1)*np.clip(gy/(50.0*S)+0.5, 0, 1)
     return img*win
-cc = concert(); canvas += np.array([44, 92, 200], np.float32)[None, None, :]*cc[:, :, None]*0.62
+# tlo z prawej: sprzet przed koncertem - dwie gitary oparte o paczki (gear.py), jak zdjecie w zimnym swietle
+from roman import roman_scene                                                          # rzymskie cesarstwo: marmur, kolumny, wieniec laurowy, meander
+gx0 = max(0, x1-70*S); gs = roman_scene(W*S-gx0, H*S); gl = np.zeros((H*S, W*S), np.float32); gl[:, gx0:] = gs
+gwin = np.clip((gx-(x1-46*S))/(90.0*S), 0, 1)**1.2
+gl *= 0.50+0.50*np.clip((gy-H*S*0.40)/(H*S*0.12), 0, 1)                                 # pod napisami u gory ciemniej, zeby byly czytelne
+duo = np.zeros((H*S, W*S, 3), np.float32)                                              # dwukolorowa odbitka: czern -> granat -> blekit -> prawie biel
+for c, (c0, c1, c2, c3) in enumerate(((3, 12, 60, 205), (6, 34, 120, 226), (16, 96, 235, 255))):
+    duo[:, :, c] = np.interp(gl, [0.0, 0.18, 0.55, 1.0], [c0, c1, c2, c3])
+canvas = canvas*(1-gwin[:, :, None])+duo*gwin[:, :, None]
 canvas = np.asarray(lay(Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8)), sheet, x0, int(H*S*0.01))).astype(np.float32)
 # osobny obrazek samej kartki (okna "O wtyczce", zgloszenie bledu): na jednolitym tle okna
 if len(sys.argv) > 4:
@@ -195,13 +203,14 @@ noise = np.random.rand(H*S, W*S).astype(np.float32); canvas *= (0.90+0.2*noise)[
 speck = np.random.rand(H*S, W*S) > 0.9985; canvas[speck] = paper*0.8
 
 import os
-V = 2                                   # wybrany wariant: gotyk z ksiezycem (1 = snopy swiatla, 3 = rysy i zacieki; zostawione do prob)
-FD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'fonts', ''); TF = 'PirataOne-Regular.ttf'   # kroj Pirata One (licencja OFL)
+V = 0                                   # (dawne warianty tla 1-3 zostawione do prob; 0 = samo zdjecie sprzetu)
+if False: V = 2                         # wybrany wariant: gotyk z ksiezycem (1 = snopy swiatla, 3 = rysy i zacieki; zostawione do prob)
+FD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'fonts', ''); TF = 'PirataOne-Regular.ttf'; VT = 2   # kroj Pirata One (licencja OFL)
 tx = x1+int(10*S); P = tuple(int(v) for v in paper); B = (70, 140, 255); R = W*S-22*S
 ys, xs = H*S, W*S
 # --- klimat: ciemniej, mgla, swiatla
 vg = 1-0.75*np.clip((((gx-xs*0.5)/(xs*0.5))**2+((gy-ys*0.5)/(ys*0.5))**2), 0, 1.4)**1.5
-canvas *= np.clip(vg, 0.12, 1)[:, :, None]
+canvas *= np.clip(vg, 0.30, 1)[:, :, None]
 fog = blobs((ys, xs), 90, 5)*0.6+blobs((ys, xs), 34, 6)*0.4
 rightm = np.clip((gx-x1)/(80.0*S), 0, 1)
 if V == 1:   # snopy zimnego swiatla ze sceny + dym
@@ -214,7 +223,7 @@ elif V == 2: # ksiezyc za napisem, mgla cmentarna
     moon = np.clip(1-(dm-mr)/(3.0*S), 0, 1)*(0.55+0.45*blobs((ys, xs), 26, 9)); halo = np.exp(-np.clip(dm-mr, 0, None)/(60.0*S))
     canvas += np.array([70, 110, 200], np.float32)[None, None, :]*(moon*0.34*rightm)[:, :, None]+np.array([24, 52, 130], np.float32)[None, None, :]*(halo*0.6*rightm)[:, :, None]
     canvas += np.array([60, 90, 160], np.float32)[None, None, :]*(fog*np.clip((gy/ys-0.52)*2.2, 0, 1)*0.75)[:, :, None]*np.clip((gx-x1+60*S)/(60.0*S), 0, 1)[:, :, None]
-else:        # rzeznia: zimna stal, rysy, zacieki
+elif V == 3: # rzeznia: zimna stal, rysy, zacieki
     canvas *= (0.62+0.5*blobs((ys, xs), 50, 12))[:, :, None]
     sl = Image.new('L', (xs, ys), 0); sd = ImageDraw.Draw(sl); r3 = random.Random(13)
     for k in range(150):
@@ -240,9 +249,9 @@ f1, b1 = fitf("NAPIERDALATOR", maxw, 120*S); y1 = 34*S
 dt.text((tx-b1[0], y1-b1[1]), "NAPIERDALATOR", font=f1, fill=255); h1 = b1[3]-b1[1]
 dt.text((tx+(b1[2]-b1[0])+3*S, y1), "TM", font=F('mono', 10*S), fill=255)
 yb = y1+h1+12*S
-f2, b2 = fitf("ELTRONUS", maxw*(0.80 if V != 2 else 0.62), 120*S); y2 = yb+(40*S if V == 3 else 14*S)
+f2, b2 = fitf("ELTRONUS", maxw*(0.80 if VT != 2 else 0.62), 120*S); y2 = yb+14*S
 db.text((tx-b2[0], y2-b2[1]), "ELTRONUS", font=f2, fill=255); h2 = b2[3]-b2[1]
-if V == 3:                                                                               # krople z belki
+if VT == 3:                                                                               # krople z belki
     r4 = random.Random(5)
     for k in range(22):
         px = r4.uniform(tx+6*S, R-6*S); ln = r4.uniform(5, 30)*S; w0 = r4.uniform(1.2, 3.0)*S
@@ -259,12 +268,22 @@ grad = (1.0-0.30*np.clip((gy-y1)/max(1, h1), 0, 1))[:, :, None]                 
 arr = arr*(1-T[:, :, None])+np.array(P, np.float32)[None, None, :]*grad*T[:, :, None]
 arr = arr*(1-Bm[:, :, None])+np.array(B, np.float32)[None, None, :]*Bm[:, :, None]
 res = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(res)
-yt = y2+h2+(30*S if V == 3 else 18*S)
-d.text((tx, yt), "WZMACNIACZ  •  PEDALBOARD  •  AUTOMAT PERKUSYJNY", font=F('mono', 9*S), fill=P)
-d.text((tx, yt+16*S), "DEATH METAL AMP  •  DRUM MACHINE", font=F('mono', 10*S), fill=(130, 160, 215))
-if ver: d.text((tx, 356*S), "wersja " + ver, font=F('mono', 12*S), fill=P)
-d.text((tx, 380*S), "underground od lat 90.  •  GNU GPL 3", font=F('mono', 10*S), fill=(130, 160, 215))
-d.text((tx, 398*S), "autor: Ron Cyanide / FEKALIA DIABŁA  •  zrobione w Polsce", font=F('mono', 9*S), fill=(96, 122, 170))
+yt = y2+h2+18*S
+def RF(size, wght=600):                                                                 # rzymska kapitala (Cinzel, licencja OFL)
+    f = ImageFont.truetype(FD+'Cinzel.ttf', int(size))
+    try: f.set_variation_by_axes([wght])
+    except Exception: pass
+    return f
+def spaced(xy, txt, font, fill, sp):                                                    # napis z rozstrzelonymi literami, jak kuty w kamieniu
+    x, y = xy
+    for ch in txt: d.text((x, y), ch, font=font, fill=fill); x += d.textlength(ch, font=font)+sp
+G = (214, 226, 250)
+spaced((tx, yt-2*S), "IMPERATOR BRZMIENIA DEATH METALU", RF(11.5*S, 700), G, 1.6*S)
+spaced((tx, yt+19*S), "WZMACNIACZ · PEDALBOARD · AUTOMAT PERKUSYJNY", RF(8.4*S, 700), (156, 184, 236), 0.8*S)
+if ver: spaced((tx, 356*S), "WERSJA " + ver, RF(12*S, 700), P, 1.5*S)
+spaced((tx, 380*S), "UNDERGROUND OD LAT 90. · ANNO MMXXVI · GNU GPL 3", RF(8.4*S, 700), (156, 184, 236), 0.8*S)
+spaced((tx, 397*S), "AUTOR: RON CYANIDE / FEKALIA DIABŁA · ZROBIONE W POLSCE", RF(7.8*S, 700), (124, 152, 204), 0.7*S)
+spaced((tx, 414*S), "DEDYKOWANE SĘKACZOWI – MOJEMU ZAJEBISTEMU DRUHOWI I PRZYJACIELOWI", RF(7.4*S, 700), (166, 190, 236), 0.5*S)
 # linie skanowania (monitor CRT)
-arr = np.asarray(res).astype(np.float32); arr[::4*S//2] *= 0.82; res = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+arr = np.asarray(res).astype(np.float32); arr[::4*S//2] *= 0.90; res = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 res = res.resize((W, H), Image.LANCZOS); res.save(out)

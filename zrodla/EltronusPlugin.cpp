@@ -25,7 +25,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.6.7"
+ #define ELTRONUS_VERSION "1.6.8"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -226,10 +226,11 @@ public:
         for (int c = 2; c < outCh; ++c) b.clear (c, 0, n);
     }
 
+    std::atomic<int> micMask { 1 };                                              // ktore mikrofony stoja przy paczce (bity jak w elt::CabSettings::mics); zapis w stanie wtyczki
     elt::CabSettings cabSettings() const
     {
         elt::CabSettings s; s.cab = (int) cab->load(); s.mic1 = (int) mic1->load(); s.mic2 = (int) mic2->load();
-        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); return s;
+        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); s.mics = elt::micsValid (micMask.load(), s.cab); return s;
     }
     // Przeliczenie kolumny po zmianie ustawien (watek wiadomosci; w testach wolane recznie)
     void refreshCab() { const ScopedLock sl (prepLock); const auto s = cabSettings(); if (prepared && (s != engine.cabNow || forceCab)) { forceCab = false; engine.setCab (s); } }
@@ -237,6 +238,7 @@ public:
     void setParam (const char* id, float v) { if (auto* pr = apvts.getParameter (id)) pr->setValueNotifyingHost (pr->convertTo0to1 (v)); }
     void applyPreset (int i)
     {
+        micMask = 1;                                                             // gotowe brzmienia sa ustawione na jeden mikrofon
         if (i >= elt::kNumPresets)                                               // brzmienia basowe
         {
             const auto& b = eltbass::kPresets[jlimit (0, eltbass::kNumPresets - 1, i - elt::kNumPresets)]; currentProgram = i;
@@ -261,7 +263,7 @@ public:
     void getStateInformation (MemoryBlock& d) override
     {
         auto st = apvts.copyState(); std::unique_ptr<XmlElement> x (st.createXml());
-        x->setAttribute ("ir", irPath); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); drums.save (*x); copyXmlToBinary (*x, d);
+        x->setAttribute ("ir", irPath); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); drums.save (*x); copyXmlToBinary (*x, d);
     }
     void setStateInformation (const void* data, int size) override
     {
@@ -274,7 +276,7 @@ public:
     {
         if (! x.hasTagName (apvts.state.getType())) return;
         apvts.replaceState (ValueTree::fromXml (x)); currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), x.getIntAttribute ("program", 0));
-        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.pedals.fromString (x.getStringAttribute ("pedals")); drums.load (x);
+        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); drums.load (x);
         if (! elt::Engine::irPathAllowed (irPath)) irPath.clear();                                // obca sciezka z projektu: tylko lokalny plik dzwiekowy, nigdy adres sieciowy
         else if (! engine.loadUserIR (File (irPath))) { /* pliku nie ma na tym komputerze - zostaje sama nazwa, kolumna gra bez IR */ }
         for (auto* ap : getParameters()) if (! std::isfinite (ap->getValue())) ap->setValueNotifyingHost (ap->getDefaultValue());      // zepsuta liczba w projekcie = wartosc domyslna
@@ -282,7 +284,7 @@ public:
         if (! hasBass) setParam ("bassMode", 0.0f);                              // stan zapisany starsza wersja (bez trybu BAS) = gitara
         forceCab = true; refreshCab();
     }
-    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); return x; }
+    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); return x; }
 private:
     void timerCallback() override { refreshCab(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
 public:
@@ -333,7 +335,7 @@ public:
         bk[7].setTooltip (eltlang::tr ("Kompresor - wyrównuje głośność uderzeń, wyżej = mocniej ściska"));
         bk[8].setTooltip (eltlang::tr ("Blend: 0 = sam czysty bas, 10 = sam przester. Pośrodku czysty dół zostaje pod przesterem"));
         bk[9].setTooltip (eltlang::tr ("Mikrofon przy paczce: niżej = ciemniej, wyżej = jaśniej"));
-        bassBtn.setClickingTogglesState (true); bassBtn.setColour (TextButton::buttonOnColourId, Colour (0xff8a1a12));
+        bassBtn.setClickingTogglesState (true); bassBtn.setColour (TextButton::buttonOnColourId, Colour (0xff14306e));
         bassBtn.setTooltip (eltlang::tr ("Przełącz wzmacniacz: gitara albo gitara basowa (dla prawdziwego basu)"));
         aBass = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "bassMode", bassBtn); addAndMakeVisible (bassBtn);
         knob[0].setTooltip (eltlang::tr ("Ilość przesteru")); knob[6].setTooltip (eltlang::tr ("Bramka szumów - wyżej = ciszej między riffami"));
@@ -357,20 +359,34 @@ public:
             chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
             { auto f = fc.getResult(); if (f.existsAsFile() && ! proc.loadIR (f)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "NAPIERDALATOR", eltlang::tr ("Nie udało się wczytać pliku IR.")); });
         };
-        fbLink.setButtonText (eltlang::tr ("Zaobserwuj na Facebooku")); fbLink.setURL (URL (eltskin::kFacebookUrl));
-        fbLink.setTooltip (eltlang::tr ("Podoba się? Zaobserwuj FEKALIA DIABŁA na Facebooku – to najlepsze podziękowanie!"));
-        fbLink.setFont (Font (FontOptions (13.0f, Font::bold)), false, Justification::centred); fbLink.setColour (HyperlinkButton::textColourId, Colour (0xff6fa8ff));
+        fbBtn.setButtonText (eltlang::tr ("Zaobserwuj na Facebooku")); fbBtn.onClick = [] { URL (eltskin::kFacebookUrl).launchInDefaultBrowser(); };
+        fbBtn.setTooltip (eltlang::tr ("Podoba się? Zaobserwuj FEKALIA DIABŁA na Facebooku – to najlepsze podziękowanie!"));
+        fbBtn.setColour (TextButton::buttonColourId, Colour (0xff10224a)); fbBtn.setColour (TextButton::textColourOffId, Colours::white);
         aboutBtn.setButtonText (eltlang::tr ("O wtyczce / prawa"));
         aboutBtn.onClick = [this] { eltsplash::AboutPanel::show (String::fromUTF8 ("NAPIERDALATOR™ – Eltronus (" ELTRONUS_VERSION ")"), eltlang::tr ("Wersja ") + ELTRONUS_VERSION + eltlang::tr (" – wersja stabilna.\n\n") + eltlang::tr (eltskin::kRightsFull) +
             "\n\n" + eltlang::tr (eltskin::kDedication) + "\n" + eltlang::tr (eltskin::kGreetings), eltlang::tr ("RON CYANIDE\nautor programu"), this); };
-        coffeeBtn.setButtonText (eltlang::tr ("Postaw kawę")); coffeeBtn.setTooltip (eltlang::tr ("Program jest i zostanie darmowy. Jeśli Ci się przydał, możesz postawić autorowi kawę – otworzy się strona buycoffee.to w przeglądarce."));
-        coffeeBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e)); coffeeBtn.setColour (TextButton::textColourOffId, Colours::white);
+        coffeeBtn.setButtonText (eltlang::tr ("Postaw kawę autorowi")); coffeeBtn.setTooltip (eltlang::tr ("Program jest i zostanie darmowy. Jeśli Ci się przydał, możesz postawić autorowi kawę – otworzy się strona buycoffee.to w przeglądarce."));
+        coffeeBtn.setColour (TextButton::buttonColourId, Colour (0xff1c58c8)); coffeeBtn.setColour (TextButton::textColourOffId, Colours::white);
         coffeeBtn.onClick = [] { URL (eltskin::kCoffeeUrl).launchInDefaultBrowser(); };
-        for (auto* c : std::initializer_list<Component*> { &prevBtn, &nextBtn, &saveBtn, &delBtn, &irBtn, &fbLink, &aboutBtn, &coffeeBtn }) addAndMakeVisible (c);
+        // Rozwijane menu u gory: prawa, jezyk i wyglad, (osobny program) dzwiek, wsparcie. Stare przyciski zostaja niewidoczne - menu wola ich akcje.
+        menuBtn.setButtonText (eltlang::tr ("Menu") + String::fromUTF8 (" \xe2\x96\xbe")); menuBtn.setTooltip (eltlang::tr ("O wtyczce i prawa, język i wygląd, wsparcie autora"));
+        menuBtn.onClick = [this]
+        {
+            PopupMenu m; m.addItem (1, aboutBtn.getButtonText()); m.addItem (2, optBtn.getButtonText() + String::fromUTF8 ("…")); if (standalone) m.addItem (3, audioBtn.getButtonText());
+            m.addSeparator(); m.addItem (4, coffeeBtn.getButtonText()); m.addItem (5, fbBtn.getButtonText());
+            Component::SafePointer<EltronusEditor> safe (this);
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (&menuBtn), [safe] (int r)
+            {
+                if (safe == nullptr || r == 0) return; auto* b = r == 1 ? &safe->aboutBtn : r == 2 ? &safe->optBtn : r == 3 ? &safe->audioBtn : r == 4 ? &safe->coffeeBtn : &safe->fbBtn;
+                if (b->onClick) b->onClick();
+            });
+        };
+        addChildComponent (aboutBtn);
+        for (auto* c : std::initializer_list<Component*> { &prevBtn, &nextBtn, &saveBtn, &delBtn, &irBtn, &fbBtn, &menuBtn, &coffeeBtn }) addAndMakeVisible (c);
         refreshPresets(); presetBox.setSelectedId (proc.getCurrentProgram() + 1, dontSendNotification);
                 eqBtn.setButtonText (eltlang::tr ("Korektor"));
         eqBtn.setTooltip (eltlang::tr ("Osobne okno: żywe widmo dźwięku i korektor z punktami przesuwanymi myszką"));
-        eqBtn.setColour (TextButton::buttonColourId, Colour (0xff8a1a12));
+        eqBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
         eqBtn.onClick = [this]
         {
             if (eqWin == nullptr) { eqWin = std::make_unique<elteq::EqWindow> (proc.engine.eq, proc.engine.tapPre, proc.engine.tapPost, &laf); eqWin->centreAroundComponent (this, eqWin->getWidth(), eqWin->getHeight()); }
@@ -378,7 +394,7 @@ public:
         };
         addAndMakeVisible (eqBtn);
         tunerBtn.setButtonText (eltlang::tr ("Stroik")); tunerBtn.setTooltip (eltlang::tr ("Stroik gitarowy pod niskie stroje (H, A, dropy, 7 strun)"));
-        tunerBtn.setColour (TextButton::buttonColourId, Colour (0xff8a1a12));
+        tunerBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
         tunerBtn.onClick = [this]
         {
             if (tunerWin == nullptr) { tunerWin = std::make_unique<elttuner::TunerWindow> (proc.engine.tapIn, proc.engine.tunerMute, &laf); tunerWin->centreAroundComponent (this, tunerWin->getWidth(), tunerWin->getHeight()); }
@@ -386,7 +402,7 @@ public:
         };
         addAndMakeVisible (tunerBtn);
         gateBtn.setButtonText (eltlang::tr ("Bramka")); gateBtn.setTooltip (eltlang::tr ("Bramka szumów z pełnymi ustawieniami: próg, redukcja, atak, podtrzymanie, zanikanie, filtr przydźwięku 50 Hz, odszumianie, nauka szumu"));
-        gateBtn.setColour (TextButton::buttonColourId, Colour (0xff8a1a12));
+        gateBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
         gateBtn.onClick = [this]
         {
             if (gateWin == nullptr)
@@ -400,7 +416,7 @@ public:
         };
         addAndMakeVisible (gateBtn);
         pedalBtn.setButtonText ("Pedalboard"); pedalBtn.setTooltip (eltlang::tr ("Kostki przed i za wzmacniaczem: kompresor, overdrive, szwedzka piła, chorus, delay, pogłos i limiter"));
-        pedalBtn.setColour (TextButton::buttonColourId, Colour (0xff8a1a12));
+        pedalBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
         pedalBtn.onClick = [this]
         {
             if (pedalWin == nullptr)
@@ -440,13 +456,13 @@ public:
                     String::fromUTF8 ("Język zmieni się po ponownym otwarciu okna wtyczki (w osobnym programie: po ponownym uruchomieniu).\n\nThe language will change after you reopen the plugin window (in the standalone program: after restarting it)."));
             });
         };
-        addAndMakeVisible (optBtn);
+        addChildComponent (optBtn);
 #if JucePlugin_Build_Standalone
         if (auto* holder = StandalonePluginHolder::getInstance())                 // osobny program: przycisk ustawien dzwieku + gitara slyszalna od razu
         {
             audioBtn.setButtonText (eltlang::tr ("Ustawienia dźwięku…"));
             audioBtn.setTooltip (eltlang::tr ("Wybierz kartę dźwiękową / interfejs audio, wejście gitary i wyjście na słuchawki lub głośniki"));
-            audioBtn.setColour (TextButton::buttonColourId, Colour (0xff8a1a12));
+            audioBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
             audioBtn.onClick = [this]
             {
                 PopupMenu m; m.addItem (1, eltlang::tr ("Ustaw kartę automatycznie (najmniejsze opóźnienie)")); m.addItem (2, eltlang::tr ("Ustawienia dźwięku ręcznie…")); m.addSeparator(); m.addItem (3, eltlang::tr ("Pokaż dziennik błędów (plik)")); m.addItem (4, eltlang::tr ("Zgłoś błąd autorowi…"));
@@ -553,12 +569,18 @@ public:
     void paint (Graphics& g) override
     {
         eltskin::paintBackground (g, getLocalBounds());
+        for (auto rc : { juce::Rectangle<float> (10.0f, 4.0f, 780.0f, 36.0f), juce::Rectangle<float> (10.0f, 44.0f, 780.0f, 36.0f) })    // dwa bloki u gory: brzmienie i wzmacniacz
+        { g.setColour (Colour (0x66000000)); g.fillRoundedRectangle (rc, 6.0f); g.setColour (Colour (0x30ffffff)); g.drawRoundedRectangle (rc.reduced (0.5f), 6.0f, 1.0f); }
         const bool bm = proc.isBass();
         const auto s = proc.cabSettings(); const int ct = s.cab; const bool real = ct != elt::kCabNone && ct != elt::kCabIR;
         const int spk = real ? jmax (1, elt::cabDefs()[(size_t) ct].speakers) : 1;
         if (bm) { const int bc = jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load()); const int n = eltbass::kCabSpeakers[bc];
                   eltskin::drawSpeakersAndMic (g, eltskin::grilleRect (cabRect()), jmax (1, n), n > 0, 10.0f - proc.apvts.getRawParameterValue ("bMic")->load(), 1.0f); }
-        else eltskin::drawSpeakersAndMic (g, eltskin::grilleRect (cabRect()), spk, real, s.pos, s.dist);
+        else
+        {
+            const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakersAndMic (g, gr, spk, real, s.pos, s.dist, s.mics, real);
+            if (real) { g.setColour (Colour (0x99ffffff)); g.setFont (Font (FontOptions (10.0f, Font::bold))); g.drawText (eltlang::tr ("kliknij głośnik albo środek: mikrofon wł./wył.") + "  (" + String (elt::micsCount (s.mics)) + ")", gr.withTop (gr.getBottom() - 13.0f).translated (0.0f, 2.0f), Justification::centred); }
+        }
         eltskin::drawVuNeedle (g, headRect(), vuShown);
         auto label = [&g] (const String& t, juce::Rectangle<int> r, Justification j) { g.setColour (Colours::black.withAlpha (0.7f)); g.drawText (t, r.translated (0, 1), j); g.setColour (Colour (0xfff2efe6)); g.drawText (t, r, j); };
         g.setFont (Font (FontOptions (13.0f, Font::bold)));
@@ -586,19 +608,30 @@ public:
         for (int i = 8; i < 14; ++i) label (eltlang::tr (kCabKnobLabels[i - 8]), { knob[i].getX() - 6, knob[i].getY() - 14, knob[i].getWidth() + 12, 14 }, Justification::centred);
         }
         paintCurve (g, curveRect());
-        eltskin::drawDedication (g, { 20, 762, 760, 66 });
-        g.setColour (Colour (0xffa8a49a)); g.setFont (Font (FontOptions (11.0f)));
-        g.setFont (Font (FontOptions (10.0f))); g.drawText (eltlang::tr (eltskin::kRightsShort) + eltlang::tr ("  •  freeware"), 16, 66, 336, 14, Justification::centredLeft);
-        g.setColour (Colour (0xffff5a3c)); g.setFont (Font (FontOptions (12.0f, Font::bold)));
-        g.drawText (eltlang::tr ("WERSJA ") + ELTRONUS_VERSION, 340, 66, 206, 14, Justification::centredRight);
+        // dolna tabliczka: wsparcie (przyciski) + wersja i prawa. Dedykacja jest w oknie "O wtyczce / prawa" i na ekranie powitalnym.
+        const bool modern = eltlang::skin() == eltlang::skinModern;
+        g.setColour (modern ? Colour (0xffe8ecf6) : Colour (0xff24180a)); g.setFont (Font (FontOptions (15.0f, Font::bold)));
+        g.drawText (eltlang::tr ("WERSJA ") + ELTRONUS_VERSION, 470, 772, 296, 20, Justification::centredRight);
+        g.setColour (modern ? Colour (0xff9a9ca6) : Colour (0xff3a2a14)); g.setFont (Font (FontOptions (10.5f, Font::bold)));
+        g.drawFittedText (eltlang::tr (eltskin::kRightsShort) + eltlang::tr ("  •  freeware"), 470, 794, 296, 24, Justification::centredRight, 2, 0.9f);
+    }
+    // Klikniecie w obrazek paczki: stawia albo zabiera mikrofon przy tym glosniku (srodek = mikrofon miedzy glosnikami). Zawsze zostaje co najmniej jeden.
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (proc.isBass()) return; const auto s = proc.cabSettings(); if (s.cab == elt::kCabNone || s.cab == elt::kCabIR) return;
+        const int slot = eltskin::micSlotAt (eltskin::grilleRect (cabRect()), jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), e.position); if (slot < 0) return;
+        const int nm = elt::micsValid (s.mics ^ (1 << slot), s.cab); if ((s.mics ^ (1 << slot)) == 0 || nm == s.mics) return;
+        proc.micMask = nm; proc.refreshCab(); repaint();
     }
     void resized() override
     {
-        presetBox.setBounds (16, 8, 400, 26); prevBtn.setBounds (420, 8, 28, 26); nextBtn.setBounds (450, 8, 28, 26);
-        saveBtn.setBounds (486, 8, 76, 26); delBtn.setBounds (566, 8, 66, 26); irBtn.setBounds (640, 8, 144, 26);
-        if (standalone) { bassBtn.setBounds (16, 38, 92, 24); modelBox.setBounds (112, 38, 190, 24); boostBox.setBounds (306, 38, 148, 24); audioBtn.setBounds (458, 38, 148, 24); }
-        else { bassBtn.setBounds (16, 38, 92, 24); modelBox.setBounds (112, 38, 262, 24); boostBox.setBounds (378, 38, 226, 24); }
-        bHeadBox.setBounds (modelBox.getBounds().withRight (boostBox.getRight())); fbLink.setBounds (610, 38, 174, 24); aboutBtn.setBounds (664, 64, 120, 18); optBtn.setBounds (552, 64, 108, 18); coffeeBtn.setBounds (362, 64, 96, 18);
+        // gora w dwoch blokach: 1) brzmienie (lista, zapis, IR, menu), 2) wzmacniacz (tryb, model, boost, w osobnym programie dzwiek)
+        presetBox.setBounds (18, 9, 352, 26); prevBtn.setBounds (374, 9, 28, 26); nextBtn.setBounds (404, 9, 28, 26);
+        saveBtn.setBounds (440, 9, 72, 26); delBtn.setBounds (516, 9, 64, 26); irBtn.setBounds (588, 9, 104, 26); menuBtn.setBounds (700, 9, 82, 26);
+        if (standalone) { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 236, 26); boostBox.setBounds (358, 49, 232, 26); audioBtn.setBounds (598, 49, 184, 26); }
+        else { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 330, 26); boostBox.setBounds (452, 49, 330, 26); }
+        bHeadBox.setBounds (modelBox.getBounds().withRight (boostBox.getRight())); aboutBtn.setBounds (menuBtn.getBounds()); optBtn.setBounds (menuBtn.getBounds());
+        coffeeBtn.setBounds (36, 773, 206, 44); fbBtn.setBounds (252, 773, 206, 44);
         const auto h = headRect(); const int w = (h.getWidth() - 36) / 8;
         for (int i = 0; i < 8; ++i) knob[i].setBounds (h.getX() + 18 + i * w + 2, h.getY() + 90, w - 4, 122);
         const auto pr = panelRect();
@@ -630,8 +663,8 @@ private:
         if (curve.isEmpty()) { g.setColour (Colour (0xff8c8c92)); g.drawText (curveNote, rc, Justification::centred); return; }
         Path p; for (int i = 0; i < curve.size(); ++i) { const float x = r.getX() + 4.0f + (float) i / (float) (curve.size() - 1) * (r.getWidth() - 8.0f), y = jlimit (r.getY() + 2, r.getBottom() - 2, yOf (curve[i]));
                                                          if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); }
-        g.setColour (Colour (0x40e8301f)); { Path fill (p); fill.lineTo (r.getRight() - 4, r.getBottom() - 2); fill.lineTo (r.getX() + 4, r.getBottom() - 2); fill.closeSubPath(); g.fillPath (fill); }
-        g.setColour (Colour (0xffff5a3c)); g.strokePath (p, PathStrokeType (2.0f));
+        g.setColour (Colour (0x402f7cf0)); { Path fill (p); fill.lineTo (r.getRight() - 4, r.getBottom() - 2); fill.lineTo (r.getX() + 4, r.getBottom() - 2); fill.closeSubPath(); g.fillPath (fill); }
+        g.setColour (Colour (0xff4f9bff)); g.strokePath (p, PathStrokeType (2.0f));
         g.setColour (Colour (0xffb8b4a8)); g.drawText (bassShown ? eltlang::tr ("charakterystyka paczki basowej") : eltlang::tr ("charakterystyka kolumny + mikrofonów"), rc.reduced (8, 4), Justification::topLeft);
     }
     void timerCallback() override
@@ -722,9 +755,9 @@ private:
     }
 
     EltronusProcessor& proc; eltskin::KnobLAF laf;
-    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
+    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
-    bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; bool standalone = false; float vuShown = 0.0f; HyperlinkButton fbLink;
+    bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; bool standalone = false; float vuShown = 0.0f;
     Slider knob[14]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[14];
     std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aModel, aBoost, aCab, aMic1, aMic2;
     std::unique_ptr<FileChooser> chooser; StringArray users;

@@ -234,9 +234,9 @@ import math
 for k in range(0, 11):
     a = math.radians(-42 + 84 * k / 10); big = k % 5 == 0
     x0, y0 = pvx + math.sin(a) * rad, pvy - math.cos(a) * rad; x1, y1 = pvx + math.sin(a) * (rad + (5 if big else 3) * S), pvy - math.cos(a) * (rad + (5 if big else 3) * S)
-    dsc.line([(x0, y0), (x1, y1)], fill=(170, 30, 20, 255) if k >= 8 else (20, 18, 14, 255), width=int((1.3 if big else 0.9) * S))
+    dsc.line([(x0, y0), (x1, y1)], fill=(24, 60, 170, 255) if k >= 8 else (20, 18, 14, 255), width=int((1.3 if big else 0.9) * S))
 dsc.arc([pvx - rad, pvy - rad, pvx + rad, pvy + rad], 270 - 42, 270 + 20, fill=(20, 18, 14, 255), width=max(1, int(0.8 * S)))
-dsc.arc([pvx - rad, pvy - rad, pvx + rad, pvy + rad], 270 + 20, 270 + 42, fill=(170, 30, 20, 255), width=int(1.8 * S))
+dsc.arc([pvx - rad, pvy - rad, pvx + rad, pvy + rad], 270 + 20, 270 + 42, fill=(24, 60, 170, 255), width=int(1.8 * S))
 sca = np.asarray(sc, np.float32) / 255.0
 img = composite(img, sca[..., :3], sca[..., 3] * mV)
 img *= (1 - 0.45 * mV * np.exp(-np.clip(yy - VY * S, 0, None) / (4 * S)))[..., None]
@@ -249,13 +249,13 @@ for i, lit in enumerate([True, False]):
     dk = box(sx, sy, sw, sh_, 2); mk = (dk < 0).astype(np.float32)
     t = np.clip((yy - sy * S) / (sh_ * S), 0, 1)
     hmk = smooth(0, 2.5 * S, -dk) * 0.6 + (np.abs(t - 0.5) * (1.0 if lit else -1.0)) * 0.8        # klawisz wklesly/przechylony
-    red = np.array([0.80, 0.07, 0.05]) if lit else np.array([0.42, 0.04, 0.035])
+    red = np.array([0.10, 0.36, 0.95]) if lit else np.array([0.05, 0.12, 0.42])     # lampki niebieskie (zasada: bez czerwieni)
     ck = shade(normals(hmk, 2.2 * S), red, 0.5, 25, 0.45)
-    if lit: ck += (0.25 * np.exp(-(((xx - (sx + sw / 2) * S) / (9 * S)) ** 2 + ((yy - (sy + sh_ * 0.5) * S) / (12 * S)) ** 2)))[..., None] * np.array([1.0, 0.25, 0.1])
+    if lit: ck += (0.25 * np.exp(-(((xx - (sx + sw / 2) * S) / (9 * S)) ** 2 + ((yy - (sy + sh_ * 0.5) * S) / (12 * S)) ** 2)))[..., None] * np.array([0.15, 0.45, 1.0])
     img = composite(img, ck, fblur(mk, 0.5))
     if lit:
         gl = np.exp(-(((xx - (sx + sw / 2) * S) / (26 * S)) ** 2 + ((yy - (sy + sh_ / 2) * S) / (30 * S)) ** 2)) * 0.22 * (1 - mk)
-        img += gl[..., None] * np.array([1.0, 0.15, 0.05])
+        img += gl[..., None] * np.array([0.10, 0.40, 1.0])
 
 # ---------- KOLUMNA Eltronus (20,352,300,400): widok z lekkim skosem, srebrna tabliczka, tkanina z iskierkami ----------
 CX, CY, CW, CH = 20, 352, 300, 400
@@ -293,7 +293,7 @@ img = drop_shadow(img, mT, 0, 1 * S, 1.5 * S, 0.5)
 img = composite(img, alu, fblur(mT, 0.5))
 bt = znak(np.zeros((H, W), np.float32), TXb + 7, TYb + 11, 17)
 img = composite(img, np.array([0.03, 0.03, 0.035]), bt * 0.95)
-RED = np.array([0.46, 0.13, 0.10])
+RED = np.array([0.10, 0.22, 0.56])                                                # napis na paczce granatowy (zasada: bez czerwieni)
 sm = text_mask('Eltronus', ALLURA, 38, TXb + 104, TYb + THb / 2 + 1, 'lm')
 sm = np.maximum(sm, fblur(sm, 0.5 * S) * 1.6)                                   # pogrubienie kreski
 print('script w', np.where(sm.max(0) > 0.5)[0].min() / S, np.where(sm.max(0) > 0.5)[0].max() / S)

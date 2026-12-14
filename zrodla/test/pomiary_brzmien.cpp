@@ -54,6 +54,31 @@ int main (int argc, char** argv)
         const int pi = jlimit (0, elt::kNumPresets - 1, String (argv[4]).getIntValue()); elt::Engine e; setup (e, elt::kPresets[pi]); auto y = run (e, in);
         File o (argv[3]); o.deleteFile(); o.appendData (y.data(), y.size() * sizeof (float)); std::printf ("%s: %d probek\n", elt::kPresets[pi].name, (int) y.size()); return 0;
     }
+    if (argc >= 2 && String (argv[1]) == "--mik")                                     // --mik: wszystkie ustawienia mikrofonow przy paczce; roznica barwy wzgledem jednego mikrofonu (dB w pasmach) i najglebszy dolek
+    {
+        const double edges[8] = { 60, 150, 400, 1000, 2500, 5000, 8000, 12000 };
+        auto bands = [&] (const elt::CabSettings& cs, std::vector<double>& fine)
+        {
+            std::vector<double> fr; for (double f = 60.0; f < 12000.0; f *= 1.02) fr.push_back (f);
+            fine = elt::cabCurveDb (cs, fr); std::vector<double> b (7, 0.0); std::vector<int> c (7, 0);
+            for (size_t i = 0; i < fr.size(); ++i) for (int k = 0; k < 7; ++k) if (fr[i] >= edges[k] && fr[i] < edges[k + 1]) { b[(size_t) k] += std::pow (10.0, fine[i] / 10.0); ++c[(size_t) k]; }
+            for (int k = 0; k < 7; ++k) b[(size_t) k] = 10.0 * std::log10 (b[(size_t) k] / jmax (1, c[(size_t) k]) + 1e-20);
+            return b;
+        };
+        for (int cab : { 0, 1 }) for (float dist : { 0.0f, 5.0f, 10.0f })
+        {
+            elt::CabSettings cs; cs.cab = cab; cs.dist = dist; cs.mics = 1; std::vector<double> f0; const auto b0 = bands (cs, f0);
+            std::printf ("\n%s, ODLEGLOSC %.0f  (roznica w dB wzgledem jednego mikrofonu przy glosniku 1)\n%-26s | %5s %5s %5s %5s %5s %5s %5s | %s\n", elt::cabDefs()[(size_t) cab].name, dist, "mikrofony", "-150", "-400", "-1k", "-2k5", "-5k", "-8k", "-12k", "najgl. dolek");
+            for (int m = 2; m <= elt::kMicAll; ++m)
+            {
+                if (elt::micsValid (m, cab) != m) continue;
+                cs.mics = m; std::vector<double> f1; const auto b1 = bands (cs, f1); String nm; for (int k = 0; k < 4; ++k) if ((m >> k) & 1) nm << (k + 1) << " "; if (m & 16) nm << "srodek";
+                double worst = 0, wf = 0, f = 60.0; for (size_t i = 0; i < f1.size(); ++i, f *= 1.02) if (f > 150.0 && f < 6000.0 && f1[i] - f0[i] < worst) { worst = f1[i] - f0[i]; wf = f; }
+                std::printf ("%-26s |", nm.toRawUTF8()); for (int k = 0; k < 7; ++k) std::printf (" %+5.1f", b1[(size_t) k] - b0[(size_t) k]); std::printf (" | %+5.1f dB przy %.0f Hz\n", worst, wf);
+            }
+        }
+        return 0;
+    }
     if (argc >= 2 && String (argv[1]) == "--sr")                                      // --sr: to samo granie (liczone wzorem, wiec identyczne) przy roznych czestotliwosciach probkowania; pasma powinny wyjsc takie same
     {
         const double rates[5] = { 48000.0, 44100.0, 88200.0, 96000.0, 192000.0 }; const double edges[9] = { 0, 80, 250, 800, 2500, 5000, 8000, 12000, 20000 };

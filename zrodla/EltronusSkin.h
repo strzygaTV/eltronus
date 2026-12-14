@@ -45,8 +45,8 @@ static void paintEltronus (Graphics& g, juce::Rectangle<int> head, juce::Rectang
       g.setColour (Colour (0xff8c8c92)); g.setFont (Font (FontOptions (10.0f))); g.drawText (String::fromUTF8 ("by Ron Cyanide / FEKALIA DIABŁA"), (int) pl.getRight() + 14, (int) pl.getY() + 20, 300, 14, Justification::centredLeft); }
     // lampka i wylacznik
     { const float lx = hb.getRight() - 72.0f, ly = hb.getY() + 28.0f;
-      g.setGradientFill (ColourGradient (Colour (0x90ff2a1a), lx + 9.0f, ly + 9.0f, Colour (0x00ff2a1a), lx + 9.0f, ly - 14.0f, true)); g.fillEllipse (lx - 14.0f, ly - 14.0f, 46.0f, 46.0f);
-      g.setColour (Colour (0xffe8301f)); g.fillEllipse (lx, ly, 18.0f, 18.0f); g.setColour (Colour (0xffffb0a0)); g.fillEllipse (lx + 4.0f, ly + 3.0f, 6.0f, 6.0f);
+      g.setGradientFill (ColourGradient (Colour (0x902a6cff), lx + 9.0f, ly + 9.0f, Colour (0x002a6cff), lx + 9.0f, ly - 14.0f, true)); g.fillEllipse (lx - 14.0f, ly - 14.0f, 46.0f, 46.0f);
+      g.setColour (Colour (0xff2f7cf0)); g.fillEllipse (lx, ly, 18.0f, 18.0f); g.setColour (Colour (0xffffb0a0)); g.fillEllipse (lx + 4.0f, ly + 3.0f, 6.0f, 6.0f);
       g.setColour (Colour (0xff9a9aa0)); g.drawEllipse (lx - 2.0f, ly - 2.0f, 22.0f, 22.0f, 2.0f);
       g.setGradientFill (ColourGradient (Colour (0xffd0d0d4), hb.getRight() - 40.0f, ly, Colour (0xff606066), hb.getRight() - 24.0f, ly, false)); g.fillRoundedRectangle (hb.getRight() - 40.0f, ly - 2.0f, 16.0f, 22.0f, 3.0f); }
     // pas z galkami
@@ -124,7 +124,7 @@ static void drawDedication (Graphics& g, juce::Rectangle<int> r)
 static Image bgImage() { return ImageCache::getFromMemory (eltgfx::bgJpg, eltgfx::bgJpgSize); }
 static Image knobImage() { return ImageCache::getFromMemory (eltgfx::knobPng, eltgfx::knobPngSize); }
 // ---- skorka NOWOCZESNA: plaska, ciemna, rysowana kodem (uklad taki sam jak w skorce Eltronus: glowa, kolumna, panel, stopka)
-static const Colour kModAccent (0xffe8301f);
+static const Colour kModAccent (0xff2f7cf0);
 static void modPanel (Graphics& g, juce::Rectangle<float> r, bool accent)
 {
     g.setColour (Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (r.translated (0.0f, 3.0f), 12.0f);
@@ -191,7 +191,7 @@ static void drawVuNeedle (Graphics& g, juce::Rectangle<int> head, float v)
     if (eltlang::skin() == eltlang::skinModern)
     {   // nowoczesna: poziomy wskaznik z segmentow
         const auto m = juce::Rectangle<float> ((float) head.getX() + 560.0f, (float) head.getY() + 30.0f, 170.0f, 14.0f); const int nSeg = 24; const float sw = m.getWidth() / (float) nSeg;
-        for (int i = 0; i < nSeg; ++i) { const bool on = (float) i / (float) nSeg < v; g.setColour (on ? (i >= nSeg - 4 ? Colour (0xffe8301f) : (i >= nSeg - 9 ? Colour (0xffe8a040) : Colour (0xff3bbf5a))) : Colour (0xff2a2c34)); g.fillRoundedRectangle (m.getX() + sw * (float) i, m.getY(), sw - 2.0f, m.getHeight(), 1.5f); }
+        for (int i = 0; i < nSeg; ++i) { const bool on = (float) i / (float) nSeg < v; g.setColour (on ? (i >= nSeg - 4 ? Colour (0xff2f7cf0) : (i >= nSeg - 9 ? Colour (0xffe8a040) : Colour (0xff3bbf5a))) : Colour (0xff2a2c34)); g.fillRoundedRectangle (m.getX() + sw * (float) i, m.getY(), sw - 2.0f, m.getHeight(), 1.5f); }
         return;
     }
     const auto w = vuRect (head).toFloat(); Graphics::ScopedSaveState ss (g); g.reduceClipRegion (w.toNearestInt());
@@ -200,13 +200,27 @@ static void drawVuNeedle (Graphics& g, juce::Rectangle<int> head, float v)
     g.setColour (Colour (0xff1a1410)); g.drawLine (px, py, px + std::sin (a) * len, py - std::cos (a) * len, 1.3f);
 }
 // glosniki przeswitujace przez tkanine maskownicy + mikrofon na statywie przed pierwszym glosnikiem
-static void drawSpeakersAndMic (Graphics& g, juce::Rectangle<float> gr, int n, bool mic, float pos, float dist)
+// Srodki glosnikow na obrazku paczki (te same w rysowaniu i w klikaniu).
+static void speakerCentre (juce::Rectangle<float> gr, int n, int i, float& cx, float& cy, float& r)
 {
-    const int cols = (n == 4 || n == 8) ? 2 : n, rows = n == 8 ? 4 : (n == 4 ? 2 : 1); float fx = 0, fy = 0, fr = 0;
+    const int cols = (n == 4 || n == 8) ? 2 : n, rows = n == 8 ? 4 : (n == 4 ? 2 : 1);
+    const float cw = gr.getWidth() / (float) cols, ch = gr.getHeight() / (float) rows;
+    cx = gr.getX() + cw * (float) (i % cols) + cw * 0.5f; cy = gr.getY() + ch * (float) (i / cols) + ch * 0.5f + (rows == 1 ? 0.0f : 6.0f); r = jmin (cw, ch) * 0.44f;
+}
+// Ktory mikrofon wskazuje klikniecie: 0-3 = glosnik, 4 = srodek paczki miedzy glosnikami, -1 = nic.
+static int micSlotAt (juce::Rectangle<float> gr, int n, juce::Point<float> p)
+{
+    const int slots = jlimit (1, 4, n); float cx, cy, r;
+    if (slots >= 2) { float x0, y0, x1, y1, rr; speakerCentre (gr, n, 0, x0, y0, rr); speakerCentre (gr, n, slots - 1, x1, y1, rr); if (p.getDistanceFrom ({ (x0 + x1) * 0.5f, (y0 + y1) * 0.5f }) < 20.0f) return 4; }
+    for (int i = 0; i < slots; ++i) { speakerCentre (gr, n, i, cx, cy, r); if (p.getDistanceFrom ({ cx, cy }) < r) return i; }
+    return -1;
+}
+static void drawSpeakersAndMic (Graphics& g, juce::Rectangle<float> gr, int n, bool mic, float pos, float dist, int mics = 1, bool hints = false)
+{
+    float cx = 0, cy = 0, r = 0;
     for (int i = 0; i < n; ++i)
     {
-        const float cw = gr.getWidth() / (float) cols, ch = gr.getHeight() / (float) rows, cx = gr.getX() + cw * (float) (i % cols) + cw * 0.5f, cy = gr.getY() + ch * (float) (i / cols) + ch * 0.5f + (rows == 1 ? 0.0f : 6.0f), r = jmin (cw, ch) * 0.44f;
-        if (i == 0) { fx = cx; fy = cy; fr = r; }
+        speakerCentre (gr, n, i, cx, cy, r);
         g.setGradientFill (ColourGradient (Colour (0x00000000), cx, cy, Colour (0x70000000), cx + r, cy, true)); g.fillEllipse (cx - r, cy - r, 2 * r, 2 * r);          // stozek: ciemniej ku brzegowi
         g.setColour (Colour (0x26ffffff)); g.drawEllipse (cx - r, cy - r, 2 * r, 2 * r, 1.6f);                                                                             // kosz glosnika
         g.setColour (Colour (0x12ffffff)); g.drawEllipse (cx - r * 0.88f, cy - r * 0.88f, r * 1.76f, r * 1.76f, 3.0f);                                                     // zawieszenie
@@ -214,16 +228,36 @@ static void drawSpeakersAndMic (Graphics& g, juce::Rectangle<float> gr, int n, b
         g.fillEllipse (cx - r * 0.26f, cy - r * 0.26f, r * 0.52f, r * 0.52f);                                                                                              // kopulka
     }
     if (! mic) return;
-    const float mx = fx + fr * 0.9f * pos / 10.0f, my = fy, sc = 1.0f - 0.35f * dist / 10.0f;                 // dalej = mniejszy w kadrze (blizej widza)
-    const float bw = 13.0f * sc, bl = 46.0f * sc;
-    g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (mx - bw * 0.5f + 5.0f, my - 2.0f + 7.0f, bw, bl, bw * 0.4f);                                   // cien na tkaninie
-    g.setColour (Colour (0xff0c0c0e)); g.fillRect (mx - 1.6f, my + bl * 0.75f, 3.2f, gr.getBottom() - my - bl * 0.75f + 4.0f);                                             // statyw
-    g.setGradientFill (ColourGradient (Colour (0xff4a4a50), mx - bw * 0.5f, 0, Colour (0xff101012), mx + bw * 0.5f, 0, false));
-    g.fillRoundedRectangle (mx - bw * 0.42f, my + bw * 0.5f, bw * 0.84f, bl - bw * 0.5f, bw * 0.3f);                                                                       // korpus
-    g.setGradientFill (ColourGradient (Colour (0xffd8d8de), mx - bw * 0.3f, my - bw * 0.4f, Colour (0xff3c3c42), mx + bw * 0.6f, my + bw * 0.7f, true));
-    g.fillEllipse (mx - bw * 0.62f, my - bw * 0.62f, bw * 1.24f, bw * 1.24f);                                                                                              // glowka (siatka)
-    g.setColour (Colour (0x66000000)); for (float q = -0.4f; q <= 0.41f; q += 0.2f) g.drawLine (mx - bw * 0.5f, my + bw * q, mx + bw * 0.5f, my + bw * q, 0.6f);
-    g.setColour (Colour (0xffe8301f)); g.drawEllipse (mx - bw * 0.62f - 2.5f, my - bw * 0.62f - 2.5f, bw * 1.24f + 5.0f, bw * 1.24f + 5.0f, 1.3f);                         // znacznik pozycji
+    const float sc = 1.0f - 0.35f * dist / 10.0f;                                                              // dalej = mniejszy w kadrze (blizej widza)
+    auto drawMic = [&] (float mx, float my, float floorY)
+    {
+        const float bw = 13.0f * sc, bl = 46.0f * sc;
+        g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (mx - bw * 0.5f + 5.0f, my - 2.0f + 7.0f, bw, bl, bw * 0.4f);                               // cien na tkaninie
+        g.setColour (Colour (0xff0c0c0e)); g.fillRect (mx - 1.6f, my + bl * 0.75f, 3.2f, floorY - my - bl * 0.75f + 4.0f);                                                 // statyw
+        g.setGradientFill (ColourGradient (Colour (0xff4a4a50), mx - bw * 0.5f, 0, Colour (0xff101012), mx + bw * 0.5f, 0, false));
+        g.fillRoundedRectangle (mx - bw * 0.42f, my + bw * 0.5f, bw * 0.84f, bl - bw * 0.5f, bw * 0.3f);                                                                   // korpus
+        g.setGradientFill (ColourGradient (Colour (0xffd8d8de), mx - bw * 0.3f, my - bw * 0.4f, Colour (0xff3c3c42), mx + bw * 0.6f, my + bw * 0.7f, true));
+        g.fillEllipse (mx - bw * 0.62f, my - bw * 0.62f, bw * 1.24f, bw * 1.24f);                                                                                          // glowka (siatka)
+        g.setColour (Colour (0x66000000)); for (float q = -0.4f; q <= 0.41f; q += 0.2f) g.drawLine (mx - bw * 0.5f, my + bw * q, mx + bw * 0.5f, my + bw * q, 0.6f);
+        g.setColour (Colour (0xff2f7cf0)); g.drawEllipse (mx - bw * 0.62f - 2.5f, my - bw * 0.62f - 2.5f, bw * 1.24f + 5.0f, bw * 1.24f + 5.0f, 1.3f);                     // znacznik pozycji
+    };
+    auto drawFree = [&] (float mx, float my)                                                                   // wolne miejsce na mikrofon: kolko z plusem
+    {
+        g.setColour (Colour (0x55ffffff)); g.drawEllipse (mx - 8.0f, my - 8.0f, 16.0f, 16.0f, 1.2f); g.drawLine (mx - 4.0f, my, mx + 4.0f, my, 1.2f); g.drawLine (mx, my - 4.0f, mx, my + 4.0f, 1.2f);
+    };
+    const int slots = jlimit (1, 4, n); const int rowsN = n == 4 ? 2 : 1, colsN = n == 4 ? 2 : slots;
+    for (int pass = 0; pass < 2; ++pass)                                                                       // najpierw gorny rzad, potem dolny (statywy gornych ida za dolnymi)
+        for (int i = 0; i < slots; ++i)
+        {
+            if ((i / colsN == rowsN - 1) != (pass == 1) && rowsN > 1) continue; if (rowsN == 1 && pass == 1) continue;
+            speakerCentre (gr, n, i, cx, cy, r); const float mx = cx + r * 0.9f * pos / 10.0f;
+            if ((mics >> i) & 1) drawMic (mx, cy, gr.getBottom()); else if (hints) drawFree (cx, cy);
+        }
+    if (slots >= 2 && (hints || (mics & 16)))
+    {
+        float x0, y0, x1, y1; speakerCentre (gr, n, 0, x0, y0, r); speakerCentre (gr, n, slots - 1, x1, y1, r); const float mx = (x0 + x1) * 0.5f, my = (y0 + y1) * 0.5f;
+        if (mics & 16) drawMic (mx, my, gr.getBottom()); else drawFree (mx, my);
+    }
 }
 
 struct KnobLAF : LookAndFeel_V4
@@ -231,9 +265,9 @@ struct KnobLAF : LookAndFeel_V4
     KnobLAF()
     {
         setColour (ComboBox::backgroundColourId, Colour (0xff1b1b1e)); setColour (ComboBox::textColourId, Colour (0xfff2efe6)); setColour (ComboBox::outlineColourId, Colour (0xff5a5a60));
-        setColour (ComboBox::arrowColourId, Colour (0xffe8301f));
+        setColour (ComboBox::arrowColourId, Colour (0xff2f7cf0));
         setColour (PopupMenu::backgroundColourId, Colour (0xff17171a)); setColour (PopupMenu::textColourId, Colour (0xfff2efe6));
-        setColour (PopupMenu::highlightedBackgroundColourId, Colour (0xff8a1a12)); setColour (PopupMenu::headerTextColourId, Colour (0xffe8a040));
+        setColour (PopupMenu::highlightedBackgroundColourId, Colour (0xff14306e)); setColour (PopupMenu::headerTextColourId, Colour (0xffe8a040));
         setColour (TextButton::buttonColourId, Colour (0xff2a2a2e)); setColour (TextButton::textColourOffId, Colour (0xfff2efe6));
         setColour (TooltipWindow::backgroundColourId, Colour (0xff202023)); setColour (TooltipWindow::textColourId, Colour (0xfff2efe6));
     }

@@ -27,6 +27,7 @@ using namespace juce;
 enum PedalId { pdComp = 0, pdOd, pdSaw, pdChorus, pdDelay, pdReverb, pdLimiter,
                pdMetal, pdDist, pdEq7, pdNs, pdOct, pdBlues, pdFuzz, pdWah, pdSlow, pdHarm,          // przed wzmacniaczem
                pdFlanger, pdPhaser, pdTrem, pdSuperCh, pdVib, pdSpace,                                 // za wzmacniaczem
+               pdDist90, pdFlang90,                                                                    // czarne kostki z lat 90. (dopisane na koncu: numery starych kostek w zapisanych projektach zostaja)
                pdCount };
 static const int kMaxKnobs = 8;
 struct PedalDef { const char* name; const char* hint; int nKnobs; const char* knob[kMaxKnobs]; float def[kMaxKnobs]; bool pre; juce::uint32 colour; bool onBoard; };
@@ -38,7 +39,7 @@ static const PedalDef kPedals[pdCount] = {
     { "CHORUS",        "Rozmywa i poszerza dźwięk (czyste partie, solówki)",           3, { "Tempo", "Głębia", "Miks" },            { 3.0f, 5.0f, 4.0f },    false, 0xff3aa6b8, true },
     { "DELAY",         "Echo: powtórzenia dźwięku",                                    3, { "Czas", "Powtórki", "Miks" },           { 4.5f, 3.5f, 3.0f },    false, 0xff8a5cc7, true },
     { "POGŁOS",        "Przestrzeń pomieszczenia wokół gitary",                        3, { "Rozmiar", "Tłumienie", "Miks" },       { 5.0f, 5.0f, 2.5f },    false, 0xff5b6fd6, true },
-    { "LIMITER",       "Ostatni w torze: pilnuje, żeby sygnał nie przekroczył sufitu", 3, { "Podbicie", "Sufit", "Powrót" },        { 0.0f, 9.0f, 4.0f },    false, 0xffc23a2e, true },
+    { "LIMITER",       "Ostatni w torze: pilnuje, żeby sygnał nie przekroczył sufitu", 3, { "Podbicie", "Sufit", "Powrót" },        { 0.0f, 9.0f, 4.0f },    false, 0xff2e4e8c, true },
     { "STREFA METALU", "Gęsty przester z mocnym korektorem środka",      6, { "Dist", "Dół", "Środek", "Częst.", "Góra", "Poziom" }, { 7.0f, 6.5f, 3.5f, 5.0f, 6.0f, 5.0f }, true, 0xff2a2a2e, false },
     { "DISTORTION",    "Klasyczny, ostry przester",                      3, { "Dist", "Ton", "Poziom" },              { 6.0f, 5.0f, 5.0f },    true,  0xffd9662a, false },
     { "KOREKTOR 7 PASM", "Siedem suwaków, np. podbij środek przed piecem", 8, { "100", "200", "400", "800", "1k6", "3k2", "6k4", "Poz." }, { 5, 5, 5, 5, 5, 5, 5, 5 }, true, 0xffb9b9b2, false },
@@ -54,8 +55,11 @@ static const PedalDef kPedals[pdCount] = {
     { "TREMOLO",       "Falowanie głośności",                            3, { "Tempo", "Głębia", "Kształt" },         { 5.0f, 6.0f, 2.0f },    false, 0xff3f7a3a, false },
     { "SUPER CHORUS",  "Szeroki chorus stereo",                          4, { "Tempo", "Głębia", "Ton", "Miks" },     { 3.5f, 5.0f, 6.0f, 5.0f }, false, 0xff3a8fd0, false },
     { "VIBRATO",       "Falowanie wysokości dźwięku",                    2, { "Tempo", "Głębia" },                    { 5.0f, 4.0f },          false, 0xff2a6a9a, false },
-    { "ECHO TAŚMOWE",  "Taśmowe echo z głowicami i pogłosem sprężynowym", 4, { "Czas", "Powtórki", "Echo", "Pogłos" }, { 4.0f, 4.0f, 4.0f, 2.5f }, false, 0xff2a2f2a, false } };
-static const int kNumPre = 13, kNumPost = 9;
+    { "ECHO TAŚMOWE",  "Taśmowe echo z głowicami i pogłosem sprężynowym", 4, { "Czas", "Powtórki", "Echo", "Pogłos" }, { 4.0f, 4.0f, 4.0f, 2.5f }, false, 0xff2a2f2a, false },
+    { "DISTORTION PLUS", "Czarna kostka z lat 90.: totalny, brudny przester do death metalu", 3, { "Poziom", "Ton", "Dist" },   { 5.0f, 5.0f, 8.0f },    true,  0xff17171b, true },
+    { "FLANGER 90",    "Czarna kostka z lat 90.: ciemny, kostkowy flanger z mocnym rezonansem", 4, { "Rezon.", "Manual", "Głębia", "Tempo" }, { 6.0f, 4.0f, 6.0f, 3.0f }, false, 0xff17171b, true } };
+static const int kNumPre = 14, kNumPost = 10;
+static bool isRetro90 (int pedal) { return pedal == pdDist90 || pedal == pdFlang90; }
 
 // Rodzaje poglosu i echa (wybierane na kostce)
 struct ReverbType { const char* name; float roomBase, roomScale, dampBase, preMs, hp, lp, width, gain; };
@@ -149,7 +153,7 @@ public:
     {
         fs = sr; chor[0].prep (sr * 0.05); chor[1].prep (sr * 0.05); dly[0].prep (sr * 1.05); dly[1].prep (sr * 1.05);
         reverb.setSampleRate (sr); spring.setSampleRate (sr); for (auto& b : rvPre) b.assign ((size_t) (sr * 0.06) + 8, 0.0f); for (auto& b : rvTmp) b.assign (512, 0.0f); spTmp.assign (512, 0.0f);
-        harm.prep (sr * 0.12); for (auto& d : fl) d.prep (sr * 0.03); for (auto& d : sch) d.prep (sr * 0.04); for (auto& d : vib) d.prep (sr * 0.03); for (auto& d : tape) d.prep (sr * 1.2);
+        harm.prep (sr * 0.12); for (auto& d : fl) d.prep (sr * 0.03); for (auto& d : f9) d.prep (sr * 0.03); for (auto& d : sch) d.prep (sr * 0.04); for (auto& d : vib) d.prep (sr * 0.03); for (auto& d : tape) d.prep (sr * 1.2);
         reset();
     }
     void reset()
@@ -159,7 +163,7 @@ public:
         for (auto& b : mzF) b = {}; mzS1 = mzS2 = {}; mzDc = {}; dsHp = {}; dsS = {}; dsDc = {}; dsLp = dsLp2 = 0; for (auto& b : geF) b = {}; nsEnv = 0; nsG = 1; nsOpen = true;
         for (auto& b : ocF) b = {}; ocEnv = 0; ocPos = false; ocFf1 = ocFf2 = false; bdHp = {}; bdS = {}; bdLp = 0; fzHp = {}; fzS1 = fzS2 = {}; fzDc = {}; fzLp = fzLp2 = 0;
         awEnv = 0; awLp = awBp = 0; sgEnv = 0; sgG = 1; sgArmed = false; harm.clear(); hPh = 0; hLp = 0;
-        for (auto& d : fl) d.clear(); for (auto& d : sch) d.clear(); for (auto& d : vib) d.clear(); for (auto& d : tape) d.clear(); flLfo = phLfo = trLfo = scLfo = vbLfo = tpWow = 0; flFb[0] = flFb[1] = 0;
+        for (auto& d : fl) d.clear(); for (auto& d : f9) d.clear(); f9Lfo = 0; f9Lp[0] = f9Lp[1] = 0; for (auto& b : d9F) b = {}; d9S1 = d9S2 = {}; d9Dc = {}; d9Lp = d9Lp2 = 0; for (auto& d : sch) d.clear(); for (auto& d : vib) d.clear(); for (auto& d : tape) d.clear(); flLfo = phLfo = trLfo = scLfo = vbLfo = tpWow = 0; flFb[0] = flFb[1] = 0;
         for (auto& c : phZ) for (auto& z : c) z = 0; phFb[0] = phFb[1] = 0; scLp[0] = scLp[1] = 0; tpLp[0] = tpLp[1] = 0; for (auto& b : spF) b = {};
     }
     // ---- przed wzmacniaczem (mono, czysta gitara po bramce)
@@ -191,6 +195,11 @@ public:
                 {   // styl DS-1: twarde, lekko niesymetryczne obciecie, galka tonu miesza ciemny i jasny tor
                     float y = dsDc.run (dsS.run (dsHp.run (x[i]) * dsGain + 0.12f)); dsLp += dsLpA * (y - dsLp); dsLp2 += dsLpB * (y - dsLp2);
                     x[i] = (dsLp * (1.0f - dsTone) + (y - dsLp2) * dsTone * 1.3f) * dsLevel;
+                } break;
+            case pdDist90: for (int i = 0; i < n; ++i)
+                {   // tania czarna kostka z lat 90.: garb srodka przed przesterem, dwa stopnie obciecia jeden za drugim (drugi niesymetryczny), prosty ton, przyciemniona gora
+                    float y = d9F[1].run (d9F[0].run (x[i])); y = d9S1.run (y * d9Gain); y = d9F[2].run (y); y = d9Dc.run (d9S2.run (y * 6.0f + 0.25f));
+                    d9Lp += d9LpA * (y - d9Lp); d9Lp2 += d9LpB * (y - d9Lp2); y = d9Lp * (1.0f - d9Tone) + (y - d9Lp2) * d9Tone * 1.4f; x[i] = d9F[3].run (y) * d9Level;
                 } break;
             case pdEq7: for (int i = 0; i < n; ++i) { float y = x[i]; for (auto& b : geF) y = b.run (y); x[i] = y * geLevel; } break;
             case pdNs: for (int i = 0; i < n; ++i)
@@ -291,6 +300,15 @@ public:
                     {
                         float* ch = c == 0 ? l : r; const float in = ch[i]; const float m = 0.5f + 0.5f * std::sin (6.2831853f * (flLfo + (c == 1 ? 0.25f : 0.0f)));
                         const float wet = fl[c].tap ((flBase + flDepth * m) * (float) fs); fl[c].push (in + std::tanh (wet * flRes)); flFb[c] = wet; ch[i] = 0.75f * (in + wet);
+                    }
+                } break;
+            case pdFlang90: for (int i = 0; i < n; ++i)
+                {   // kostkowy flanger z lat 90.: generator trojkatny, linia opozniajaca z przyciemniona gora (jak uklad "kubelkowy"), sprzezenie z nasyceniem
+                    f9Lfo += f9Rate * isr; if (f9Lfo >= 1.0f) f9Lfo -= 1.0f;
+                    for (int c = 0; c < nch; ++c)
+                    {
+                        float* ch = c == 0 ? l : r; const float in = ch[i]; float ph = f9Lfo + (c == 1 ? 0.25f : 0.0f); if (ph >= 1.0f) ph -= 1.0f; const float m = ph < 0.5f ? 2.0f * ph : 2.0f - 2.0f * ph;
+                        float wet = f9[c].tap ((f9Base + f9Depth * m) * (float) fs); f9Lp[c] += f9LpA * (wet - f9Lp[c]); wet = f9Lp[c]; f9[c].push (in + std::tanh (wet * f9Res)); ch[i] = 0.72f * (in + wet);
                     }
                 } break;
             case pdPhaser: for (int i = 0; i < n; ++i)
@@ -420,6 +438,9 @@ private:
           const double lp = jmin (0.45 * fs, (double) rt.lp * (1.3 - 0.06 * dk)); rvF[0].highPass (fs, rt.hp); rvF[1].highPass (fs, rt.hp); rvF[2].lowPass (fs, lp); rvF[3].lowPass (fs, lp); }
         // flanger, phaser, tremolo, super chorus, vibrato
         flBase = 0.0005f + 0.00055f * V (pdFlanger, 0); flDepth = flBase * 0.09f * V (pdFlanger, 1) + 0.0002f * V (pdFlanger, 1); flRate = 0.05f * std::pow (100.0f, V (pdFlanger, 2) * 0.1f); flRes = 0.092f * V (pdFlanger, 3);
+        d9F[0].highPass (fs, 120.0); d9F[1].peak (fs, 1000.0, 8.0, 0.7); d9F[2].highPass (fs, 160.0); d9F[3].lowPass (fs, 6200.0); d9Gain = 6.0f * std::pow (60.0f, V (pdDist90, 2) * 0.1f);
+        d9LpA = lpA (650.0f, sr); d9LpB = lpA (1900.0f, sr); d9Tone = 0.1f * V (pdDist90, 1); d9Level = dB ((V (pdDist90, 0) - 5.0f) * 3.0f - 11.0f);
+        f9Base = 0.0006f + 0.0006f * V (pdFlang90, 1); f9Depth = 0.0004f * V (pdFlang90, 2) + f9Base * 0.06f * V (pdFlang90, 2); f9Rate = 0.06f * std::pow (120.0f, V (pdFlang90, 3) * 0.1f); f9Res = 0.096f * V (pdFlang90, 0); f9LpA = lpA (5200.0f, sr);
         phRate = 0.05f * std::pow (160.0f, V (pdPhaser, 0) * 0.1f); phSpan = 1.5f + 1.6f * V (pdPhaser, 1); phMix = 1.0f; phRes = 0.085f * V (pdPhaser, 2);
         trRate = std::pow (15.0f, V (pdTrem, 0) * 0.1f); trDepth = 0.1f * V (pdTrem, 1); trK = 1.0f + 1.5f * V (pdTrem, 2); trKn = 1.0f / std::tanh (trK);
         scRate = 0.1f * std::pow (60.0f, V (pdSuperCh, 0) * 0.1f); scDepth = 0.0003f + 0.00042f * V (pdSuperCh, 1); scLpA = lpA (2000.0f * std::pow (5.0f, V (pdSuperCh, 2) * 0.1f), sr); scMix = 0.1f * V (pdSuperCh, 3);
@@ -440,6 +461,7 @@ private:
     float bdGain = 5, bdLp = 0, bdLpA = 0.3f, bdLevel = 0.7f, fzGain = 100, fzLp = 0, fzLp2 = 0, fzLpA = 0.05f, fzLpB = 0.2f, fzTone = 0.4f, fzLevel = 0.15f;
     float awEnv = 0, awLp = 0, awBp = 0, awAtk = 0.9f, awRel = 0.999f, awSens = 30, awBase = 400, awMax = 3500, awDamp = 0.2f, awOut = 1, sgEnv = 0, sgG = 1, sgThr = 0.01f, sgRel = 0.999f, sgFall = 0.01f, sgStep = 0.0001f; bool sgArmed = false;
     float hPh = 0, hInc = 0, hWin = 2000, hMix = 1, hLevel = 1, hLp = 0, hLpA = 0.5f;
+    BQ d9F[4]; Sat d9S1, d9S2; Dc d9Dc; DL f9[2]; float d9Gain = 50, d9Lp = 0, d9Lp2 = 0, d9LpA = 0.1f, d9LpB = 0.2f, d9Tone = 0.5f, d9Level = 0.3f, f9Lfo = 0, f9Base = 0.002f, f9Depth = 0.002f, f9Rate = 0.3f, f9Res = 0.5f, f9LpA = 0.5f, f9Lp[2] {};
     float flLfo = 0, flBase = 0.002f, flDepth = 0.002f, flRate = 0.3f, flRes = 0.5f, flFb[2] {}, phLfo = 0, phRate = 0.5f, phSpan = 10, phMix = 1, phRes = 0.3f, phZ[2][4] {}, phFb[2] {};
     float trLfo = 0, trRate = 5, trDepth = 0.6f, trK = 1, trKn = 1.3f, scLfo = 0, scRate = 0.6f, scDepth = 0.002f, scLp[2] {}, scLpA = 0.5f, scMix = 0.5f, vbLfo = 0, vbRate = 5, vbDepth = 0.001f;
     float tpWow = 0, tpTime = 0.17f, tpFb = 0.4f, tpMix = 0.3f, tpRev = 0.07f, tpLp[2] {}, tpLpA = 0.3f;

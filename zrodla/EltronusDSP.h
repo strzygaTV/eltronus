@@ -132,8 +132,9 @@ static const std::vector<MicDef>& micDefs()
 struct CabSettings
 {
     int cab = 8, mic1 = 1, mic2 = 2; float mix = 3.5f, pos = 5.0f, dist = 0.0f, thump = 5.0f;
+    int mics = 1;                                    // ktore mikrofony stoja: bity 0-3 = glosniki (lewy gorny, prawy gorny, lewy dolny, prawy dolny), bit 4 = srodek paczki miedzy glosnikami
     bool operator== (const CabSettings& o) const
-    { return cab == o.cab && mic1 == o.mic1 && mic2 == o.mic2 && mix == o.mix && pos == o.pos && dist == o.dist && thump == o.thump; }
+    { return cab == o.cab && mic1 == o.mic1 && mic2 == o.mic2 && mix == o.mix && pos == o.pos && dist == o.dist && thump == o.thump && mics == o.mics; }
     bool operator!= (const CabSettings& o) const { return ! (*this == o); }
 };
 
@@ -204,34 +205,82 @@ static void runSpecs (std::vector<float>& x, const std::vector<FSpec>& v, double
         for (auto& v2 : x) v2 = b.process (0, v2);
     }
 }
+// Mikrofony przy paczce. Kazdy glosnik moze miec swoj mikrofon (para MIKROFON 1/2 w tym samym miejscu), piaty stoi na srodku
+// paczki miedzy glosnikami. Co sie liczy osobno dla kazdego:
+//  - glosniki nie sa identyczne (rozrzut produkcyjny: rezonans, gora, szczyt srodka) - kazdy mikrofon slyszy troche co innego,
+//  - dolne glosniki sa blizej podlogi: odbicie przychodzi szybciej i mocniej (ma znaczenie, gdy ODLEGLOSC > 0),
+//  - mikrofon srodkowy slyszy wszystkie glosniki naraz, ale z boku (mniej gory, wiecej dolu) i z opoznieniem wzgledem
+//    mikrofonow przy glosnikach - razem z nimi daje filtr grzebieniowy, tak jak w studiu bez wyrownania fazy.
+// Suma jest wyrownana glosnoscia do jednego mikrofonu, zeby porownywac barwe, a nie poziom.
+static const int kMicCentre = 16, kMicAll = 31;
+static int cabSpeakerSlots (int cab) { const auto& cd = cabDefs(); if (cab < 0 || cab >= (int) cd.size() || cab == kCabNone || cab == kCabIR) return 1; return jlimit (1, 4, cd[(size_t) cab].speakers); }
+static int micsValid (int mics, int cab)                                             // tylko mikrofony, ktore maja swoj glosnik; srodkowy od 2 glosnikow; zawsze co najmniej jeden
+{ const int n = cabSpeakerSlots (cab); int m = mics & ((1 << n) - 1); if (n >= 2) m |= mics & kMicCentre; return m == 0 ? 1 : m; }
+static int micsCount (int mics) { int c = 0; for (int b = 0; b < 5; ++b) c += (mics >> b) & 1; return c; }
 static std::vector<float> buildCabIR (const CabSettings& s, double sr)
 {
     const int L = cabIRLength (sr);
     const auto& cd = cabDefs(); const auto& c = cd[(size_t) jlimit (0, (int) cd.size() - 1, s.cab)];
-    std::vector<float> base ((size_t) L, 0.0f); base[0] = 1.0f;
-    runSpecs (base, c.f, sr);
-    if (std::abs (s.thump - 5.0f) > 1.0e-4f) runSpecs (base, { { fPk, c.resF, (s.thump - 5.0) * 1.3, 1.5 } }, sr);
-    auto micIR = [&] (int mic)
+    const int nSpk = cabSpeakerSlots (s.cab), cols = nSpk == 4 ? 2 : nSpk, rows = nSpk == 4 ? 2 : 1, mics = micsValid (s.mics, s.cab);
+    const double d = jlimit (0.0, 1.0, s.dist / 10.0);
+    auto speakerIR = [&] (int spk)                                                       // odpowiedz samego glosnika w paczce (spk 0 = wzorcowy, bez odchylek)
     {
-        auto h = base; const auto& md = micDefs(); runSpecs (h, md[(size_t) jlimit (0, (int) md.size() - 1, mic)].f, sr);
-        const double e = jlimit (-1.0, 1.0, (s.pos - 5.0) / 5.0);
-        if (std::abs (e) > 1.0e-6) runSpecs (h, { { fPk, 4500, -4.5 * e, 1.0 }, { fHS, 7000, -4.0 * e, .707 }, { fPk, 250, 1.5 * e, 0.9 } }, sr);
+        static const double var[4][4] = { { 1.0, 0, 0, 0 }, { 1.06, -0.8, 2600, 0.7 }, { 0.95, 0.6, 3400, 0.8 }, { 1.03, -0.4, 1900, 0.6 } };   // rezonans x, gora dB, szczyt Hz, szczyt dB
+        std::vector<float> base ((size_t) L, 0.0f); base[0] = 1.0f; runSpecs (base, c.f, sr);
+        const auto& v = var[jlimit (0, 3, spk)];
+        if (std::abs (s.thump - 5.0f) > 1.0e-4f) runSpecs (base, { { fPk, c.resF * v[0], (s.thump - 5.0) * 1.3, 1.5 } }, sr);
+        if (spk > 0) runSpecs (base, { { fPk, c.resF, -1.2, 2.0 }, { fPk, c.resF * v[0], 1.2, 2.0 }, { fHS, 5000, v[1], .707 }, { fPk, v[2], v[3], 2.0 } }, sr);
+        return base;
+    };
+    auto micAt = [&] (std::vector<float> base, bool centre, double floorT, double floorG, double offAxis)
+    {
+        auto micIR = [&] (int mic)
+        {
+            auto h = base; const auto& md = micDefs(); runSpecs (h, md[(size_t) jlimit (0, (int) md.size() - 1, mic)].f, sr);
+            const double e = centre ? 0.0 : jlimit (-1.0, 1.0, (s.pos - 5.0) / 5.0);
+            if (std::abs (e) > 1.0e-6) runSpecs (h, { { fPk, 4500, -4.5 * e, 1.0 }, { fHS, 7000, -4.0 * e, .707 }, { fPk, 250, 1.5 * e, 0.9 } }, sr);
+            return h;
+        };
+        const float mx = jlimit (0.0f, 1.0f, s.mix / 10.0f);
+        std::vector<float> h;
+        if (mx <= 0.0f) h = micIR (s.mic1); else if (mx >= 1.0f) h = micIR (s.mic2);
+        else { h = micIR (s.mic1); const auto h2 = micIR (s.mic2); for (size_t n = 0; n < h.size(); ++n) h[n] = (1.0f - mx) * h[n] + mx * h2[n]; }
+        if (centre) runSpecs (h, { { fHS, 3500, -14.0 * offAxis, .707 }, { fPk, 6000, -4.0 * offAxis, 1.0 }, { fLS, 180, 2.5, .707 } }, sr);   // z boku osi: mniej gory; cala paczka: wiecej dolu
+        if (d > 1.0e-6)
+        {
+            runSpecs (h, { { fLS, 160, -3.0 * d, .707 }, { fHS, 6000, -3.0 * d, .707 } }, sr);
+            const float g = (float) jmin (0.9, 0.35 * d * floorG); const int D = jmax (1, (int) std::lround ((0.4 + 1.6 * d) * 0.001 * floorT * sr));
+            for (int n = L - 1; n >= 0; --n) h[(size_t) n] = (h[(size_t) n] + (n >= D ? g * h[(size_t) (n - D)] : 0.0f)) / (1.0f + g);
+        }
         return h;
     };
-    const float mx = jlimit (0.0f, 1.0f, s.mix / 10.0f);
-    std::vector<float> h;
-    if (mx <= 0.0f) h = micIR (s.mic1); else if (mx >= 1.0f) h = micIR (s.mic2);
-    else { h = micIR (s.mic1); const auto h2 = micIR (s.mic2); for (size_t n = 0; n < h.size(); ++n) h[n] = (1.0f - mx) * h[n] + mx * h2[n]; }
-    const double d = jlimit (0.0, 1.0, s.dist / 10.0);
-    if (d > 1.0e-6)
+    auto finish = [&] (std::vector<float>& h)
     {
-        runSpecs (h, { { fLS, 160, -3.0 * d, .707 }, { fHS, 6000, -3.0 * d, .707 } }, sr);
-        const float g = (float) (0.35 * d); const int D = jmax (1, (int) std::lround ((0.4 + 1.6 * d) * 0.001 * sr));
-        for (int n = L - 1; n >= 0; --n) h[(size_t) n] = (h[(size_t) n] + (n >= D ? g * h[(size_t) (n - D)] : 0.0f)) / (1.0f + g);
+        const int fade = L / 4;
+        for (int n = L - fade; n < L; ++n) h[(size_t) n] *= (float) (0.5 * (1.0 + std::cos (MathConstants<double>::pi * (double) (n - (L - fade)) / fade)));
+    };
+    std::vector<float> h0 = micAt (speakerIR (0), false, 1.0, 1.0, 0.0);                  // jeden mikrofon przy lewym gornym glosniku = brzmienie wzorcowe
+    if (mics == 1) { finish (h0); return h0; }
+    std::vector<float> sum ((size_t) L, 0.0f); int cnt = 0;
+    for (int k = 0; k < nSpk; ++k)
+        if ((mics >> k) & 1)
+        {
+            const bool bottom = rows > 1 && k / cols == rows - 1;
+            const auto hk = k == 0 ? h0 : micAt (speakerIR (k), false, bottom ? 0.55 : 1.0, bottom ? 1.25 : 1.0, 0.0);
+            for (int n = 0; n < L; ++n) sum[(size_t) n] += hk[(size_t) n]; ++cnt;
+        }
+    if (mics & kMicCentre)
+    {
+        std::vector<float> avg ((size_t) L, 0.0f); for (int k = 0; k < nSpk; ++k) { const auto b = speakerIR (k); for (int n = 0; n < L; ++n) avg[(size_t) n] += b[(size_t) n] / (float) nSpk; }
+        const double lat = nSpk == 4 ? 0.2475 : 0.175, dm = 0.03 + 0.30 * d, path = std::sqrt (dm * dm + lat * lat);       // metry: od osi glosnika do srodka paczki, mikrofon od plotna
+        const auto hc = micAt (avg, true, rows > 1 ? 0.8 : 1.0, rows > 1 ? 1.1 : 1.0, lat / path);
+        const int dl = (int) std::lround ((path - dm) / 343.0 * sr);                                                       // dluzsza droga = pozniej niz mikrofony przy glosnikach
+        for (int n = dl; n < L; ++n) sum[(size_t) n] += 0.6f * hc[(size_t) (n - dl)]; ++cnt;        // z boku osi wszystkich glosnikow = ciszej niz mikrofony przy glosnikach
     }
-    const int fade = L / 4;
-    for (int n = L - fade; n < L; ++n) h[(size_t) n] *= (float) (0.5 * (1.0 + std::cos (MathConstants<double>::pi * (double) (n - (L - fade)) / fade)));
-    return h;
+    double e0 = 0, e1 = 0; for (int n = 0; n < L; ++n) { e0 += (double) h0[(size_t) n] * h0[(size_t) n]; e1 += (double) sum[(size_t) n] * sum[(size_t) n]; }
+    const float gn = e1 > 1.0e-20 ? (float) std::sqrt (e0 / e1) : 1.0f / (float) jmax (1, cnt);
+    for (auto& v : sum) v *= gn;
+    finish (sum); return sum;
 }
 // Charakterystyka kolumny do rysowania (dB w podanych czestotliwosciach), liczona z tej samej IR co dzwiek
 static std::vector<double> cabCurveDb (const CabSettings& s, const std::vector<double>& freqs, double sr = 48000.0)

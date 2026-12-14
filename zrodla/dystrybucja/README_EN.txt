@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 1.6.7 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
+VERSION 1.6.8 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -18,6 +18,15 @@ LANGUAGE AND SKIN
   On a non-Polish Windows the plugin starts in English. To change it, click "Language / skin" in the top right corner:
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
+
+NEW IN 1.6.8: CAB MICROPHONES: click a speaker on the cab picture to put a microphone on it (up to 4), click the centre
+between the speakers for a centre microphone. Every combination is computed separately (speakers differ slightly, the
+bottom ones are closer to the floor, the centre mic hears the whole cab off-axis and later). Loudness is matched, the
+tone changes. Measurements of all combinations: POMIARY_MIKROFONOW.txt. TIDIER WINDOW: the top is split into two blocks,
+"About / rights", language and skin and audio settings moved to a drop-down "Menu", big "Buy the author a coffee" and
+"Follow on Facebook" buttons at the bottom. TWO NEW PEDALS styled after black 90s stompboxes:
+DISTORTION PLUS (total, dirty distortion) and FLANGER 90 (dark flanger with resonance). NEW SPLASH SCREEN in a Roman Empire
+mood: marble, columns, a laurel wreath.
 
 NEW IN 1.6.7: SIMULATION POLISH: a preset now has the same tone at 44.1/48, 88.2/96 and 176.4/192 kHz (before, the top
 end came out 2-3 dB brighter at 96 and 192 kHz, and up to 10 dB above 12 kHz). Power supply sag reacts in the same time

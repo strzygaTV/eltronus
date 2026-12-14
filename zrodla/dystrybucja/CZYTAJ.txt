@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 1.6.7 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 1.6.8 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -131,6 +131,16 @@ UCZCIWIE
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
 HISTORIA WERSJI
+  1.6.8 (14.12.2026) – MIKROFONY PRZY KOLUMNIE: kliknij głośnik na obrazku kolumny, żeby postawić przy nim mikrofon
+          (do 4), kliknij środek między głośnikami, żeby postawić mikrofon centralny. Każde ustawienie jest liczone
+          osobno: głośniki różnią się od siebie, dolne są bliżej podłogi, a mikrofon centralny słyszy całą kolumnę
+          z boku i z opóźnieniem. Głośność jest wyrównana, zmienia się barwa. Wyniki pomiarów wszystkich ustawień:
+          plik POMIARY_MIKROFONOW.txt. PORZĄDKI W OKNIE: góra podzielona na dwa bloki, „O wtyczce / prawa”, język
+          i wygląd oraz ustawienia dźwięku w rozwijanym „Menu”, duże przyciski „Postaw kawę autorowi” i „Zaobserwuj
+          na Facebooku” na dole. Dedykacja jest teraz w oknie „O wtyczce / prawa” i na ekranie powitalnym.
+          DWIE NOWE KOSTKI w pedalboardzie, w stylu czarnych kostek z lat 90.: DISTORTION PLUS (totalny, brudny
+          przester) i FLANGER 90 (ciemny flanger z rezonansem). NOWY EKRAN POWITALNY w klimacie rzymskiego
+          cesarstwa: marmur, kolumny, wieniec laurowy.
   1.6.7 (13.12.2026) – SZLIF SYMULACJI: to samo brzmienie ma teraz tę samą barwę przy 44,1/48, 88,2/96 i 176,4/192 kHz
           (wcześniej przy 96 i 192 kHz góra pasma wychodziła o 2–3 dB jaśniejsza, a powyżej 12 kHz nawet o 10 dB).
           Ugięcie zasilacza reaguje w tym samym czasie przy każdej częstotliwości. Przy 44,1 i 48 kHz brzmienia bez zmian.

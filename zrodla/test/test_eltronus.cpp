@@ -227,6 +227,23 @@ int main (int argc, char** argv)
             check (d < 0.8, String::fromUTF8 (elt::kPresets[pi].name) + " @" + String (rate / 1000.0, 0) + " kHz: barwa jak przy 48 kHz (najwieksza roznica pasm 2,5-12 kHz: " + String (d, 2) + " dB)");
         }
     }
+    {   // Mikrofony przy paczce: jeden mikrofon = dotychczasowe brzmienie; kazde ustawienie skonczone, wyrownane glosnoscia; zapis w stanie
+        elt::CabSettings c1; c1.cab = 0; c1.dist = 5.0f; const auto h1 = elt::buildCabIR (c1, 48000.0); double e1 = 0; for (auto v : h1) e1 += (double) v * v;
+        bool fin = true, lvl = true, diff = true; int combos = 0;
+        for (int m = 2; m <= elt::kMicAll; ++m)
+        {
+            elt::CabSettings c = c1; c.mics = m; const auto h = elt::buildCabIR (c, 48000.0); double e = 0, dd = 0; ++combos;
+            for (size_t i = 0; i < h.size(); ++i) { if (! std::isfinite (h[i])) fin = false; e += (double) h[i] * h[i]; dd += std::abs ((double) h[i] - h1[i]); }
+            if (std::abs (10.0 * std::log10 (e / e1)) > 0.5) lvl = false; if (dd < 1.0e-4) diff = false;
+        }
+        check (fin && combos == 30, "Mikrofony: wszystkie 30 ustawien wielu mikrofonow daje skonczona odpowiedz");
+        check (lvl, "Mikrofony: kazde ustawienie wyrownane glosnoscia do jednego mikrofonu (0,5 dB)");
+        check (diff, "Mikrofony: kazde ustawienie brzmi inaczej niz jeden mikrofon");
+        check (elt::micsValid (31, 1) == 19 && elt::micsValid (31, 0) == 31 && elt::micsValid (0, 0) == 1 && elt::micsValid (16, elt::kCabNone) == 1, "Mikrofony: tylko tam, gdzie jest glosnik (2x12: dwa + srodek), nigdy zero");
+        EltronusProcessor a; a.micMask = 21; MemoryBlock mb; a.getStateInformation (mb); EltronusProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+        check (b.micMask.load() == 21, "Mikrofony zapisuja sie w stanie wtyczki"); b.applyPreset (0); check (b.micMask.load() == 1, "Gotowe brzmienie wraca do jednego mikrofonu");
+        auto x = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()); x->removeAttribute ("mics"); EltronusProcessor o; o.micMask = 7; o.setStateXml (*x); check (o.micMask.load() == 1, "Stary projekt (bez zapisu mikrofonow) = jeden mikrofon");
+    }
     {
         EltronusProcessor p; p.prepareToPlay (sr, 256); p.applyPreset (19); p.refreshCab(); auto o = runProc (p, in, sr, 256, 1);
         check (rmsDb (o.getReadPointer (0), o.getNumSamples()) > -40, "Mono (1 kanal) dziala");
@@ -284,7 +301,7 @@ int main (int argc, char** argv)
     if (argc > 1)
     {
         std::printf ("\n== 8. Okno wtyczki (zrzut) ==\n");
-        EltronusProcessor p; p.prepareToPlay (sr, 512); p.applyPreset (19);
+        EltronusProcessor p; p.prepareToPlay (sr, 512); p.applyPreset (19); p.micMask = 1 | 8 | 16; p.refreshCab();          // na zrzucie: mikrofony przy glosniku 1 i 4 oraz srodkowy
         std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
         ed->setVisible (true);
         for (int i = 0; i < 20; ++i) { Thread::sleep (20); }
