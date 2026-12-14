@@ -1,15 +1,15 @@
 # NAPIERDALATOR™ – Eltronus
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has an English version (button "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.6.9/NAPIERDALATOR_Eltronus_1.6.9.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has an English version (button "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.6.10/NAPIERDALATOR_Eltronus_1.6.10.zip)**, unpack it and read `README_EN.txt`.
 
 **Wzmacniacz gitarowy do death metalu z automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 1.6.9** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 1.6.10** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.6.9.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.6.9/NAPIERDALATOR_Eltronus_1.6.9.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.6.10.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.6.10/NAPIERDALATOR_Eltronus_1.6.10.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `9864d646f3031f28aca0b5a652f50cdf57e2ab7649a07ac153efd36e5689210c`
+Suma kontrolna SHA-256 pliku ZIP: `69e6e52074594154ef549d7bfe61cc80d8af860b5b92fd860f4d5df52307c8a3`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -106,6 +106,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **1.6.10** (14.12.2026) – poprawki słów w opisach (CZYTAJ, AUDYT). Program działa tak samo jak 1.6.9.
 - **1.6.9** (14.12.2026) – **wtyczki VST3 na pedalboardzie**: kafel „+ Wtyczka VST3” wkłada efekt innej firmy; dwa miejsca przed wzmacniaczem i dwa za nim, „Otwórz okno”, stopa = włącz / wyłącz, × = zdejmij; ustawienia zapisują się z projektem. Tylko efekty VST3 (nie instrumenty, nie VST2). Wtyczka z projektu z innego komputera nie wczyta się sama, dopóki sam jej nie wybierzesz na swoim komputerze.
 - **1.6.8** (14.12.2026) – **mikrofony przy kolumnie**: kliknij głośnik na obrazku kolumny, żeby postawić przy nim mikrofon (do 4), albo środek, żeby postawić mikrofon centralny; każde ustawienie jest liczone osobno, głośność wyrównana (pomiary: POMIARY_MIKROFONOW.txt w paczce). **Dwie nowe kostki** w stylu czarnych kostek z lat 90.: DISTORTION PLUS i FLANGER 90. **Porządki w oknie**: góra w dwóch blokach, rozwijane „Menu”, duże przyciski „Postaw kawę autorowi” i „Zaobserwuj na Facebooku”, okno w kolorach granatowo-czarnych. **Nowy ekran powitalny** w klimacie rzymskiego cesarstwa.
 - **1.6.7** (13.12.2026) – **szlif symulacji**: to samo brzmienie ma tę samą barwę przy 44,1/48, 88,2/96 i 176,4/192 kHz (wcześniej przy 96 i 192 kHz góra wychodziła o 2–3 dB jaśniejsza). Ugięcie zasilacza reaguje w tym samym czasie przy każdej częstotliwości. Przy 44,1 i 48 kHz brzmienia bez zmian.
