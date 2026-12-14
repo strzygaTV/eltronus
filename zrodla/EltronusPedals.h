@@ -24,7 +24,7 @@ struct CapKnobLAF : LookAndFeel_V4
         g.setColour (Colour (0xfff4f1e4)); g.drawLine (cx + std::sin (a) * r * 0.15f, cy - std::cos (a) * r * 0.15f, cx + std::sin (a) * r * 0.92f, cy - std::cos (a) * r * 0.92f, 1.6f);
     }
 };
-// Miejsca na cudze wtyczki VST3 (wypelnia je procesor; pedalboard tylko je pokazuje i obsluguje klikniecia).
+// Miejsca na wtyczki VST3 (wypelnia je procesor; pedalboard tylko je pokazuje i obsluguje klikniecia).
 struct HostRackUI
 {
     virtual ~HostRackUI() = default;
@@ -79,7 +79,7 @@ public:
             const auto& e = sl[n]; const auto r = e.r.toFloat();
             if (n > 0 && sl[n - 1].r.getY() == e.r.getY()) { g.setColour (Colour (0xff050505)); g.drawLine ((float) sl[n - 1].r.getRight(), r.getY() + 60.0f, r.getX(), r.getY() + 60.0f, 4.0f); }          // kabel
             if (e.kind == 6 && host != nullptr)
-            {   // miejsce na cudza wtyczke VST3
+            {   // miejsce na wtyczke VST3
                 const bool ld = host->loaded (e.pedal), on = ld && host->isOn (e.pedal); const String er = host->error (e.pedal);
                 if (! ld)
                 {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// NAPIERDALATOR - Eltronus: cudze wtyczki VST3 na pedalboardzie. Autor: Ron Cyanide / FEKALIA DIABLA.
+// NAPIERDALATOR - Eltronus: wtyczki VST3 na pedalboardzie. Autor: Ron Cyanide / FEKALIA DIABLA.
 // Cztery miejsca: dwa przed wzmacniaczem (sygnal mono, po kostkach) i dwa za wzmacniaczem (stereo, po kostkach, przed korektorem i limiterem).
 // Zasady bezpieczenstwa jak w automacie perkusyjnym: sciezka z projektu wczytuje sie sama tylko wtedy, gdy uzytkownik sam wybral
 // wczesniej ten plik na tym komputerze (lista zaufanych); tylko VST3, tylko pliki lokalne.

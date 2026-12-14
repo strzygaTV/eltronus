@@ -211,7 +211,7 @@ public:
             if (r == nullptr) FloatVectorOperations::copy (r2, l, n);
             engine.tapIn.push (l, n);                                                     // czysty bas dla stroika
             engine.gate.process (l, n, elt::GateSettings::knobToDb (bKnob[6]->load()), engine.gateSet, 2.0f);   // ta sama bramka co dla gitary, czasy 2x dluzsze (bas dlugo wybrzmiewa)
-            engine.board.processPre (l, n, engine.pedals); rack.processPre (l, n);        // kostki (i cudze wtyczki) przed wzmacniaczem dzialaja tez na bas
+            engine.board.processPre (l, n, engine.pedals); rack.processPre (l, n);        // kostki (i wtyczki VST3) przed wzmacniaczem dzialaja tez na bas
             FloatVectorOperations::copy (r2, l, n);
             bass.process (l, r2, n); engine.postStage (l, r, n);
         }
@@ -270,7 +270,7 @@ public:
     }
     void setStateInformation (const void* data, int size) override
     {
-        // Zapis moze pochodzic z cudzego albo uszkodzonego projektu: przyjmujemy tylko rozsadny rozmiar i poprawny tekst (UTF-8).
+        // Zapis moze pochodzic z projektu z innego komputera albo uszkodzonego: przyjmujemy tylko rozsadny rozmiar i poprawny tekst (UTF-8).
         if (data == nullptr || size <= 8 || size > 4 * 1024 * 1024) return;
         if (! CharPointer_UTF8::isValidString ((const char*) data + 8, size - 8)) return;
         if (auto x = getXmlFromBinary (data, size)) setStateXml (*x);

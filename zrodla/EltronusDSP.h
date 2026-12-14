@@ -545,7 +545,7 @@ public:
         if (M > 1) { std::vector<float> up (h.size() * (size_t) M, 0.0f); for (size_t i = 0; i < h.size(); ++i) up[i * (size_t) M] = h[i]; h.swap (up); }   // ...i rozsunieta = ta sama barwa
         cabConv.setIR (h); mode = 1;
     }
-    // Plik IR moze przyjsc z cudzego projektu albo presetu, dlatego: tylko zwykly plik dzwiekowy z dysku tego komputera
+    // Plik IR moze przyjsc z projektu z innego komputera albo presetu, dlatego: tylko zwykly plik dzwiekowy z dysku tego komputera
     // (zadnych adresow sieciowych - samo sprawdzenie takiej sciezki laczy sie z obcym serwerem), nie wiekszy niz 64 MB.
     static bool irPathAllowed (const String& path)
     {
@@ -575,12 +575,12 @@ public:
         for (int off = 0; off < total; off += blockMax) processChunk (l + off, r != nullptr ? r + off : nullptr, jmin (blockMax, total - off));
     }
     // Koncowka toru wspolna dla gitary i trybu BAS: widmo -> korektor -> widmo -> wyciszenie stroika -> bezpiecznik
-    std::function<void (float*, int)> extPre; std::function<void (float*, float*, int)> extPost;   // miejsca na cudze efekty w torze (puste = nic nie robia)
+    std::function<void (float*, int)> extPre; std::function<void (float*, float*, int)> extPost;   // miejsca na wtyczki VST3 w torze (puste = nic nie robia)
     void postStage (float* l, float* r, int n)
     {
         if (fadeIn > 0) { for (int i = 0; i < n && fadeIn > 0; ++i, --fadeIn) { const float g = 1.0f - (float) fadeIn / (float) fadeLen; l[i] *= g; if (r != nullptr) r[i] *= g; } }   // miekkie wejscie po przelaczeniu
         board.processPost (l, r, n, pedals);                                                  // kostki za wzmacniaczem (chorus, delay, poglos)
-        if (extPost) extPost (l, r, n);                                                       // cudze wtyczki za wzmacniaczem (podpina program, jesli je obsluguje)
+        if (extPost) extPost (l, r, n);                                                       // wtyczki VST3 za wzmacniaczem (podpina program, jesli je obsluguje)
         tapPre.push (l, n);                                                                   // widmo przed korektorem
         eq.process (l, r, n);
         board.processLimiter (l, r, n, pedals);                                               // limiter: ostatni w torze
@@ -614,7 +614,7 @@ private:
         tapIn.push (mono2.data(), n);                                                         // czysta gitara dla stroika
         gate.process (mono2.data(), n, GateSettings::knobToDb (p.gate), gateSet);             // bramka szumow (okno "Bramka szumow")
         board.processPre (mono2.data(), n, pedals);                                           // kostki przed wzmacniaczem (kompresor, overdrive, pila)
-        if (extPre) extPre (mono2.data(), n);                                                 // cudze wtyczki przed wzmacniaczem
+        if (extPre) extPre (mono2.data(), n);                                                 // wtyczki VST3 przed wzmacniaczem
         for (int i = 0; i < n; ++i)
         {
             float x = mono2[(size_t) i];

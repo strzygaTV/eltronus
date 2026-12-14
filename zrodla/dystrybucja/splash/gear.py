@@ -1,4 +1,4 @@
-# Scena "sprzet przed koncertem": dwie gitary oparte o paczke 4x12 (rysowane od zera, bez cudzych zdjec i znakow).
+# Scena "sprzet przed koncertem": dwie gitary oparte o paczke 4x12 (rysowane od zera, bez zdjec i znakow innych firm).
 import math, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter

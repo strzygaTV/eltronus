@@ -768,7 +768,7 @@ int main (int argc, char** argv)
             { EltronusProcessor q; q.setStateInformation (nullptr, 0); uint8 z[4] = { 0, 0, 0, 0 }; q.setStateInformation (z, 4); q.setStateInformation (z, 0); if (! runOk (q)) ++badN; }
             check (badN == 0, "Losowo uszkodzony zapis projektu: " + String (N) + " prob bez awarii, bledow " + String (badN));
         }
-        {   // d) sciezka pliku IR z cudzego projektu
+        {   // d) sciezka pliku IR z projektu z innego komputera
             check (! elt::Engine::irPathAllowed ("\\\\obcy-serwer\\udzial\\ir.wav") && ! elt::Engine::irPathAllowed ("//obcy-serwer/udzial/ir.wav") && ! elt::Engine::irPathAllowed ("\\\\?\\C:\\ir.wav"), "Plik IR: adresy sieciowe sa odrzucane (wtyczka nie laczy sie z obcym serwerem)");
             check (! elt::Engine::irPathAllowed ("/etc/passwd") && ! elt::Engine::irPathAllowed ("C:\\Windows\\system32\\config\\SAM") && ! elt::Engine::irPathAllowed ("ir.wav") && ! elt::Engine::irPathAllowed ("") && ! elt::Engine::irPathAllowed ("/dev/zero"), "Plik IR: tylko pliki dzwiekowe (wav, aif, flac) z pelna sciezka");
             auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("eltronus_audyt"); tmp.createDirectory(); int badN = 0;
@@ -933,7 +933,7 @@ int main (int argc, char** argv)
                 { EltronusProcessor q3; String e3; check (! q3.drums.loadPlugin (midiFile.getFullPathName(), e3) && ! q3.drums.loadPlugin ("\\\\obcy\\udzial\\x.vst3", e3) && ! q3.drums.loadPlugin (tmp.getChildFile ("pusta.vst3").getFullPathName(), e3) && e3.isNotEmpty(), "Zly plik zamiast wtyczki: czytelny komunikat, bez awarii"); }
             }
         }
-        {   // cudze wtyczki VST3 na pedalboardzie: wczytanie, granie, wlacznik, zapis, zaufane sciezki
+        {   // wtyczki VST3 na pedalboardzie: wczytanie, granie, wlacznik, zapis, zaufane sciezki
             const String vst = SystemStats::getEnvironmentVariable ("ELTRONUS_VST3", {});
             if (vst.isNotEmpty() && File (vst).exists())
             {
@@ -944,23 +944,23 @@ int main (int argc, char** argv)
                 check (! q.rack.load (0, vst) && q.rack.error (0).isNotEmpty() && ! q.rack.loaded (0), "Pedalboard: wtyczka nie wklada sie sama w siebie (czytelny komunikat)");
                 check (! q.rack.load (1, "\\\\obcy\\udzial\\x.vst3") && ! q.rack.load (1, tmp.getChildFile ("pusta.vst3").getFullPathName()) && ! q.rack.loaded (1), "Pedalboard: zly plik zamiast wtyczki = komunikat, bez awarii");
                 const auto dry = runProc (q, in, sr, 256);
-                const bool l0 = q.rack.load (0, path), l2 = q.rack.load (2, path); check (l0 && l2 && q.rack.loaded (0) && q.rack.loaded (2) && q.rack.name (2).isNotEmpty(), "Pedalboard: cudza wtyczka VST3 wczytana przed i za wzmacniaczem (" + q.rack.name (2) + ") " + q.rack.error (0) + q.rack.error (2));
+                const bool l0 = q.rack.load (0, path), l2 = q.rack.load (2, path); check (l0 && l2 && q.rack.loaded (0) && q.rack.loaded (2) && q.rack.name (2).isNotEmpty(), "Pedalboard: wtyczka VST3 wczytana przed i za wzmacniaczem (" + q.rack.name (2) + ") " + q.rack.error (0) + q.rack.error (2));
                 const auto wet = runProc (q, in, sr, 256); const float pk = wet.getMagnitude (0, wet.getNumSamples());
                 double df = 0; for (int i = 0; i < jmin (dry.getNumSamples(), wet.getNumSamples()); ++i) df += std::abs (dry.getSample (0, i) - wet.getSample (0, i));
-                check (std::isfinite (pk) && pk <= 8.0f && df > 1.0e-3, "Pedalboard: dzwiek przechodzi przez cudze wtyczki (bez awarii, brzmienie sie zmienia)");
-                q.rack.setOn (0, false); q.rack.setOn (2, false); const auto off = play (q, 48000.0, 256, 0.5); check (std::isfinite (off.getMagnitude (0, off.getNumSamples())) && ! q.rack.isOn (0), "Pedalboard: wylacznik cudzej wtyczki dziala");
-                for (double srr : { 44100.0, 96000.0 }) for (int bs : { 1, 64, 2048 }) { q.rack.setOn (0, true); q.rack.setOn (2, true); const auto o = play (q, srr, bs, 0.15); if (! std::isfinite (o.getMagnitude (0, o.getNumSamples()))) check (false, "Pedalboard: cudza wtyczka przy " + String (srr) + " Hz / blok " + String (bs)); }
-                check (true, "Pedalboard: cudze wtyczki przy roznych kartach i blokach bez awarii");
+                check (std::isfinite (pk) && pk <= 8.0f && df > 1.0e-3, "Pedalboard: dzwiek przechodzi przez wtyczki VST3 (bez awarii, brzmienie sie zmienia)");
+                q.rack.setOn (0, false); q.rack.setOn (2, false); const auto off = play (q, 48000.0, 256, 0.5); check (std::isfinite (off.getMagnitude (0, off.getNumSamples())) && ! q.rack.isOn (0), "Pedalboard: wylacznik wtyczki VST3 dziala");
+                for (double srr : { 44100.0, 96000.0 }) for (int bs : { 1, 64, 2048 }) { q.rack.setOn (0, true); q.rack.setOn (2, true); const auto o = play (q, srr, bs, 0.15); if (! std::isfinite (o.getMagnitude (0, o.getNumSamples()))) check (false, "Pedalboard: wtyczka VST3 przy " + String (srr) + " Hz / blok " + String (bs)); }
+                check (true, "Pedalboard: wtyczki VST3 przy roznych kartach i blokach bez awarii");
                 MemoryBlock mb; q.getStateInformation (mb); const File tf = eltdrums::Trusted::file(); const String before = tf.loadFileAsString(); tf.deleteFile();
                 { EltronusProcessor q2; q2.setStateInformation (mb.getData(), (int) mb.getSize()); q2.rack.loadSaved(); check (! q2.rack.loaded (0) && ! q2.rack.loaded (2) && q2.rack.error (2).isNotEmpty(), "Pedalboard: wtyczka z projektu, ktorej uzytkownik nie wybieral na tym komputerze, NIE wczytuje sie sama"); }
                 eltdrums::Trusted::add (path);
                 { EltronusProcessor q2; q2.setStateInformation (mb.getData(), (int) mb.getSize()); q2.rack.loadSaved(); check (q2.rack.loaded (0) && q2.rack.loaded (2) && ! q2.rack.loaded (1) && q2.rack.isOn (2), "Pedalboard: wtyczka wybrana wczesniej (zaufana) wraca razem z projektem");
-                  const auto o2 = play (q2, 48000.0, 128, 0.3); check (std::isfinite (o2.getMagnitude (0, o2.getNumSamples())), "Pedalboard: po powrocie z projektu cudza wtyczka gra bez awarii");
-                  q2.rack.unload (0); q2.rack.unload (2); MemoryBlock m3; q2.getStateInformation (m3); EltronusProcessor q4; q4.rack.load (3, path); q4.setStateInformation (m3.getData(), (int) m3.getSize()); q4.rack.loadSaved(); check (! q4.rack.loaded (3), "Pedalboard: projekt bez cudzych wtyczek oproznia miejsca"); }
-                { EltronusProcessor q5; q5.rack.load (3, path); if (auto x = q5.stateXml()) q5.setStateXml (*x); q5.rack.loadSaved(); check (q5.rack.loaded (3), "Pedalboard: zmiana zapisanego brzmienia nie wyrzuca cudzych wtyczek"); }
+                  const auto o2 = play (q2, 48000.0, 128, 0.3); check (std::isfinite (o2.getMagnitude (0, o2.getNumSamples())), "Pedalboard: po powrocie z projektu wtyczka VST3 gra bez awarii");
+                  q2.rack.unload (0); q2.rack.unload (2); MemoryBlock m3; q2.getStateInformation (m3); EltronusProcessor q4; q4.rack.load (3, path); q4.setStateInformation (m3.getData(), (int) m3.getSize()); q4.rack.loadSaved(); check (! q4.rack.loaded (3), "Pedalboard: projekt bez wtyczek VST3 oproznia miejsca"); }
+                { EltronusProcessor q5; q5.rack.load (3, path); if (auto x = q5.stateXml()) q5.setStateXml (*x); q5.rack.loadSaved(); check (q5.rack.loaded (3), "Pedalboard: zmiana zapisanego brzmienia nie wyrzuca wtyczek VST3"); }
                 { EltronusProcessor q6; q6.rack.load (2, path); q6.prepareToPlay (48000.0, 512); std::unique_ptr<AudioProcessorEditor> ed (q6.createEditor()); ed->setVisible (true);
                   eltpedal::PedalPanel pw (q6.engine.pedals); pw.setHost (&q6.rack); pw.setVisible (true);                    // sam panel, bez okna na pulpicie (w tescie pod Xvfb okno po wczytaniu wtyczki wywraca serwer X)
-                  if (auto* c = &pw) { auto im = c->createComponentSnapshot (c->getLocalBounds(), true, 1.0f); if (argc > 10) { File o (argv[10]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); } check (im.isValid(), "Pedalboard z cudza wtyczka rysuje sie bez awarii"); } }
+                  if (auto* c = &pw) { auto im = c->createComponentSnapshot (c->getLocalBounds(), true, 1.0f); if (argc > 10) { File o (argv[10]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); } check (im.isValid(), "Pedalboard z wtyczka VST3 rysuje sie bez awarii"); } }
                 tf.replaceWithText (before);
             }
         }

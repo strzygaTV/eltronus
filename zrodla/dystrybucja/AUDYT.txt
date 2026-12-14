@@ -27,7 +27,7 @@ CO PROGRAM ROBI NA TWOIM KOMPUTERZE
 NOWE W 1.5.0 – CO SPRAWDZONO
   - Automat perkusyjny: 600 celowo zepsutych plików MIDI i 1260 zepsutych zapisów ustawień: bez awarii.
   - Własna wtyczka VST3 to obcy kod, który działa wewnątrz programu z Twoimi uprawnieniami. Dlatego program wczytuje
-    tylko wtyczkę, którą sam wskazałeś na tym komputerze. Ścieżka wtyczki z cudzego projektu nie wczyta się sama,
+    tylko wtyczkę, którą sam wskazałeś na tym komputerze. Ścieżka wtyczki z projektu z innego komputera nie wczyta się sama,
     a adresy sieciowe są odrzucane. Za błędy samej wtyczki odpowiada jej producent.
   - Zgłoszenie błędu: nic nie jest wysyłane samo; program tylko otwiera stronę w przeglądarce albo kopiuje tekst,
     po Twoim kliknięciu. Ze śladu błędu usuwane są nazwy folderów (bywa w nich nazwa użytkownika Windows).
@@ -37,7 +37,7 @@ CO ZNALAZŁEM I NAPRAWIŁEM W WERSJI 1.0.0
      ustawieniach pedalboardu, korektora lub bramki mogły zamknąć program muzyczny razem z wtyczką.
      Naprawa: zapis jest sprawdzany przed odczytem (rozmiar, poprawność tekstu), a z ustawień przechodzą
      tylko cyfry i separatory.
-  2. ŚREDNIE: ścieżka do pliku IR zapisana w cudzym projekcie mogła wskazywać adres w sieci. Samo otwarcie
+  2. ŚREDNIE: ścieżka do pliku IR zapisana w projekcie z innego komputera mogła wskazywać adres w sieci. Samo otwarcie
      takiego projektu kazałoby Windowsowi połączyć się z obcym serwerem. Naprawa: wtyczka przyjmuje tylko
      pliki dźwiękowe (wav, aif, flac) z dysku komputera, do 64 MB. Adresy sieciowe są odrzucane.
   3. ŚREDNIE: bardzo długi plik IR mógł zająć cały procesor. Naprawa: plik jest przycinany do 2 sekund.

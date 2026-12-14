@@ -36,7 +36,7 @@ static const Starter kStarters[] = {
 static const int kNumStarters = (int) (sizeof (kStarters) / sizeof (kStarters[0]));
 
 // Zaufane wtyczki: sciezka wtyczki VST3 zapisana w projekcie jest wczytywana sama tylko wtedy, gdy uzytkownik wczesniej
-// sam wybral ten plik na tym komputerze. Dzieki temu cudzy projekt nie moze kazac wczytac dowolnego pliku z dysku.
+// sam wybral ten plik na tym komputerze. Dzieki temu projekt z innego komputera nie moze kazac wczytac dowolnego pliku z dysku.
 struct Trusted
 {
     static File file() { auto d = eltlang::dataDir(); return d.getChildFile ("zaufane_wtyczki.txt"); }

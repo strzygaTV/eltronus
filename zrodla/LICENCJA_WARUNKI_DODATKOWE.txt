@@ -14,7 +14,7 @@ PO POLSKU (streszczenie; wiążący jest tekst licencji w pliku LICENSE oraz war
      "O wtyczce / prawa" każdej kopii i każdej zmienionej wersji. Nie wolno jej usuwać ani ukrywać.
   2. Oznaczanie zmian (pkt 7a i 7c). Zmieniona wersja musi być wyraźnie oznaczona jako zmieniona,
      z informacją kto i kiedy ją zmienił. Nie wolno przedstawiać zmienionej wersji jako oryginału
-     ani przypisywać autorowi oryginału cudzych zmian.
+     ani przypisywać autorowi oryginału zmian wprowadzonych przez inne osoby.
   3. Nazwa i znak (pkt 7e). NAPIERDALATOR(TM) jest znakiem towarowym autora (Ron Cyanide / FEKALIA DIABŁA)
      i pozostaje jego własnością, sam i w każdej nazwie programu, także "NAPIERDALATOR(TM) Eltronus".
      Licencja nie daje żadnych praw do nazw i oznaczeń NAPIERDALATOR(TM),
