@@ -367,3 +367,5 @@
 { "Ta wtyczka nie ma wejścia albo wyjścia dźwięku.", "This plugin has no audio input or output." },
 { "Ta wtyczka nie ma własnego okna.", "This plugin has no window of its own." },
 { "Projekt prosi o wtyczkę, której jeszcze nie wybierałeś na tym komputerze. Kliknij i wybierz ją sam.", "The project asks for a plugin you have not chosen on this computer yet. Click and choose it yourself." },
+{ ".\n\n„Zainstaluj teraz” pobierze ją ze strony programu, sprawdzi sumę kontrolną i podmieni plik. „Otwórz stronę” pokaże stronę pobierania w przeglądarce.", ".\n\n\"Install now\" downloads it from the program's page, checks the checksum and replaces the file. \"Open page\" shows the download page in your browser." },
+{ "Zainstaluj teraz", "Install now" }, { "Otwórz stronę", "Open page" },

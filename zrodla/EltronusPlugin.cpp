@@ -26,7 +26,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.6.10"
+ #define ELTRONUS_VERSION "1.6.11"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -519,10 +519,11 @@ public:
     }
     void offerUpdate (const String& v)
     {
+        Component::SafePointer<EltronusEditor> safe (this);                       // (MSVC: SafePointer jako zmienna przed lambda, nie w init-capture)
         AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::InfoIcon).withTitle ("NAPIERDALATOR")
-                                    .withMessage (eltlang::tr ("Jest nowa wersja: ") + v + eltlang::tr (". Masz: ") + ELTRONUS_VERSION + eltlang::tr (".\n\n„Pobierz” otwiera stronę programu w przeglądarce."))
-                                    .withButton (eltlang::tr ("Pobierz")).withButton (eltlang::tr ("Później")).withAssociatedComponent (this),
-                                [] (int r) { if (r == 1) URL (eltupd::downloadUrl()).launchInDefaultBrowser(); });
+                                    .withMessage (eltlang::tr ("Jest nowa wersja: ") + v + eltlang::tr (". Masz: ") + ELTRONUS_VERSION + eltlang::tr (".\n\n„Zainstaluj teraz” pobierze ją ze strony programu, sprawdzi sumę kontrolną i podmieni plik. „Otwórz stronę” pokaże stronę pobierania w przeglądarce."))
+                                    .withButton (eltlang::tr ("Zainstaluj teraz")).withButton (eltlang::tr ("Otwórz stronę")).withButton (eltlang::tr ("Później")).withAssociatedComponent (this),
+                                [safe, v] (int r) { if (r == 1 && safe != nullptr) safe->installUpdate (v); else if (r == 2) URL (eltupd::downloadUrl()).launchInDefaultBrowser(); });
     }
     // Samodzielna instalacja (zgoda poziomu 2): pobranie paczki ze strony programu, sprawdzenie sumy SHA-256, podmiana pliku. Kazdy blad = zwykla informacja.
     void installUpdate (const String& v)
