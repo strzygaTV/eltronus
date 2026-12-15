@@ -15,9 +15,11 @@ namespace eltupd
 {
 using namespace juce;
 inline const char* versionUrl()  { return "https://raw.githubusercontent.com/strzygaTV/eltronus/main/wersja.txt"; }
-inline const char* downloadUrl() { return "https://github.com/strzygaTV/eltronus"; }
+inline const char* downloadUrl() { return "https://github.com/strzygaTV/eltronus/releases/latest"; }   // strona wydania: pobranie stamtad liczy sie w liczniku GitHuba
 inline const char* sumUrl()      { return "https://raw.githubusercontent.com/strzygaTV/eltronus/main/suma_paczki.txt"; }
 inline const char* zipUrl()      { return "https://raw.githubusercontent.com/strzygaTV/eltronus/main/NAPIERDALATOR_Eltronus.zip"; }
+// Paczka z wydania na GitHubie (liczona w liczniku pobran). v = numer juz sprawdzony przez parseVersion (same cyfry i kropki).
+inline juce::String releaseZipUrl (const juce::String& v) { const juce::String t = v.trim(); return "https://github.com/strzygaTV/eltronus/releases/download/v" + t + "/NAPIERDALATOR_Eltronus_" + t + ".zip"; }
 inline const char* kTop()        { return "NAPIERDALATOR_Eltronus"; }                       // glowny folder w paczce
 inline const char* kExeInZip()   { return "Osobny program/NAPIERDALATOR Eltronus.exe"; }
 inline const char* kVstInZip()   { return "Wtyczka VST3/NAPIERDALATOR.vst3/Contents/x86_64-win/NAPIERDALATOR.vst3"; }
@@ -106,7 +108,7 @@ public:
     { cancel(); ver = version; self = selfFile; done = std::move (cb); token = std::make_shared<int> (0); startThread(); }
     void cancel() { token.reset(); signalThreadShouldExit(); { const ScopedLock sl (lock); if (web != nullptr) web->cancel(); } stopThread (15000); }
 private:
-    bool fetch (const char* url, MemoryBlock& out, int maxBytes)
+    bool fetch (const String& url, MemoryBlock& out, int maxBytes)
     {
         out.reset(); { const ScopedLock sl (lock); web = std::make_unique<WebInputStream> (URL (url), false); web->withConnectionTimeout (8000).withNumRedirectsToFollow (3); }
         bool ok = false;
@@ -124,7 +126,9 @@ private:
         if (parseVersion (ver) <= 0) return failed;
         MemoryBlock sumB, zipB; if (! fetch (sumUrl(), sumB, 200)) return failed;
         const String want = parseSum (sumB.toString()); if (want.isEmpty()) return failed;
-        if (! fetch (zipUrl(), zipB, 64 * 1024 * 1024) || sha256 (zipB) != want) return failed;      // paczka musi sie zgadzac z suma ze strony
+        const bool fromRelease = fetch (releaseZipUrl (ver), zipB, 64 * 1024 * 1024) && sha256 (zipB) == want;      // najpierw z wydania (liczy sie w liczniku)
+        if (threadShouldExit()) return failed;
+        if (! fromRelease && (! fetch (zipUrl(), zipB, 64 * 1024 * 1024) || sha256 (zipB) != want)) return failed;      // zapasowo z repo; paczka musi sie zgadzac z suma ze strony
         const File wd = workDir(); wd.createDirectory(); const File zip = wd.getChildFile ("paczka.zip"); if (! zip.replaceWithData (zipB.getData(), zipB.getSize())) return failed;
         dir = wd.getChildFile (ver); const bool un = unpack (zip, dir); zip.deleteFile(); if (! un || threadShouldExit()) return failed;
         const File top = dir.getChildFile (kTop()); const bool plug = self.hasFileExtension ("vst3");
