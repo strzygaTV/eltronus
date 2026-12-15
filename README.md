@@ -1,15 +1,15 @@
 # NAPIERDALATOR™ – Eltronus
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has an English version (button "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.6.12/NAPIERDALATOR_Eltronus_1.6.12.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.6.13/NAPIERDALATOR_Eltronus_1.6.13.zip)**, unpack it and read `README_EN.txt`.
 
 **Wzmacniacz gitarowy do death metalu z automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 1.6.12** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 1.6.13** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.6.12.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.6.12/NAPIERDALATOR_Eltronus_1.6.12.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.6.13.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.6.13/NAPIERDALATOR_Eltronus_1.6.13.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `824a9717c499866f89bd774fe4c35ff4048b10bdae1244e284a871422c577350`
+Suma kontrolna SHA-256 pliku ZIP: `0978146344e6ae7c619f2036d2ce679e0e50897b98de7cd69cbb067a81542d4f`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -106,6 +106,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **1.6.13** (15.12.2026) – nowe języki: węgierski (Magyar) i rosyjski (Русский); przy pierwszym starcie program sam wybiera język systemu.
 - **1.6.12** (15.12.2026) – aktualizacja pobiera paczkę ze strony wydania na GitHubie, „Otwórz stronę” prowadzi prosto do najnowszego wydania.
 - **1.6.11** (14.12.2026) – w oknie nowej wersji przycisk „Zainstaluj teraz”: program sam pobiera nową wersję, sprawdza sumę kontrolną i podmienia plik.
 - **1.6.10** (14.12.2026) – poprawki słów w opisach (CZYTAJ, AUDYT). Program działa tak samo jak 1.6.9.
