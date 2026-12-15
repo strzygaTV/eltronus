@@ -182,8 +182,7 @@ public:
     }
     void addPedal (int id) { s.setPlaced (id, true); s.setOn (id, true); relayout(); }
     void refresh() { pull(); relayout(); }
-    static String upper (String t) { t = t.toUpperCase(); const char* lo[] = { "ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż" }; const char* up[] = { "Ą", "Ć", "Ę", "Ł", "Ń", "Ó", "Ś", "Ź", "Ż" };
-                                    for (int i = 0; i < 9; ++i) t = t.replace (String::fromUTF8 (lo[i]), String::fromUTF8 (up[i])); return t; }
+    static String upper (const String& t) { return eltlang::upper (t); }
 private:
     void chooseVst (int i)
     {

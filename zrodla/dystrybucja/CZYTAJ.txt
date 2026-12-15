@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 1.6.12 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 1.6.13 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -131,6 +131,8 @@ UCZCIWIE
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
 HISTORIA WERSJI
+  1.6.13 (15.12.2026) – nowe języki: węgierski (Magyar) i rosyjski (Русский). Wybór: Menu → Język / wygląd.
+          Przy pierwszym uruchomieniu program sam wybiera język systemu Windows.
   1.6.12 (15.12.2026) – aktualizacja pobiera paczkę ze strony wydania na GitHubie (tak samo jak przycisk
           „Pobierz”), a „Otwórz stronę” prowadzi prosto do najnowszego wydania. Program działa tak samo.
   1.6.11 (14.12.2026) – okno o nowej wersji ma przycisk „Zainstaluj teraz”: program sam pobiera nową wersję,

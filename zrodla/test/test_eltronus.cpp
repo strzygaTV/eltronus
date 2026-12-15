@@ -396,7 +396,7 @@ int main (int argc, char** argv)
                 const size_t L = line.size(); const float c = line[(size_t) idx % L], nx = line[(size_t) (idx + 1) % L]; line[(size_t) idx % L] = 0.5f * (c + nx) * 0.998f; ++idx; lp += 0.5f * (c - lp); b.setSample (0, i, 0.2f * lp); }
             return b; };
         const auto in = bassSig (sr, 6.0, 41.2);
-        EltronusProcessor p0; check (p0.getNumPrograms() == elt::kNumPresets + eltbass::kNumPresets && p0.getProgramName (elt::kNumPresets).startsWith ("BAS"), "Brzmienia basowe sa na liscie programow (" + String (eltbass::kNumPresets) + " szt.)");
+        EltronusProcessor p0; check (p0.getNumPrograms() == elt::kNumPresets + eltbass::kNumPresets && (p0.getProgramName (elt::kNumPresets).startsWith ("BAS") || p0.getProgramName (elt::kNumPresets).startsWith (String::fromUTF8 ("БАС"))), "Brzmienia basowe sa na liscie programow (" + String (eltbass::kNumPresets) + " szt.)");
         check (! p0.isBass(), "Po uruchomieniu wtyczka jest w trybie gitary");
         double lo = 1e9, hi = -1e9; bool fin = true, quiet = true, peakOk = true; String worst;
         for (int i = 0; i < eltbass::kNumPresets; ++i)
@@ -1015,9 +1015,9 @@ int main (int argc, char** argv)
         }
         tmp.deleteRecursively();
     }
-    if (eltlang::lang() == eltlang::langEn)
+    if (eltlang::lang() != eltlang::langPl)
     {
-        std::printf ("\n== 16. Wersja angielska: czy wszystko przetlumaczone ==\n");
+        std::printf ("\n== 16. Wersja obcojezyczna (EN/HU/RU): czy wszystko przetlumaczone ==\n");
         EltronusProcessor p; p.prepareToPlay (sr, 512); for (int i = 0; i < p.getNumPrograms(); ++i) p.getProgramName (i);
         for (int bm = 0; bm < 2; ++bm) { p.applyPreset (bm ? elt::kNumPresets : 19); std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); ed->setVisible (true); auto im = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); (void) im; }
         { elteq::EqPanel a (p.engine.eq, p.engine.tapPre, p.engine.tapPost); a.setSize (800, 500); auto im = a.createComponentSnapshot (a.getLocalBounds(), true, 1.0f); (void) im; }

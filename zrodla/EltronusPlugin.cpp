@@ -26,7 +26,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.6.12"
+ #define ELTRONUS_VERSION "1.6.13"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -438,11 +438,11 @@ public:
             drumWin->setVisible (true); drumWin->toFront (true);
         };
         addAndMakeVisible (drumBtn);
-        optBtn.setButtonText (eltlang::lang() == eltlang::langPl ? String::fromUTF8 ("Język / wygląd") : String ("Language / skin")); optBtn.setTooltip (eltlang::tr ("Wybór języka i wyglądu wtyczki"));
+        optBtn.setButtonText (eltlang::tr ("Język / wygląd")); optBtn.setTooltip (eltlang::tr ("Wybór języka i wyglądu wtyczki"));
         optBtn.onClick = [this]
         {
             PopupMenu m; m.setLookAndFeel (&laf);
-            m.addItem (1, String::fromUTF8 ("Polski"), true, chosenLang == eltlang::langPl); m.addItem (2, "English", true, chosenLang == eltlang::langEn); m.addSeparator();
+            m.addItem (1, String::fromUTF8 ("Polski"), true, chosenLang == eltlang::langPl); m.addItem (2, "English", true, chosenLang == eltlang::langEn); m.addItem (8, "Magyar", true, chosenLang == eltlang::langHu); m.addItem (9, String::fromUTF8 ("Русский"), true, chosenLang == eltlang::langRu); m.addSeparator();
             m.addItem (3, eltlang::tr ("Wygląd: Eltronus (jak prawdziwy)"), true, eltlang::skin() == eltlang::skinEltronus); m.addItem (4, eltlang::tr ("Wygląd: nowoczesny"), true, eltlang::skin() == eltlang::skinModern);
             m.addSeparator(); m.addItem (5, eltlang::tr ("Sprawdzaj przy starcie, czy jest nowa wersja (internet)"), true, eltupd::consent() >= 1); m.addItem (7, eltlang::tr ("Instaluj nowe wersje automatycznie"), true, eltupd::consent() == 2); m.addItem (6, eltlang::tr ("Sprawdź teraz, czy jest nowa wersja"));
             Component::SafePointer<EltronusEditor> safe (this);
@@ -453,10 +453,10 @@ public:
                 if (r == 7) { eltupd::setConsent (eltupd::consent() == 2 ? 1 : 2); return; }
                 if (r == 6) { safe->checkUpdate (true); return; }
                 if (r == 3 || r == 4) { eltlang::skinRef() = r == 4 ? eltlang::skinModern : eltlang::skinEltronus; eltlang::save(); safe->repaint(); return; }
-                const int nl = r == 2 ? eltlang::langEn : eltlang::langPl; if (nl == safe->chosenLang) return;
+                const int nl = r == 2 ? eltlang::langEn : r == 8 ? eltlang::langHu : r == 9 ? eltlang::langRu : eltlang::langPl; if (nl == safe->chosenLang) return;
                 safe->chosenLang = nl; { XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", nl); x.setAttribute ("skin", eltlang::skin()); x.writeTo (eltlang::settingsFile()); }      // obowiazuje od nastepnego otwarcia
                 AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "NAPIERDALATOR",
-                    String::fromUTF8 ("Język zmieni się po ponownym otwarciu okna wtyczki (w osobnym programie: po ponownym uruchomieniu).\n\nThe language will change after you reopen the plugin window (in the standalone program: after restarting it)."));
+                    String::fromUTF8 ("Język zmieni się po ponownym otwarciu okna wtyczki (w osobnym programie: po ponownym uruchomieniu).\n\nThe language will change after you reopen the plugin window (in the standalone program: after restarting it).\n\nA nyelv a bővítmény ablakának újranyitása után változik meg (önálló programban: újraindítás után).\n\nЯзык сменится после повторного открытия окна плагина (в отдельной программе: после перезапуска)."));
             });
         };
         addChildComponent (optBtn);
@@ -602,7 +602,7 @@ public:
                               bk[9].getRight() + 14, bk[8].getY() - 6, pr.getRight() - bk[9].getRight() - 28, 92, Justification::centredLeft, 5);
         }
         else {
-        for (int i = 0; i < 8; ++i) label (eltlang::tr (kKnobNames[i]).toUpperCase(), { knob[i].getX(), knob[i].getY() - 16, knob[i].getWidth(), 16 }, Justification::centred);
+        for (int i = 0; i < 8; ++i) label (eltlang::upper (eltlang::tr (kKnobNames[i])), { knob[i].getX(), knob[i].getY() - 16, knob[i].getWidth(), 16 }, Justification::centred);
         g.setFont (Font (FontOptions (11.5f, Font::bold))); label (eltlang::tr ("KOLUMNA"), { pr.getX() + 16, pr.getY() + 10, 60, 22 }, Justification::centredLeft);
         g.setFont (Font (FontOptions (11.0f, Font::bold)));
         label (eltlang::tr ("KOLUMNA"), { cabBox.getX(), cabBox.getY() - 15, 150, 14 }, Justification::centredLeft);
