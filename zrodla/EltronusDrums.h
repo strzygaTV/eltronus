@@ -147,6 +147,85 @@ public:
         std::stable_sort (s.ev.begin(), s.ev.end(), [] (const Ev& a, const Ev& b) { return a.tick < b.tick; });
         const int bpb = jlimit (1, 32, s.beatsPerBar); const int barsN = jmax (1, (int) std::floor ((lastBeat + 0.02) / bpb) + 1); s.lenTicks = jlimit (kTicks, 2000000000 / 2, barsN * bpb * kTicks);
     }
+    // ---- tabulatura perkusji (tekst): wiersze typu "HH|x-x-x-x-x-x-x-x-|", "SD|----o-------o---|", "BD|o-------o-------|"
+    // x / o = uderzenie, X / O = akcent, g = cicho (ghost), w wierszu hi-hatu: x = zamkniety, o = otwarty. Kreski | = kreski taktowe.
+    static int drumPieceFromLabel (String lab)
+    {
+        lab = lab.toUpperCase().removeCharacters (" .-_"); if (lab.isEmpty() || lab.length() > 6) return -1;
+        static const struct { const char* k; int p; } map[] = {
+            { "HH", nd::dHatC }, { "H", nd::dHatC }, { "HC", nd::dHatC }, { "HHC", nd::dHatC }, { "CHH", nd::dHatC }, { "HAT", nd::dHatC },
+            { "HO", nd::dHatO }, { "OH", nd::dHatO }, { "HHO", nd::dHatO }, { "OHH", nd::dHatO },
+            { "HF", nd::dHatP }, { "HP", nd::dHatP }, { "FH", nd::dHatP }, { "PH", nd::dHatP }, { "HHP", nd::dHatP }, { "HHF", nd::dHatP }, { "PHH", nd::dHatP },
+            { "C", nd::dCrash1 }, { "CC", nd::dCrash1 }, { "CR", nd::dCrash1 }, { "C1", nd::dCrash1 }, { "CR1", nd::dCrash1 }, { "CY", nd::dCrash1 }, { "CRASH", nd::dCrash1 },
+            { "C2", nd::dCrash2 }, { "CR2", nd::dCrash2 }, { "CC2", nd::dCrash2 }, { "SP", nd::dCrash2 }, { "SPL", nd::dCrash2 }, { "SPLASH", nd::dCrash2 },
+            { "R", nd::dRide }, { "RD", nd::dRide }, { "RC", nd::dRide }, { "RB", nd::dRide }, { "RIDE", nd::dRide },
+            { "CH", nd::dChina }, { "CN", nd::dChina }, { "CHI", nd::dChina }, { "CHINA", nd::dChina },
+            { "S", nd::dSnare }, { "SD", nd::dSnare }, { "SN", nd::dSnare }, { "SNR", nd::dSnare }, { "SNARE", nd::dSnare },
+            { "SS", nd::dSide }, { "RS", nd::dSide }, { "RIM", nd::dSide }, { "SIDE", nd::dSide }, { "CL", nd::dClap }, { "CLAP", nd::dClap },
+            { "B", nd::dKick }, { "BD", nd::dKick }, { "K", nd::dKick }, { "KD", nd::dKick }, { "KICK", nd::dKick }, { "BASS", nd::dKick }, { "BD1", nd::dKick }, { "BD2", nd::dKick }, { "DB", nd::dKick }, { "KK", nd::dKick },
+            { "T", nd::dTom1 }, { "T1", nd::dTom1 }, { "HT", nd::dTom1 }, { "TT", nd::dTom1 }, { "TOM", nd::dTom1 }, { "TOM1", nd::dTom1 },
+            { "T2", nd::dTom2 }, { "MT", nd::dTom2 }, { "TOM2", nd::dTom2 }, { "T3", nd::dTom3 }, { "LT", nd::dTom3 }, { "TOM3", nd::dTom3 },
+            { "F", nd::dTom4 }, { "FT", nd::dTom4 }, { "T4", nd::dTom4 }, { "FLOOR", nd::dTom4 } };
+        for (auto& m : map) if (lab == m.k) return m.p;
+        return -1;
+    }
+    static bool splitDrumLine (const String& line, int& piece, String& body)
+    {
+        const String t = line.trim(); const int bar = t.indexOfAnyOf ("|:"); if (bar < 1 || bar > 8) return false;
+        piece = drumPieceFromLabel (t.substring (0, bar)); if (piece < 0) return false;
+        body = t.substring (bar); int hits = 0, rests = 0, digits = 0;
+        for (auto c : body) { if (c == '-' || c == ' ') ++rests; else if (String ("xXoOgfFbd@#*").containsChar (c)) ++hits; else if (CharacterFunctions::isDigit (c)) ++digits; }
+        return rests + hits >= 4 && rests >= 2 && digits <= 2;
+    }
+    static std::shared_ptr<MidiSeq> readDrumTab (const String& text, String& err)
+    {
+        auto lines = StringArray::fromLines (text); auto seq = std::make_shared<MidiSeq>(); double tickBase = 0.0; int blocks = 0;
+        for (int li = 0; li < lines.size() && li < 100000;)
+        {
+            int piece = -1; String body; if (! splitDrumLine (lines[li], piece, body)) { ++li; continue; }
+            struct Row { int piece; String body; }; std::vector<Row> rows;
+            while (li < lines.size() && splitDrumLine (lines[li], piece, body)) { rows.push_back ({ piece, body }); ++li; }
+            bool anyHit = false; for (auto& r : rows) for (auto c : r.body) if (String ("xXoOgfFbd@*").containsChar (c)) anyHit = true;
+            if (rows.size() < 2 || ! anyHit) continue;                         // pojedynczy wiersz "B|" bywa struna gitary, nie stopa
+            ++blocks;
+            // dlugosc taktu w znakach: odleglosc miedzy dwiema pierwszymi kreskami taktowymi najdluzszego wiersza (bez nich: 4 znaki na cwiercnute)
+            int perBar = 0; for (auto& r : rows) { const int a = r.body.indexOfChar ('|'); const int b = a >= 0 ? r.body.indexOfChar (a + 1, '|') : -1; if (a >= 0 && b > a + 3) { perBar = b - a - 1; break; } }
+            const double ticksPerChar = perBar >= 4 ? 4.0 * kTicks / perBar : kTicks / 4.0; int maxLen = 0;
+            for (auto& r : rows)
+            {
+                int col = 0; const String clean = r.body.removeCharacters ("|:"); maxLen = jmax (maxLen, clean.length());
+                for (auto c : clean)
+                {
+                    if (String ("xXoOgfFbd@*").containsChar (c) && (int) seq->ev.size() < kMaxEvents)
+                    {
+                        int p = r.piece; if (p == nd::dHatC && (c == 'o' || c == 'O')) p = nd::dHatO;
+                        const int vel = (c == 'X' || c == 'O' || c == 'F') ? 122 : (c == 'g' || c == 'd') ? 52 : 100;
+                        seq->ev.push_back ({ (int) std::lround (tickBase + col * ticksPerChar), (uint8) nd::kMidi[p], (uint8) vel });
+                    }
+                    ++col;
+                }
+            }
+            tickBase += maxLen * ticksPerChar;
+        }
+        if (blocks == 0 || seq->ev.empty()) { err = "Nie znaleziono tabulatury perkusji. Oczekiwane wiersze typu: HH|x-x-x-x-|  SD|----o---|  BD|o-------|"; return {}; }
+        finishSeq (*seq, jmax (0.0, tickBase / kTicks - 0.05)); return seq;
+    }
+    bool loadDrumTabText (const String& text, const String& name, String& err)
+    {
+        auto s = readDrumTab (text, err); if (s == nullptr) return false;
+        setSeq (s); midiName = name.substring (0, 120); mode = modeMidi; ++version; return true;
+    }
+    // plik rytmu: MIDI (.mid) albo tabulatura perkusji (.txt)
+    bool loadRhythmFile (const File& f, String& err)
+    {
+        if (f.hasFileExtension ("txt") || f.hasFileExtension ("tab"))
+        {
+            if (! f.existsAsFile()) { err = "Nie udało się otworzyć pliku."; return false; }
+            if (f.getSize() > 2 * 1024 * 1024) { err = "Plik z tabulaturą jest za duży (ponad 2 MB)."; return false; }
+            return loadDrumTabText (f.loadFileAsString(), f.getFileName(), err);
+        }
+        return loadMidiFile (f, err);
+    }
     bool loadMidiFile (const File& f, String& err)
     {
         if (! f.existsAsFile() || ! (f.hasFileExtension ("mid") || f.hasFileExtension ("midi"))) { err = "To nie jest plik MIDI (.mid)."; return false; }

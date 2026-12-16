@@ -78,7 +78,7 @@ static void paintEltronus (Graphics& g, juce::Rectangle<int> head, juce::Rectang
 }
 
 // Dedykacja autora (grawerowana na mosieznej tabliczce na dole okna wzmacniacza)
-static const char* kDedication = "Przede wszystkim dedykuję ten program Sękaczowi – mojemu zajebistemu druhowi i przyjacielowi. Trzymaj się, Bracie, mam nadzieję, że się jeszcze spotkamy. "
+static const char* kDedication = "Przede wszystkim dedykuję ten program Sękaczowi – mojemu zajebistemu druhowi i przyjacielowi. Trzymaj się, Bracie, mam nadzieję, że się jeszcze spotkamy. Spotkamy się po tamtej stronie. "
                                  "Ukłon i hołd dla wszystkich ziomali ze starej ekipy z parku z lat 90. Pamięci tych, co odeszli: Sękacz, Praezy, Marek, Brzoza – R.I.P. "
                                  "I dla wszystkich innych, których zapomniałem – tych, co są, i tych, co już odeszli. Ave Ziomy!";
 static const char* kFacebookUrl = "https://www.facebook.com/share/1BoDjJRAUF/";

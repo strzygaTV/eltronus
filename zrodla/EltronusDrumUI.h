@@ -36,7 +36,7 @@ public:
             }
         }
         if (! gridMode) { g.setColour (cBg.withAlpha (0.72f)); g.fillRect (kName, kTop, getWidth() - kName, getHeight() - kTop); g.setColour (cText); g.setFont (Font (FontOptions (14.0f, Font::bold)));
-                          g.drawFittedText (eltlang::tr ("Gra plik MIDI. Żeby programować rytm krok po kroku, wybierz „Siatka” albo kliknij „MIDI → siatka”."), kName + 20, kTop, getWidth() - kName - 40, getHeight() - kTop, Justification::centred, 3); }
+                          g.drawFittedText (eltlang::tr ("Gra plik MIDI albo tabulatura. Żeby programować rytm krok po kroku, wybierz „Siatka” albo kliknij „MIDI → siatka”."), kName + 20, kTop, getWidth() - kName - 40, getHeight() - kTop, Justification::centred, 3); }
     }
     void mouseDown (const MouseEvent& e) override
     {
@@ -86,9 +86,10 @@ public:
         btn (plugEdBtn, "Okno wtyczki"); plugEdBtn.onClick = [this] { m.showPluginEditor (this); };
         plugL.setColour (Label::textColourId, cText); plugL.setFont (Font (FontOptions (11.5f))); plugL.setMinimumHorizontalScale (0.6f); addAndMakeVisible (plugL);
 
-        lab (modeL, "RYTM"); box (modeBox); modeBox.addItem (eltlang::tr ("Siatka (programowanie)"), 1); modeBox.addItem (eltlang::tr ("Plik MIDI"), 2);
+        lab (modeL, "RYTM"); box (modeBox); modeBox.addItem (eltlang::tr ("Siatka (programowanie)"), 1); modeBox.addItem (eltlang::tr ("Plik MIDI / tabulatura"), 2);
         modeBox.onChange = [this] { const int md = modeBox.getSelectedId() - 1; if (md == eltdrums::modeMidi && ! m.hasMidi()) { chooseMidi(); return; } m.mode = md; ++m.version; };
-        btn (midiBtn, "Wczytaj MIDI…"); midiBtn.onClick = [this] { chooseMidi(); };
+        btn (midiBtn, "Wczytaj MIDI / tabulaturę…"); midiBtn.setTooltip (eltlang::tr ("Plik MIDI (.mid) albo tabulatura perkusji w tekście (.txt), np. HH|x-x-x-x-|  SD|----o---|  BD|o-------|"));
+        btn (pasteBtn, "Wklej tabulaturę"); pasteBtn.setTooltip (eltlang::tr ("Wkleja tabulaturę perkusji skopiowaną ze strony albo z pliku (schowek)")); pasteBtn.onClick = [this] { String err; if (! m.loadDrumTabText (SystemClipboard::getTextFromClipboard(), eltlang::tr ("Tabulatura ze schowka"), err)) note (eltlang::tr (err)); lastVersion = -1; }; midiBtn.onClick = [this] { chooseMidi(); };
         btn (toGridBtn, "MIDI → siatka"); toGridBtn.setTooltip (eltlang::tr ("Przenosi początek pliku MIDI (do 4 taktów) do siatki, żeby dało się go zmieniać krok po kroku")); toGridBtn.onClick = [this] { if (! m.midiToGrid()) note (eltlang::tr ("Najpierw wczytaj plik MIDI.")); };
         lab (barsL, "TAKTY"); box (barsBox); barsBox.addItem ("1", 1); barsBox.addItem ("2", 2); barsBox.addItem ("4", 4); barsBox.onChange = [this] { m.bars = barsBox.getSelectedId(); ++m.version; };
         btn (startBtn, "Gotowe rytmy"); startBtn.onClick = [this]
@@ -119,7 +120,7 @@ public:
         onBtn.setBounds (x0, y, 150, 26); playBtn.setBounds (x0 + 158, y, 92, 26); syncBtn.setBounds (x0 + 258, y, 226, 26); bpmL.setBounds (x0 + 496, y, 50, 26); bpmS.setBounds (x0 + 546, y, 230, 26); volL.setBounds (x0 + 786, y, 70, 26); volS.setBounds (x0 + 856, y, w - 856, 26);
         y += 34; srcL.setBounds (x0, y, 56, 26); srcBox.setBounds (x0 + 56, y, 194, 26); kitL.setBounds (x0 + 262, y, 56, 26); kitBox.setBounds (x0 + 318, y, 300, 26); plugBtn.setBounds (x0 + 262, y, 170, 26); plugEdBtn.setBounds (x0 + 438, y, 110, 26); plugL.setBounds (x0 + 556, y, 230, 26);
         roomL.setBounds (x0 + 786, y, 110, 26); roomS.setBounds (x0 + 896, y, w - 896, 26);
-        y += 34; modeL.setBounds (x0, y, 56, 26); modeBox.setBounds (x0 + 56, y, 194, 26); midiBtn.setBounds (x0 + 262, y, 124, 26); toGridBtn.setBounds (x0 + 392, y, 110, 26); midiL.setBounds (x0 + 510, y, 270, 26); humL.setBounds (x0 + 786, y, 110, 26); humS.setBounds (x0 + 896, y, w - 896, 26);
+        y += 34; modeL.setBounds (x0, y, 56, 26); modeBox.setBounds (x0 + 56, y, 194, 26); midiBtn.setBounds (x0 + 262, y, 176, 26); pasteBtn.setBounds (x0 + 442, y, 120, 26); toGridBtn.setBounds (x0 + 566, y, 100, 26); midiL.setBounds (x0 + 672, y, 108, 26); humL.setBounds (x0 + 786, y, 110, 26); humS.setBounds (x0 + 896, y, w - 896, 26);
         y += 34; barsL.setBounds (x0, y, 56, 26); barsBox.setBounds (x0 + 56, y, 70, 26); startBtn.setBounds (x0 + 138, y, 112, 26); clearBtn.setBounds (x0 + 262, y, 84, 26); saveBtn.setBounds (x0 + 352, y, 150, 26); swingL.setBounds (x0 + 786, y, 110, 26); swingS.setBounds (x0 + 896, y, w - 896, 26);
         y += 32; hint.setBounds (x0, y, w, 18);
         grid.setTopLeftPosition (12, 190);
@@ -129,9 +130,9 @@ private:
     void note (const String& t) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, eltlang::tr ("Automat perkusyjny"), t); }
     void chooseMidi()
     {
-        chooser = std::make_unique<FileChooser> (eltlang::tr ("Wybierz plik MIDI z rytmem perkusji"), File(), "*.mid;*.midi");
+        chooser = std::make_unique<FileChooser> (eltlang::tr ("Wybierz plik MIDI albo tabulaturę perkusji (.txt)"), File(), "*.mid;*.midi;*.txt");
         Component::SafePointer<DrumPanel> safe (this); chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe] (const FileChooser& fc)
-        { if (safe == nullptr) return; const auto f = fc.getResult(); String err; if (f.existsAsFile() && ! safe->m.loadMidiFile (f, err)) safe->note (eltlang::tr (err)); safe->lastVersion = -1; });
+        { if (safe == nullptr) return; const auto f = fc.getResult(); String err; if (f.existsAsFile() && ! safe->m.loadRhythmFile (f, err)) safe->note (eltlang::tr (err)); safe->lastVersion = -1; });
     }
     void choosePlugin()
     {
@@ -155,7 +156,7 @@ private:
         srcBox.setSelectedId (m.source.load() + 1, dontSendNotification); kitBox.setSelectedId (m.kit.load() + 1, dontSendNotification); modeBox.setSelectedId (m.mode.load() + 1, dontSendNotification); barsBox.setSelectedId (m.bars.load(), dontSendNotification);
         const bool plug = m.source.load() == eltdrums::srcPlugin; kitL.setVisible (! plug); kitBox.setVisible (! plug); plugBtn.setVisible (plug); plugEdBtn.setVisible (plug); plugL.setVisible (plug);
         plugL.setText (m.hasPlugin() ? m.pluginName : (m.waitingPath.isNotEmpty() ? File (m.waitingPath).getFileName() + " ?" : eltlang::tr ("(nie wybrano)")), dontSendNotification);
-        midiL.setText (m.hasMidi() ? m.midiName : eltlang::tr ("(brak pliku MIDI)"), dontSendNotification);
+        midiL.setText (m.hasMidi() ? m.midiName : eltlang::tr ("(brak pliku)"), dontSendNotification);
         const bool gridMode = m.mode.load() == eltdrums::modeGrid; barsBox.setEnabled (gridMode); clearBtn.setEnabled (gridMode); swingS.setEnabled (gridMode); saveBtn.setEnabled (gridMode);
         syncBtn.setVisible (! standalone); grid.repaint();
     }
@@ -168,7 +169,7 @@ private:
         const int c = m.curStep.load(); if (c != lastStep) { lastStep = c; grid.repaint(); }
     }
     eltdrums::Machine& m; Grid grid; bool standalone; int lastVersion = -1, lastStep = -2;
-    TextButton onBtn, playBtn, syncBtn, plugBtn, plugEdBtn, midiBtn, toGridBtn, startBtn, clearBtn, saveBtn; Slider bpmS, volS, roomS, swingS, humS; ComboBox srcBox, kitBox, modeBox, barsBox;
+    TextButton onBtn, playBtn, syncBtn, plugBtn, plugEdBtn, midiBtn, pasteBtn, toGridBtn, startBtn, clearBtn, saveBtn; Slider bpmS, volS, roomS, swingS, humS; ComboBox srcBox, kitBox, modeBox, barsBox;
     Label bpmL, volL, roomL, swingL, humL, srcL, kitL, modeL, barsL, plugL, midiL, hint; std::unique_ptr<FileChooser> chooser;
 };
 

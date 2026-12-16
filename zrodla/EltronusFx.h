@@ -28,6 +28,7 @@ enum PedalId { pdComp = 0, pdOd, pdSaw, pdChorus, pdDelay, pdReverb, pdLimiter,
                pdMetal, pdDist, pdEq7, pdNs, pdOct, pdBlues, pdFuzz, pdWah, pdSlow, pdHarm,          // przed wzmacniaczem
                pdFlanger, pdPhaser, pdTrem, pdSuperCh, pdVib, pdSpace,                                 // za wzmacniaczem
                pdDist90, pdFlang90,                                                                    // czarne kostki z lat 90. (dopisane na koncu: numery starych kostek w zapisanych projektach zostaja)
+               pdWahPedal,                                                                             // kaczka nozna (1.6.14)
                pdCount };
 static const int kMaxKnobs = 8;
 struct PedalDef { const char* name; const char* hint; int nKnobs; const char* knob[kMaxKnobs]; float def[kMaxKnobs]; bool pre; juce::uint32 colour; bool onBoard; };
@@ -57,8 +58,9 @@ static const PedalDef kPedals[pdCount] = {
     { "VIBRATO",       "Falowanie wysokości dźwięku",                    2, { "Tempo", "Głębia" },                    { 5.0f, 4.0f },          false, 0xff2a6a9a, false },
     { "ECHO TAŚMOWE",  "Taśmowe echo z głowicami i pogłosem sprężynowym", 4, { "Czas", "Powtórki", "Echo", "Pogłos" }, { 4.0f, 4.0f, 4.0f, 2.5f }, false, 0xff2a2f2a, false },
     { "DISTORTION PLUS", "Czarna kostka z lat 90.: totalny, brudny przester do death metalu", 3, { "Poziom", "Ton", "Dist" },   { 5.0f, 5.0f, 8.0f },    true,  0xff17171b, true },
-    { "FLANGER 90",    "Czarna kostka z lat 90.: ciemny, kostkowy flanger z mocnym rezonansem", 4, { "Rezon.", "Manual", "Głębia", "Tempo" }, { 6.0f, 4.0f, 6.0f, 3.0f }, false, 0xff17171b, true } };
-static const int kNumPre = 14, kNumPost = 10;
+    { "FLANGER 90",    "Czarna kostka z lat 90.: ciemny, kostkowy flanger z mocnym rezonansem", 4, { "Rezon.", "Manual", "Głębia", "Tempo" }, { 6.0f, 4.0f, 6.0f, 3.0f }, false, 0xff17171b, true },
+    { "WAH",           "Kaczka nożna: gałka Pedał to pozycja stopy (pięta – palce). W programie muzycznym parametr „Wah – pedał” można sterować pedałem ekspresji MIDI albo automatyką", 4, { "Pedał", "Zakres", "Ostrość", "Poziom" }, { 5.0f, 5.0f, 6.0f, 5.0f }, true, 0xff14306e, true } };
+static const int kNumPre = 15, kNumPost = 10;
 static bool isRetro90 (int pedal) { return pedal == pdDist90 || pedal == pdFlang90; }
 
 // Rodzaje poglosu i echa (wybierane na kostce)
@@ -162,7 +164,7 @@ public:
         lfo = 0; dlp[0] = dlp[1] = 0; limEnv = 0; reverb.reset(); spring.reset(); for (auto& b : rvPre) std::fill (b.begin(), b.end(), 0.0f); for (auto& b : rvF) b = {}; rvW = 0; wow = 0; seen = -1; sawDc = {};
         for (auto& b : mzF) b = {}; mzS1 = mzS2 = {}; mzDc = {}; dsHp = {}; dsS = {}; dsDc = {}; dsLp = dsLp2 = 0; for (auto& b : geF) b = {}; nsEnv = 0; nsG = 1; nsOpen = true;
         for (auto& b : ocF) b = {}; ocEnv = 0; ocPos = false; ocFf1 = ocFf2 = false; bdHp = {}; bdS = {}; bdLp = 0; fzHp = {}; fzS1 = fzS2 = {}; fzDc = {}; fzLp = fzLp2 = 0;
-        awEnv = 0; awLp = awBp = 0; sgEnv = 0; sgG = 1; sgArmed = false; harm.clear(); hPh = 0; hLp = 0;
+        awEnv = 0; awLp = awBp = 0; wpLp = wpBp = 0; wpPos = wpTarget; sgEnv = 0; sgG = 1; sgArmed = false; harm.clear(); hPh = 0; hLp = 0;
         for (auto& d : fl) d.clear(); for (auto& d : f9) d.clear(); f9Lfo = 0; f9Lp[0] = f9Lp[1] = 0; for (auto& b : d9F) b = {}; d9S1 = d9S2 = {}; d9Dc = {}; d9Lp = d9Lp2 = 0; for (auto& d : sch) d.clear(); for (auto& d : vib) d.clear(); for (auto& d : tape) d.clear(); flLfo = phLfo = trLfo = scLfo = vbLfo = tpWow = 0; flFb[0] = flFb[1] = 0;
         for (auto& c : phZ) for (auto& z : c) z = 0; phFb[0] = phFb[1] = 0; scLp[0] = scLp[1] = 0; tpLp[0] = tpLp[1] = 0; for (auto& b : spF) b = {};
     }
@@ -227,6 +229,12 @@ public:
                     const float in = x[i], a = std::abs (in); awEnv = a > awEnv ? a + (awEnv - a) * awAtk : a + (awEnv - a) * awRel;
                     const float fc = jmin (awMax, awBase * (1.0f + awSens * awEnv)), f = 2.0f * std::sin (3.14159265f * fc / (float) fs);
                     awLp += f * awBp; const float hp = in - awLp - awDamp * awBp; awBp += f * hp; if (! (std::abs (awBp) < 50.0f)) awLp = awBp = 0.0f; x[i] = 0.25f * awLp + awOut * awBp;
+                } break;
+            case pdWahPedal: for (int i = 0; i < n; ++i)
+                {   // kaczka nozna: rezonansowy filtr pasmowy przestrajany pozycja pedalu (wygladzana, bez trzaskow), ok. 350 Hz (pieta) - 2,2 kHz (palce)
+                    wpPos += (wpTarget - wpPos) * wpSmooth; const float fc = wpLo * std::pow (wpRatio, wpPos), f = 2.0f * std::sin (3.14159265f * jmin (fc, (float) fs * 0.2f) / (float) fs);
+                    const float in = x[i]; wpLp += f * wpBp; const float hp = in - wpLp - wpDamp * wpBp; wpBp += f * hp; if (! (std::abs (wpBp) < 50.0f)) wpLp = wpBp = 0.0f;
+                    x[i] = wpLevel * (wpBpGain * wpBp + 0.12f * wpLp);
                 } break;
             case pdSlow: for (int i = 0; i < n; ++i)
                 {   // styl SG-1: kazde nowe uderzenie zaczyna od ciszy i narasta
@@ -423,6 +431,8 @@ private:
         // auto-wah
         awAtk = std::exp (-1.0f / (0.004f * sr)); awRel = std::exp (-1.0f / (0.14f * sr)); awSens = 6.0f * V (pdWah, 0); awBase = 250.0f * std::pow (6.0f, V (pdWah, 1) * 0.1f); awMax = jmin (3800.0f, sr / 7.0f);
         awDamp = 1.0f / (1.0f + 0.9f * V (pdWah, 2)); awOut = 0.9f + 0.9f * awDamp;
+        { const float rg = V (pdWahPedal, 1) * 0.1f; wpLo = 280.0f + 160.0f * rg; wpRatio = 5.0f + 2.5f * rg; wpTarget = jlimit (0.0f, 1.0f, V (pdWahPedal, 0) * 0.1f);
+          const float q = 2.0f + 0.8f * V (pdWahPedal, 2); wpDamp = 1.0f / q; wpBpGain = 0.55f + 0.9f / std::sqrt (q); wpLevel = dB ((V (pdWahPedal, 3) - 5.0f) * 3.0f + 2.0f); wpSmooth = 1.0f - std::exp (-1.0f / (0.012f * sr)); }
         // smyczek
         sgThr = dB (-62.0f + 4.0f * V (pdSlow, 0)); sgRel = std::exp (-1.0f / (0.03f * sr)); sgFall = 1.0f - std::exp (-1.0f / (0.02f * sr)); sgStep = 1.0f / ((0.05f + 0.1f * V (pdSlow, 1)) * sr);
         // harmonizer
@@ -459,6 +469,7 @@ private:
     float mzGain = 50, mzLevel = 0.2f, dsGain = 20, dsLp = 0, dsLp2 = 0, dsLpA = 0.1f, dsLpB = 0.2f, dsTone = 0.5f, dsLevel = 0.3f, geLevel = 1, nsEnv = 0, nsG = 1, nsThr = 0.001f, nsEnvRel = 0.99f, nsAtk = 0.9f, nsRel = 0.999f; bool nsOpen = true;
     float ocEnv = 0, ocRel = 0.999f, ocL1 = 1, ocL2 = 0, ocDry = 1; bool ocPos = false, ocFf1 = false, ocFf2 = false;
     float bdGain = 5, bdLp = 0, bdLpA = 0.3f, bdLevel = 0.7f, fzGain = 100, fzLp = 0, fzLp2 = 0, fzLpA = 0.05f, fzLpB = 0.2f, fzTone = 0.4f, fzLevel = 0.15f;
+    float wpLp = 0, wpBp = 0, wpPos = 0.5f, wpTarget = 0.5f, wpSmooth = 0.002f, wpLo = 360, wpRatio = 6, wpDamp = 0.2f, wpBpGain = 1, wpLevel = 1;
     float awEnv = 0, awLp = 0, awBp = 0, awAtk = 0.9f, awRel = 0.999f, awSens = 30, awBase = 400, awMax = 3500, awDamp = 0.2f, awOut = 1, sgEnv = 0, sgG = 1, sgThr = 0.01f, sgRel = 0.999f, sgFall = 0.01f, sgStep = 0.0001f; bool sgArmed = false;
     float hPh = 0, hInc = 0, hWin = 2000, hMix = 1, hLevel = 1, hLp = 0, hLpA = 0.5f;
     BQ d9F[4]; Sat d9S1, d9S2; Dc d9Dc; DL f9[2]; float d9Gain = 50, d9Lp = 0, d9Lp2 = 0, d9LpA = 0.1f, d9LpB = 0.2f, d9Tone = 0.5f, d9Level = 0.3f, f9Lfo = 0, f9Base = 0.002f, f9Depth = 0.002f, f9Rate = 0.3f, f9Res = 0.5f, f9LpA = 0.5f, f9Lp[2] {};

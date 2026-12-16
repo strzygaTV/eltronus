@@ -1,6 +1,6 @@
 # Ekran powitalny NAPIERDALATOR - Eltronus: rzezba autora postarzona (pekniecia, ubytki) i wydrukowana grubym rastrem gazetowym,
 # styl kserowanego zina z lat 90., kolory granatowo-czarne. Uzycie: python3 splash.py <zdjecie> <wersja> <wyjscie.png>
-import sys, math, random
+import sys, math, random, os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 src, ver, out = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -177,14 +177,30 @@ def concert():
     return img*win
 # tlo z prawej: sprzet przed koncertem - dwie gitary oparte o paczki (gear.py), jak zdjecie w zimnym swietle
 from roman import roman_scene                                                          # rzymskie cesarstwo: marmur, kolumny, wieniec laurowy, meander
-gx0 = max(0, x1-70*S); gs = roman_scene(W*S-gx0, H*S); gl = np.zeros((H*S, W*S), np.float32); gl[:, gx0:] = gs
-gwin = np.clip((gx-(x1-46*S))/(90.0*S), 0, 1)**1.2
-gl *= 0.50+0.50*np.clip((gy-H*S*0.40)/(H*S*0.12), 0, 1)                                 # pod napisami u gory ciemniej, zeby byly czytelne
+SK = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'czaszka.png'); FULL = os.path.exists(SK)
+if FULL:                                                                                # 1.6.14: grafika autora (czaszka) + rzezba polaczone w jedno tlo na calym ekranie (podwojna ekspozycja)
+    cw_, ch_ = W*S, H*S
+    sk = ImageOps.autocontrast(Image.open(SK).convert('L'), cutoff=0.5); sw, sh = sk.size; skw = int(sw*ch_/sh)
+    sk = sk.resize((skw, ch_), Image.LANCZOS).filter(ImageFilter.UnsharpMask(radius=2*S, percent=70, threshold=2))
+    left = int(np.clip(skw*0.53-cw_*0.45, 0, skw-cw_)); skA = np.asarray(sk.crop((left, 0, left+cw_, ch_))).astype(np.float32)/255.0
+    bu = ImageOps.autocontrast(Image.open(src).convert('L').crop(box), cutoff=1); bh = int(ch_*1.02); bw = int(bu.size[0]*bh/bu.size[1]); bu = bu.resize((bw, bh), Image.LANCZOS)
+    buA = np.zeros((ch_, cw_), np.float32); bx = int(-bw*0.08); by = -int(ch_*0.01)
+    sx0, sx1 = max(0, bx), min(cw_, bx+bw); sy1 = min(ch_, by+bh); buA[0:sy1, sx0:sx1] = (np.asarray(bu).astype(np.float32)/255.0)[-by:-by+sy1, sx0-bx:sx1-bx]
+    bm = np.clip(1.0-(gx-(bx+bw*0.62))/(bw*0.42), 0, 1)**1.4*np.clip(1.0-(gy-ch_*0.88)/(ch_*0.14), 0, 1)      # rzezba miekko przechodzi w czaszke
+    bmix = np.clip((buA-0.10)/0.9, 0, 1)**1.1*bm
+    gl = 1.0-(1.0-skA*(0.62+0.20*(1-bm)))*(1.0-bmix*0.92)                               # "screen": jasne partie obu obrazow sie sumuja
+    xr = W*S*0.47; txt = np.clip((gx-xr)/(40.0*S), 0, 1)                                 # pod napisami ciemniej, zeby byly czytelne
+    band = np.clip((gy/ch_-0.47)/0.05, 0, 1)*np.clip((0.80-gy/ch_)/0.05, 0, 1)
+    gl *= 1.0-txt*(0.66-0.30*band)
+else:
+    gx0 = max(0, x1-70*S); gl = np.zeros((H*S, W*S), np.float32); gl[:, gx0:] = roman_scene(W*S-gx0, H*S)
+gwin = np.ones_like(gx) if FULL else np.clip((gx-(x1-46*S))/(90.0*S), 0, 1)**1.2
+if not FULL: gl *= 0.50+0.50*np.clip((gy-H*S*0.40)/(H*S*0.12), 0, 1)                                 # pod napisami u gory ciemniej, zeby byly czytelne
 duo = np.zeros((H*S, W*S, 3), np.float32)                                              # dwukolorowa odbitka: czern -> granat -> blekit -> prawie biel
 for c, (c0, c1, c2, c3) in enumerate(((3, 12, 60, 205), (6, 34, 120, 226), (16, 96, 235, 255))):
     duo[:, :, c] = np.interp(gl, [0.0, 0.18, 0.55, 1.0], [c0, c1, c2, c3])
 canvas = canvas*(1-gwin[:, :, None])+duo*gwin[:, :, None]
-canvas = np.asarray(lay(Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8)), sheet, x0, int(H*S*0.01))).astype(np.float32)
+if not FULL: canvas = np.asarray(lay(Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8)), sheet, x0, int(H*S*0.01))).astype(np.float32)
 # osobny obrazek samej kartki (okna "O wtyczce", zgloszenie bledu): na jednolitym tle okna
 if len(sys.argv) > 4:
     pb = Image.new('RGB', (sheet.size[0]+24*S, sheet.size[1]+24*S), (4, 6, 14)); pb = lay(pb, sheet, 8*S, 6*S); pb.resize((pb.size[0]//S, pb.size[1]//S), Image.LANCZOS).save(sys.argv[4], quality=90)
@@ -269,7 +285,8 @@ arr = arr*(1-T[:, :, None])+np.array(P, np.float32)[None, None, :]*grad*T[:, :, 
 arr = arr*(1-Bm[:, :, None])+np.array(B, np.float32)[None, None, :]*Bm[:, :, None]
 res = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(res)
 yt = y2+h2+18*S
-def RF(size, wght=600):                                                                 # rzymska kapitala (Cinzel, licencja OFL)
+def RF(size, wght=600):                                                                 # 1.6.14: sredniowieczne pismo reczne (MedievalSharp, licencja OFL); dawniej Cinzel
+    if os.path.exists(FD+'MedievalSharp.ttf'): return ImageFont.truetype(FD+'MedievalSharp.ttf', int(size*1.18))
     f = ImageFont.truetype(FD+'Cinzel.ttf', int(size))
     try: f.set_variation_by_axes([wght])
     except Exception: pass
@@ -278,12 +295,13 @@ def spaced(xy, txt, font, fill, sp):                                            
     x, y = xy
     for ch in txt: d.text((x, y), ch, font=font, fill=fill); x += d.textlength(ch, font=font)+sp
 G = (214, 226, 250)
-spaced((tx, yt-2*S), "IMPERATOR BRZMIENIA DEATH METALU", RF(11.5*S, 700), G, 1.6*S)
-spaced((tx, yt+19*S), "WZMACNIACZ · PEDALBOARD · AUTOMAT PERKUSYJNY", RF(8.4*S, 700), (156, 184, 236), 0.8*S)
-if ver: spaced((tx, 356*S), "WERSJA " + ver, RF(12*S, 700), P, 1.5*S)
-spaced((tx, 380*S), "UNDERGROUND OD LAT 90. · ANNO MMXXVI · GNU GPL 3", RF(8.4*S, 700), (156, 184, 236), 0.8*S)
-spaced((tx, 397*S), "AUTOR: RON CYANIDE / FEKALIA DIABŁA · ZROBIONE W POLSCE", RF(7.8*S, 700), (124, 152, 204), 0.7*S)
-spaced((tx, 414*S), "DEDYKOWANE SĘKACZOWI – MOJEMU ZAJEBISTEMU DRUHOWI I PRZYJACIELOWI", RF(7.4*S, 700), (166, 190, 236), 0.5*S)
+spaced((tx, yt-2*S), "Imperator Brzmienia Death Metalu", RF(13.5*S, 700), G, 0.9*S)
+spaced((tx, yt+19*S), "Wzmacniacz · Pedalboard · Automat perkusyjny · Tabulatury", RF(9.2*S, 700), (156, 184, 236), 0.4*S)
+if ver: spaced((tx, 344*S), "Wersja " + ver, RF(13*S, 700), P, 0.8*S)
+spaced((tx, 366*S), "Underground od lat 80. · Anno MMXXVI · GNU GPL 3", RF(9.2*S, 700), (156, 184, 236), 0.4*S)
+spaced((tx, 382*S), "Autor: Ron Cyanide / Fekalia Diabła · Zrobione w Polsce", RF(8.8*S, 700), (124, 152, 204), 0.3*S)
+spaced((tx, 399*S), "Dedykowane Sękaczowi – mojemu zajebistemu druhowi i przyjacielowi", RF(8.8*S, 700), (166, 190, 236), 0.2*S)
+spaced((tx, 415*S), "/ spoczywaj w pokoju", RF(8.8*S, 700), (166, 190, 236), 0.2*S)
 # linie skanowania (monitor CRT)
 arr = np.asarray(res).astype(np.float32); arr[::4*S//2] *= 0.90; res = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 res = res.resize((W, H), Image.LANCZOS); res.save(out)

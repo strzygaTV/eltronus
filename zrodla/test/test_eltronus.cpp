@@ -1015,6 +1015,82 @@ int main (int argc, char** argv)
         }
         tmp.deleteRecursively();
     }
+    {
+        std::printf ("\n== 17. Tabulatury (tekst, Guitar Pro, perkusja) i kostka WAH ==\n");
+        const String riff = String::fromUTF8 ("Riff  Tempo: 160\n\n   P.M.----\ne|----------------|----------------|\nB|----------------|----------------|\nG|----------------|----------------|\n"
+                                              "D|----------------|-------5h7------|\nA|----------------|--------------5-|\nE|0-0-0-0-3-0-5/7-|0-0-0-0---------|\n\n"
+                                              "HH|x-x-x-x-x-x-x-x-|x-x-x-x-x-x-x-x-|\nSD|----o-------o---|----o-------o---|\nBD|o-------o-o-----|o-------o-o-----|\n");
+        { String err; auto s = elttab::parseAsciiTab (riff, err); const bool okG = s != nullptr && s->firstGuitar() >= 0 && s->tracks[(size_t) s->firstGuitar()].notes.size() == 15;
+          const bool okD = s != nullptr && s->firstDrums() >= 0 && s->tracks[(size_t) s->firstDrums()].drumEv.size() == 26;
+          check (okG && okD && s->bpm == 160.0 && std::abs (s->lenBeats - 8.0) < 0.01, "Tabulatura tekstowa: 15 dzwiekow gitary, 26 uderzen perkusji, tempo 160, 2 takty");
+          bool pm = false, ham = false; if (okG) for (auto& n : s->tracks[(size_t) s->firstGuitar()].notes) { if (n.tech & elttab::tPM) pm = true; if (n.tech & elttab::tHammer) ham = true; }
+          check (pm && ham, "Tabulatura tekstowa: wyciszenie dlonia (P.M.) i hammer-on odczytane"); }
+        { String err; auto s = elttab::parseAsciiTab ("D|-----------|\nA|-----------|\nF|-----------|\nC|-----2-----|\nG|---0---0---|\nC|0-0-0---0--|\n", err);
+          check (s != nullptr && ! s->tracks.empty() && s->tracks[0].open.size() == 6 && s->tracks[0].open[0] == 36, "Tabulatura: stroj rozpoznany z nazw strun (drop C)"); }
+        { String err; auto s = elttab::parseAsciiTab ("to nie jest tabulatura\nzwykly tekst", err); check (s == nullptr && err.isNotEmpty(), "Zwykly tekst: czytelny komunikat zamiast awarii"); }
+        { eltdrums::Machine m; String err; const bool ld = m.loadDrumTabText ("C |x---------------|\nHH|--x-x-x-x-x-x-x-|\nS |----o-------o---|\nB |o-o-----o-o-----|\n", "rytm", err);
+          check (ld && m.mode.load() == eltdrums::modeMidi, "Automat perkusyjny wczytuje tabulature perkusji (tryb pliku)"); }
+        MemoryBlock gp5; { MemoryOutputStream mo (gp5, false); Base64::convertFromBase64 (mo, String (
+        "GEZJQ0hJRVIgR1VJVEFSIFBSTyB2NS4xMAAAAAAAAA0AAAAMUmlmZiB0ZXN0b3d5AQAAAAABAAAAAAEAAAAAAQAAAAABAAAAAAEAAAAAAQAAAAABAAAAAAAA"
+        "AAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAAADSAAAAKQEAAAoAAAAKAAAADwAAAAoAAABk"
+        "AAAA/wEIAAAAByV0aXRsZSULAAAACiVzdWJ0aXRsZSUJAAAACCVhcnRpc3QlCAAAAAclYWxidW0lEQAAABBXb3JkcyBieSAld29yZHMlEQAAABBNdXNpYyBi"
+        "eSAlbXVzaWMlHgAAAB1Xb3JkcyAmIE11c2ljIGJ5ICVXT1JEU01VU0lDJRYAAAAVQ29weXJpZ2h0ICVjb3B5cmlnaHQlNgAAADVBbGwgUmlnaHRzIFJlc2Vy"
+        "dmVkIC0gSW50ZXJuYXRpb25hbCBDb3B5cmlnaHQgU2VjdXJlZA0AAAAMUGFnZSAlTiUvJVAlCQAAAAhNb2RlcmF0ZYwAAAAAAAAAAAAZAAAADQgAAAAAAAAZ"
+        "AAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgA"
+        "AAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZ"
+        "AAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgA"
+        "AAAAAAAZAAAADQgAAAAAAAD/////DQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZ"
+        "AAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgA"
+        "AAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAD/////DQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZ"
+        "AAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgA"
+        "AAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAD/////DQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAAZ"
+        "AAAADQgAAAAAAAAZAAAADQgAAAAAAAAZAAAADQgAAAAAAAD//////////////////////////////////////////////////wAAAAACAAAAAgAAAEMEBAAA"
+        "AgICAgAAAAAAAAAIBkdpdGFyYQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAQAAAADsAAAA3AAAAMgAAAC0AAAAoAAAAAAAAAAEAAAAB"
+        "AAAAAgAAABgAAAAAAAAA/wAAAEMAAAAAAAAAAAAAAABkAAAAAAAAAAAAAAAAAAAA/////////////////////wAAAAABAAAAAAEAAAAACQhQZXJrdXNqYQAA"
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAACgAAAAoAAAAYAAAAAAAAAP8AAABDAAAA"
+        "AAwAAAAMAAAAZAAAAAAAAAAAAAAAAAAAAP////////////////////8AAAAAAQAAAAABAAAAAAAIAAAAAAECIAEAAAAAAAECIAEAAAAAAAECIAEDAAAAAAEC"
+        "IAEAAAAAAAECIAEFAAAAAAECIAEAAAAAAAECIAEHAAAAAAECIAEAAAAAAAAAAAAIAAAAAAFgIAEqACABJAAAAAABQCABKgAAAAABUCABKgAgASYAAAAAAUAg"
+        "ASoAAAAAAWAgASoAIAEkAAAAAAFAIAEqAAAAAAFQIAEqACABJgAAAAABQCABKgAAAAAAAAAACAAAAAABAigBAAAAAgAAAAECKAEAAAACAAAAAQIoAQAAAAIA"
+        "AAABAigBAAAAAgAAAAECKAEDAAACAAAAAQIoAQMAAAIAAAABAigBBQAAAgAAAAECKAEFAAACAAAAAAAAAAgAAAAAAWAgASoAIAEkAAAAAAFAIAEqAAAAAAFQ"
+        "IAEqACABJgAAAAABQCABKgAAAAABYCABKgAgASQAAAAAAUAgASoAAAAAAVAgASoAIAEmAAAAAAFAIAEqAAAAAAAAAAA=")); }
+        check (gp5.getSize() > 1000, "Plik testowy Guitar Pro odczytany");
+        if (gp5.getSize() < 64) gp5.setSize (64, true);
+        { String err; auto s = elttab::gp::read (gp5, "gp5", err); const int g = s != nullptr ? s->firstGuitar() : -1, d = s != nullptr ? s->firstDrums() : -1;
+          check (g >= 0 && d >= 0 && s->tracks[(size_t) g].notes.size() == 16 && s->tracks[(size_t) d].drumEv.size() == 24 && s->bpm == 140.0 && s->title == "Riff testowy", "Guitar Pro 5: sciezka gitary (16 dzwiekow), perkusja (24 uderzenia), tempo i tytul");
+          bool pm = false; if (g >= 0) for (auto& n : s->tracks[(size_t) g].notes) if (n.tech & elttab::tPM) pm = true; check (pm, "Guitar Pro 5: wyciszenie dlonia odczytane"); }
+        { int crashes = 0; Random rnd (7); for (int k = 0; k < 300; ++k) { MemoryBlock bad (gp5); for (int z = 0; z < 1 + k % 6; ++z) static_cast<uint8*> (bad.getData())[rnd.nextInt ((int) bad.getSize())] = (uint8) rnd.nextInt (256);
+              bad.setSize ((size_t) jmax (32, (int) bad.getSize() - rnd.nextInt (400)), false); String err; try { (void) elttab::gp::read (bad, "gp5", err); } catch (...) { ++crashes; } }
+          MemoryBlock junk; for (int k = 0; k < 4096; ++k) junk.append ("BCFZ\xff\x01", 6); String e1; auto j1 = elttab::gp::read (junk, "gpx", e1);
+          check (crashes == 0 && j1 == nullptr, "Uszkodzone pliki Guitar Pro (300 losowo zepsutych): bez awarii"); }
+        {   // granie: tabulatura przechodzi przez wzmacniacz, automat rusza razem z nia, stan zapisuje sie w projekcie
+            EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 512); p.prepareToPlay (sr, 512); p.applyPreset (19); p.refreshCab();
+            String err; const bool ld = p.tabDoc.loadText (riff, "riff.txt", err); p.tab.setUiData (p.tabDoc.playData()); p.tab.sync = false; p.tab.bpm = 160.0f;
+            p.drums.on = true; p.tabLink = true; auto q = p.tabDoc.drumSeq(); if (q != nullptr) p.drums.setSeq (q); p.drums.mode = eltdrums::modeMidi;
+            AudioBuffer<float> b (2, 512); MidiBuffer mm; double e0 = 0, e1 = 0;
+            for (int k = 0; k < 40; ++k) { b.clear(); p.processBlock (b, mm); e0 += b.getRMSLevel (0, 0, 512); }
+            p.tab.playing = true; for (int k = 0; k < 200; ++k) { b.clear(); p.processBlock (b, mm); e1 += b.getRMSLevel (0, 0, 512); }
+            check (ld && e1 > e0 * 5.0 + 0.5, "Tabulatura gra przez wzmacniacz (cisza " + String (e0, 3) + " -> granie " + String (e1, 1) + ")");
+            check (p.drums.playing.load(), "Automat perkusyjny ruszyl razem z tabulatura");
+            p.tab.playing = false; b.clear(); p.processBlock (b, mm); b.clear(); p.processBlock (b, mm); check (! p.drums.playing.load(), "Stop tabulatury zatrzymuje automat");
+            MemoryBlock st; p.getStateInformation (st); EltronusProcessor p2; p2.setStateInformation (st.getData(), (int) st.getSize());
+            check (p2.tabDoc.song != nullptr && p2.tabDoc.name == "riff.txt" && p2.tab.hasData(), "Wczytana tabulatura zapisuje sie w projekcie i wraca po otwarciu");
+            elttab::TabPanel tp (p.tab, p.tabDoc, p.drums, p.tabLink, false); eltskin::KnobLAF lf; tp.setLookAndFeel (&lf); p.tab.curBeat = 5.5; auto im = tp.createComponentSnapshot (tp.getLocalBounds(), true, 1.0f);
+            check (im.isValid(), "Okno tabulatury rysuje sie");
+            if (argc > 11) { File o (argv[11]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); }
+            tp.setLookAndFeel (nullptr);
+        }
+        {   // kostka WAH: pieta = ciemno (bas), palce = jasno (gora); parametr "Wah - pedal" przestawia galke
+            auto band = [&] (float pos)
+            {
+                eltfx::Settings s; s.setOn (eltfx::pdWahPedal, true); s.set (eltfx::pdWahPedal, 0, pos); eltfx::Board bd; bd.prepare (sr);
+                Random rnd (3); std::vector<float> x (48000); for (auto& v : x) v = rnd.nextFloat() * 0.4f - 0.2f; for (int i = 0; i < 48000; i += 512) bd.processPre (x.data() + i, jmin (512, 48000 - i), s);
+                AudioBuffer<float> ab (1, 48000); ab.copyFrom (0, 0, x.data(), 48000); return bandDb (ab, sr, 1500, 3000) - bandDb (ab, sr, 250, 600);
+            };
+            const double heel = band (0.0f), toe = band (10.0f); check (toe - heel > 12.0, "WAH: pieta ciemna, palce jasne (roznica " + String (toe - heel, 1) + " dB)");
+            EltronusProcessor p; p.prepareToPlay (sr, 512); AudioBuffer<float> b (2, 512); MidiBuffer mm; b.clear(); p.processBlock (b, mm); p.setParam ("wahPedal", 8.5f); b.clear(); p.processBlock (b, mm);
+            check (std::abs (p.engine.pedals.v[eltfx::pdWahPedal][0].load() - 8.5f) < 0.02f, "WAH: parametr \"Wah - pedal\" (pedal ekspresji / automatyka) rusza galke Pedal");
+        }
+    }
     if (eltlang::lang() != eltlang::langPl)
     {
         std::printf ("\n== 16. Wersja obcojezyczna (EN/HU/RU): czy wszystko przetlumaczone ==\n");
@@ -1027,6 +1103,11 @@ int main (int argc, char** argv)
           for (int i = 0; i < eltdrums::kNumStarters; ++i) eltlang::tr (eltdrums::kStarters[i].name);
           for (auto* e : { "Nie udało się odczytać pliku MIDI.", "Ten plik MIDI ma zapis czasu, którego automat nie obsługuje (SMPTE).", "W tym pliku MIDI nie ma nut perkusyjnych (standard General MIDI).", "To nie jest plik MIDI (.mid).", "Plik MIDI jest za duży (ponad 4 MB).", "Nie udało się otworzyć pliku.", "Nie znaleziono pliku wtyczki VST3.", "Ten plik nie jest wtyczką VST3, którą da się wczytać.", "Wtyczka nie dała się uruchomić.", "Projekt prosi o wtyczkę, której jeszcze nie wybierałeś na tym komputerze. Kliknij „Wybierz wtyczkę VST3…”.", "Najpierw wczytaj plik MIDI.", "Nie udało się zapisać pliku.", "Zgłoś błąd autorowi…", "Zgłoszenie błędu", "Poprzednim razem program zamknął się z błędem", "Kod błędu: ", "Otwórz zgłoszenie", "Kopiuj", "Nie teraz", "z programu" }) eltlang::tr (e); }
         { for (int pd = 0; pd < eltfx::pdCount; ++pd) p.engine.pedals.setOn (pd, true); eltpedal::PedalPanel a (p.engine.pedals); auto im = a.createComponentSnapshot (a.getLocalBounds(), true, 1.0f); (void) im; }
+        { for (int st = 0; st < 2; ++st) { elttab::TabPanel a (p.tab, p.tabDoc, p.drums, p.tabLink, st == 1); auto im = a.createComponentSnapshot (a.getLocalBounds(), true, 1.0f); (void) im; }
+          String e; p.tabDoc.loadText ("e|--0--|\nB|--1--|\nG|--0--|\nD|--2--|\nA|--3--|\nE|-----|\n", "a.txt", e);
+          for (int st = 0; st < 2; ++st) { elttab::TabPanel a (p.tab, p.tabDoc, p.drums, p.tabLink, st == 1); auto im = a.createComponentSnapshot (a.getLocalBounds(), true, 1.0f); (void) im; }
+          for (auto* e2 : { "Nie znaleziono tabulatury w tekście. Oczekiwane wiersze typu: e|---3---5h7---|", "Nie znaleziono tabulatury perkusji. Oczekiwane wiersze typu: HH|x-x-x-x-|  SD|----o---|  BD|o-------|", "W tym pliku nie ma nut do zagrania.",
+                            "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję.", "To nie jest plik Guitar Pro 3, 4 ani 5.", "Plik z tabulaturą jest za duży (ponad 8 MB).", "Plik z tabulaturą jest za duży (ponad 2 MB).", "Tabulatura ze schowka", "Wah – pedał", "Tabulatura" }) eltlang::tr (e2); }
         StringArray real; for (auto& m : eltlang::misses()) if (m.containsNonWhitespaceChars() && m.retainCharacters (String::fromUTF8 ("abcdefghijklmnopqrstuvwxyząęółśżźćńABCDEFGHIJKLMNOPQRSTUVWXYZ")).length() > 1 && ! m.startsWith ("NAPIERDALATOR")) real.add (m);
         for (auto& m : real) std::printf ("   BRAK TLUMACZENIA: %s\n", m.toRawUTF8());
         check (real.isEmpty(), "Wszystkie napisy maja wersje angielska (brakuje: " + String (real.size()) + ")");

@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 1.6.13 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 1.6.14 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -10,6 +10,7 @@ KTO JEST KTO
 DEDYKACJA
   Przede wszystkim dedykuję ten program Sękaczowi – mojemu zajebistemu druhowi i przyjacielowi.
   Trzymaj się, Bracie, mam nadzieję, że się jeszcze spotkamy.
+  Spotkamy się po tamtej stronie.
 
   Ukłon i hołd dla wszystkich ziomali ze starej ekipy z parku z lat 90.
   Pamięci tych, co odeszli: Sękacz, Praezy, Marek, Brzoza – R.I.P.
@@ -33,7 +34,7 @@ JAK ZAINSTALOWAĆ
     2. W swoim programie muzycznym (Reaper, Cubase, FL Studio…) przeskanuj wtyczki. Szukaj nazwy NAPIERDALATOR (producent: Ron Cyanide - FEKALIA DIABLA).
   Osobny program (nic więcej nie trzeba):
     1. Uruchom "NAPIERDALATOR Eltronus.exe" z folderu "Osobny program". Nic nie trzeba instalować.
-    2. Kliknij czerwony przycisk "Ustawienia dźwięku…" u góry okna i wybierz swój interfejs audio
+    2. Kliknij przycisk "Ustawienia dźwięku…" u góry okna i wybierz swój interfejs audio
        (wejście z gitarą i wyjście na słuchawki albo głośniki). Im mniejszy bufor, tym mniejsze opóźnienie.
     3. Gitara gra od razu (wejście nie jest wyciszone). Używaj słuchawek albo monitorów,
        nie głośników laptopa obok mikrofonu, bo zrobi się sprzężenie.
@@ -71,11 +72,19 @@ CO JEST W ŚRODKU
     Wpinasz gitarę basową tak samo jak gitarę. Bez oktawera – gra to, co grasz. 6 głów basowych (DI, lampa,
     tranzystor, twardy tranzystor, fuzz, metal), 8 paczek basowych, PRZESTER, BLEND (czysty dół pod przesterem),
     KOMPRESOR, korektor (dół, śr. niskie, śr. wysokie, góra), BRAMKA, POZIOM. 9 gotowych brzmień "BAS".
-  - Bramka szumów z pełnymi ustawieniami (czerwony przycisk "Bramka"). Na zły, szumiący sprzęt:
+  - Bramka szumów z pełnymi ustawieniami (przycisk "Bramka"). Na zły, szumiący sprzęt:
       1. Wybierz gotowe ustawienie, np. "Zły sprzęt – mocna (szum + przydźwięk)".
       2. Przytłum struny, nie graj i kliknij "Naucz się szumu". Po 2 sekundach próg ustawi się sam tuż nad szumem.
       3. Buczy? Włącz "Filtr przydźwięku sieci: 50 Hz". Syczy przy wybrzmiewaniu? Podkręć "Odszumianie góry".
     Suwak "Próg" to to samo co gałka BRAMKA na wzmacniaczu. "Redukcja" do końca w lewo = całkowita cisza w pauzach.
+  - Tabulatury (przycisk "Tabulatura" w lewym górnym rogu panelu): wczytaj plik tekstowy (.txt) albo Guitar Pro
+    (.gp3, .gp4, .gp5, .gpx, .gp) albo wklej tabulaturę ze schowka. Tabulatura gra przez kostki, wzmacniacz
+    i kolumnę, jak gitara wpięta do wejścia. Wybierasz ścieżkę i strój, tempo, pętlę. Klik w tabulaturę = start
+    od tego miejsca. "Razem z perkusją": perkusja z pliku gra w automacie perkusyjnym. Program tylko odczytuje
+    i gra tabulatury – nie zapisuje ich i nie zamienia dźwięku na nuty.
+  - Automat perkusyjny wczytuje też tabulatury perkusji (.txt albo "Wklej tabulaturę"), np. HH|x-x-x-x-|
+  - Kostka WAH (nożna) na pedalboardzie. Gałka Pedał = pozycja stopy. W programie muzycznym parametr
+    "Wah – pedał" można sterować pedałem ekspresji MIDI albo automatyką.
   - Wszystkie gałki da się automatyzować w programie muzycznym.
 
 SZYBKI START DO DEATH METALU
@@ -131,6 +140,10 @@ UCZCIWIE
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
 HISTORIA WERSJI
+  1.6.14 (16.12.2026) – tabulatury: okno „Tabulatura” wczytuje i gra tabulatury gitarowe (plik tekstowy .txt
+    albo Guitar Pro .gp3/.gp4/.gp5/.gpx/.gp) przez wzmacniacz i kostki; perkusja z pliku gra w automacie.
+    Automat perkusyjny wczytuje też tabulatury perkusji (.txt albo wklejone ze schowka). Nowa kostka WAH (nożna),
+    sterowana także pedałem ekspresji. Nowy ekran powitalny.
   1.6.13 (15.12.2026) – nowe języki: węgierski (Magyar) i rosyjski (Русский). Wybór: Menu → Język / wygląd.
           Przy pierwszym uruchomieniu program sam wybiera język systemu Windows.
   1.6.12 (15.12.2026) – aktualizacja pobiera paczkę ze strony wydania na GitHubie (tak samo jak przycisk

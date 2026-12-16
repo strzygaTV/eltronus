@@ -34,7 +34,7 @@ def wreath(d, cx, cy, r, fill, hi):
     for side in (-1, 1):                                                     # wstazka u dolu
         d.line([(cx, cy+r), (cx+side*r*0.22, cy+r*1.22)], fill=fill, width=max(2, int(r*0.05)))
 
-def roman_scene(w, h, seed=11):
+def roman_scene(w, h, seed=11, wreathOn=True):
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     # marmurowa sciana: chmury + ukosne zylki
     m = _noise((h, w), 90, 60, seed)*0.6+_noise((h, w), 24, 18, seed+1)*0.4
@@ -57,7 +57,7 @@ def roman_scene(w, h, seed=11):
     lum = np.where(yy >= floor, 0.07+0.05*m, lum)
     ov = Image.new('L', (w, h), 0); d = ImageDraw.Draw(ov)
     meander(d, 0.44*w, 0.985*w, floor+0.012*h, 0.040*h, 190, max(2, int(h*0.0045)))
-    wreath(d, 0.705*w, 0.60*h, 0.115*h, 150, 215)
+    if wreathOn: wreath(d, 0.705*w, 0.60*h, 0.115*h, 150, 215)
     o = _arr(_blur(ov, 0.7)); glow = _arr(_blur(ov, max(2, w*0.008)))
     lum = np.maximum(lum, o*0.85)+glow*0.18
     # rysy i wyszczerbienia w kamieniu
