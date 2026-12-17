@@ -7,6 +7,7 @@
 // Plik moze byc uszkodzony albo zlosliwy: kazdy odczyt sprawdza granice, rozmiary sa ograniczone.
 #pragma once
 #include <juce_core/juce_core.h>
+#include "EltronusText.h"
 
 namespace elttab { namespace gp {
 using namespace juce;
@@ -83,7 +84,7 @@ public:
     int i16() { need (2); const int v = (int) (int16) (d[p] | (d[p + 1] << 8)); p += 2; return v; }
     int i32() { need (4); const int v = (int) ((uint32) d[p] | ((uint32) d[p + 1] << 8) | ((uint32) d[p + 2] << 16) | ((uint32) d[p + 3] << 24)); p += 4; return v; }
     void skip (int k) { if (k < 0) throw Fail(); need ((size_t) k); p += (size_t) k; }
-    String str (int size, int len) { const int c = size > 0 ? size : len; if (c < 0 || c > 100000) throw Fail(); need ((size_t) c); const int l = jlimit (0, c, len >= 0 ? len : size); String s = String::createStringFromData (d + p, l); p += (size_t) c; return s; }
+    String str (int size, int len) { const int c = size > 0 ? size : len; if (c < 0 || c > 100000) throw Fail(); need ((size_t) c); const int l = jlimit (0, c, len >= 0 ? len : size); String s = elttext::fromBytes (d + p, (size_t) l); p += (size_t) c; return s; }
     String byteStr (int size) { const int l = u8(); return str (size, l); }
     String intStr() { const int l = i32(); return str (l, l); }
     String intByteStr() { const int d1 = i32() - 1; return byteStr (d1); }
@@ -430,14 +431,14 @@ inline std::shared_ptr<Song> read (const MemoryBlock& mb, const String& ext, Str
         if (const auto* e = zf.getEntry ("Content/score.gpif"))
         {
             if (e->uncompressedSize > 64 * 1024 * 1024) { err = "Plik z tabulaturą jest za duży (ponad 8 MB)."; return {}; }
-            std::unique_ptr<InputStream> s (zf.createStreamForEntry (*e)); if (s != nullptr) return readGpif (s->readEntireStreamAsString(), err);
+            std::unique_ptr<InputStream> s (zf.createStreamForEntry (*e)); if (s != nullptr) return readGpif (elttext::fromStream (*s), err);
         }
         err = "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."; return {};
     }
     if (std::memcmp (d, "BCF", 3) == 0)                                       // .gpx (Guitar Pro 6)
     {
         MemoryBlock x; if (! gpxUnpack (mb, x)) { err = "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."; return {}; }
-        return readGpif (x.toString(), err);
+        return readGpif (elttext::fromBlock (x), err);
     }
     (void) ext; GP345 g; return g.read (mb, err);
 }

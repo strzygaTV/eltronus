@@ -155,11 +155,14 @@ public:
     {
         fs = sr; chor[0].prep (sr * 0.05); chor[1].prep (sr * 0.05); dly[0].prep (sr * 1.05); dly[1].prep (sr * 1.05);
         reverb.setSampleRate (sr); spring.setSampleRate (sr); for (auto& b : rvPre) b.assign ((size_t) (sr * 0.06) + 8, 0.0f); for (auto& b : rvTmp) b.assign (512, 0.0f); spTmp.assign (512, 0.0f);
+        osF = sr <= 50000.0 ? 4 : (sr <= 100000.0 ? 2 : 1); fsD = sr * osF;                 // kostki przesterowe (bez lagodnego BLUES DRIVE) liczone gesciej (ok. 176-192 kHz): mniej szumu odbic widma (aliasingu), ta sama barwa przy kazdej czestotliwosci
+        for (auto& o : osD) { o.reset(); if (osF > 1) { o = std::make_unique<dsp::Oversampling<float>> (1, (size_t) (osF == 4 ? 2 : 1), dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false); o->initProcessing ((size_t) kOsChunk); } }
         harm.prep (sr * 0.12); for (auto& d : fl) d.prep (sr * 0.03); for (auto& d : f9) d.prep (sr * 0.03); for (auto& d : sch) d.prep (sr * 0.04); for (auto& d : vib) d.prep (sr * 0.03); for (auto& d : tape) d.prep (sr * 1.2);
         reset();
     }
     void reset()
     {
+        for (auto& o : osD) if (o != nullptr) o->reset();
         cEnv = 0; odHp = odHpX = odLp = 0; sawSat = {}; for (auto& b : sawF) b = {}; for (auto& c : chor) c.clear(); for (auto& d : dly) d.clear();
         lfo = 0; dlp[0] = dlp[1] = 0; limEnv = 0; reverb.reset(); spring.reset(); for (auto& b : rvPre) std::fill (b.begin(), b.end(), 0.0f); for (auto& b : rvF) b = {}; rvW = 0; wow = 0; seen = -1; sawDc = {};
         for (auto& b : mzF) b = {}; mzS1 = mzS2 = {}; mzDc = {}; dsHp = {}; dsS = {}; dsDc = {}; dsLp = dsLp2 = 0; for (auto& b : geF) b = {}; nsEnv = 0; nsG = 1; nsOpen = true;
@@ -179,30 +182,30 @@ public:
                     const float a = std::abs (x[i]); cEnv = a > cEnv ? a + (cEnv - a) * cAtk : a + (cEnv - a) * cRel;
                     const float db = Decibels::gainToDecibels (cEnv, -100.0f), over = db - cThr; x[i] *= (over > 0.0f ? Decibels::decibelsToGain (-over * 0.75f) : 1.0f) * cMake;
                 } break;
-            case pdOd: for (int i = 0; i < n; ++i)
+            case pdOd: osRun (0, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // styl "zielonej kostki": przester tylko na pasmie powyzej ~720 Hz, czysty sygnal dodany z powrotem, potem filtr tonu
                     const float in = x[i], hp = in - odHpX + odHpR * odHp; odHpX = in; odHp = hp;
                     const float y = in + std::tanh (hp * odGain) * 0.7f; odLp += odLpA * (y - odLp); x[i] = odLp * odLevel;
-                } break;
-            case pdSaw: for (int i = 0; i < n; ++i)
+                } }); break;
+            case pdSaw: osRun (1, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // szwedzka pila: mocne obciecie, potem charakterystyczny korektor (dol ~90 Hz, gorny srodek ~1 kHz i 1,3 kHz)
                     float y = sawDc.run (sawSat.run (x[i] * sawGain)); for (auto& b : sawF) y = b.run (y); x[i] = y * sawLevel;
-                } break;
-            case pdMetal: for (int i = 0; i < n; ++i)
+                } }); break;
+            case pdMetal: osRun (2, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // styl MT-2: filtr przed przesterem (bez dolu, garb ~900 Hz), dwa stopnie obciecia, potem korektor: dol, przestrajany srodek, gora
                     float y = mzF[1].run (mzF[0].run (x[i])); y = mzS1.run (y * mzGain); y = mzDc.run (mzS2.run (y * 3.0f));
                     y = mzF[5].run (mzF[4].run (mzF[3].run (mzF[2].run (y)))); x[i] = y * mzLevel;
-                } break;
-            case pdDist: for (int i = 0; i < n; ++i)
+                } }); break;
+            case pdDist: osRun (3, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // styl DS-1: twarde, lekko niesymetryczne obciecie, galka tonu miesza ciemny i jasny tor
                     float y = dsDc.run (dsS.run (dsHp.run (x[i]) * dsGain + 0.12f)); dsLp += dsLpA * (y - dsLp); dsLp2 += dsLpB * (y - dsLp2);
                     x[i] = (dsLp * (1.0f - dsTone) + (y - dsLp2) * dsTone * 1.3f) * dsLevel;
-                } break;
-            case pdDist90: for (int i = 0; i < n; ++i)
+                } }); break;
+            case pdDist90: osRun (4, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // tania czarna kostka z lat 90.: garb srodka przed przesterem, dwa stopnie obciecia jeden za drugim (drugi niesymetryczny), prosty ton, przyciemniona gora
                     float y = d9F[1].run (d9F[0].run (x[i])); y = d9S1.run (y * d9Gain); y = d9F[2].run (y); y = d9Dc.run (d9S2.run (y * 6.0f + 0.25f));
                     d9Lp += d9LpA * (y - d9Lp); d9Lp2 += d9LpB * (y - d9Lp2); y = d9Lp * (1.0f - d9Tone) + (y - d9Lp2) * d9Tone * 1.4f; x[i] = d9F[3].run (y) * d9Level;
-                } break;
+                } }); break;
             case pdEq7: for (int i = 0; i < n; ++i) { float y = x[i]; for (auto& b : geF) y = b.run (y); x[i] = y * geLevel; } break;
             case pdNs: for (int i = 0; i < n; ++i)
                 {
@@ -219,11 +222,11 @@ public:
                 {   // styl BD-2: miekkie obciecie w calym pasmie, czysty sygnal zostaje pod spodem (reaguje na sile uderzenia)
                     const float in = bdHp.run (x[i]); const float y = 0.75f * bdS.run (in * bdGain) + 0.35f * in; bdLp += bdLpA * (y - bdLp); x[i] = bdLp * bdLevel;
                 } break;
-            case pdFuzz: for (int i = 0; i < n; ++i)
+            case pdFuzz: osRun (6, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // styl FZ-2: bardzo duze wzmocnienie, dwa stopnie obciecia (prawie prostokat), wyciety srodek
                     float y = fzS1.run (fzHp.run (x[i]) * fzGain + 0.25f); y = fzDc.run (fzS2.run (y * 4.0f)); fzLp += fzLpA * (y - fzLp); fzLp2 += fzLpB * (y - fzLp2);
                     x[i] = (fzLp * (1.0f - fzTone) * 1.4f + (y - fzLp2) * fzTone * 1.2f) * fzLevel;
-                } break;
+                } }); break;
             case pdWah: for (int i = 0; i < n; ++i)
                 {   // styl AW-3: obwiednia uderzenia przestraja filtr pasmowy (filtr o zmiennych stanach)
                     const float in = x[i], a = std::abs (in); awEnv = a > awEnv ? a + (awEnv - a) * awAtk : a + (awEnv - a) * awRel;
@@ -394,15 +397,25 @@ private:
                     b0 = (float) ((1.0 + c) * 0.5 / a0); b1 = (float) (-(1.0 + c) / a0); b2 = b0; a1 = (float) (-2.0 * c / a0); a2 = (float) ((1.0 - al) / a0); } };
     static float lnCosh (float v) { const float a = std::abs (v); return a + std::log1p (std::exp (-2.0f * a)) - 0.69314718f; }
     struct Sat { float prev = 0; float run (float v) { const float dv = v - prev; const float y = std::abs (dv) < 1.0e-4f ? std::tanh (0.5f * (v + prev)) : (lnCosh (v) - lnCosh (prev)) / dv; prev = v; return y; } };   // tanh z wygladzaniem (mniej aliasingu)
-    struct Dc { float x1 = 0, y1 = 0; float run (float x) { const float y = x - x1 + 0.9995f * y1; x1 = x; y1 = y; return y; } };
+    struct Dc { float x1 = 0, y1 = 0, r = 0.9995f; float run (float x) { const float y = x - x1 + r * y1; x1 = x; y1 = y; return y; } };   // r = 0,9995 przy 48 kHz (ok. 4 Hz)
     struct DL { std::vector<float> b; int w = 0; void prep (double n) { b.assign ((size_t) jmax (16.0, n) + 8, 0.0f); w = 0; } void clear() { std::fill (b.begin(), b.end(), 0.0f); w = 0; } int size() const { return (int) b.size(); }
                 void push (float x) { b[(size_t) w] = x; if (++w >= (int) b.size()) w = 0; }
                 float tap (float d) const { const int sz = (int) b.size(); d = jlimit (1.0f, (float) sz - 3.0f, d); float rp = (float) w - d; if (rp < 0.0f) rp += (float) sz; const int i0 = (int) rp; const float fr = rp - (float) i0;
                                             return b[(size_t) (i0 % sz)] * (1.0f - fr) + b[(size_t) ((i0 + 1) % sz)] * fr; } };
+    static constexpr int kOsChunk = 1024;
+    template <class Fn> void osRun (int slot, float* x, int n, Fn&& fn)                     // kostka przesterowa w gestszym probkowaniu (osF razy), potem z powrotem
+    {
+        auto* o = osD[slot].get(); if (osF <= 1 || o == nullptr) { fn (x, n); return; }
+        for (int off = 0; off < n; off += kOsChunk)
+        {
+            const int m = jmin (kOsChunk, n - off); float* ch[1] = { x + off }; dsp::AudioBlock<float> b (ch, 1, (size_t) m);
+            auto up = o->processSamplesUp (b); fn (up.getChannelPointer (0), (int) up.getNumSamples()); o->processSamplesDown (b);
+        }
+    }
     static float lpA (float hz, float sr) { return 1.0f - std::exp (-6.2831853f * jmin (hz, 0.45f * sr) / sr); }
     void sync (Settings& s)
     {
-        const int ver = s.version.load(); if (ver == seen) return; seen = ver; const float sr = (float) fs;
+        const int ver = s.version.load(); if (ver == seen) return; seen = ver; const float sr = (float) fs, srD = (float) fsD;
         anyPre = anyPost = false; for (int i = 0; i < pdCount; ++i) { onC[i] = s.on[i].load() && (i == pdLimiter || s.placed[i].load()); if (onC[i] && i != pdLimiter) { if (kPedals[i].pre) anyPre = true; else anyPost = true; } }
         for (int i = 0; i < kNumPre; ++i) pre[i] = jlimit (0, pdCount - 1, s.orderPre[i].load()); for (int i = 0; i < kNumPost; ++i) post[i] = jlimit (0, pdCount - 1, s.orderPost[i].load());
         auto V = [&s] (int p, int k) { return s.v[p][k].load(); }; auto dB = [] (float d) { return Decibels::decibelsToGain (d); };
@@ -410,18 +423,19 @@ private:
         cThr = -12.0f - 3.2f * V (pdComp, 0); cMake = dB (V (pdComp, 0) * 1.6f + (V (pdComp, 2) - 5.0f) * 2.4f);
         cAtk = std::exp (-1.0f / ((0.001f + 0.003f * V (pdComp, 1)) * sr)); cRel = std::exp (-1.0f / (0.15f * sr));
         // overdrive
-        odGain = 2.0f + 7.0f * V (pdOd, 0); odHpR = 1.0f - 6.2831853f * 720.0f / sr; odLpA = lpA (900.0f + 520.0f * V (pdOd, 1), sr); odLevel = dB ((V (pdOd, 2) - 5.0f) * 3.0f - 3.0f);
+        odGain = 2.0f + 7.0f * V (pdOd, 0); odHpR = 1.0f - 6.2831853f * 720.0f / srD; odLpA = lpA (900.0f + 520.0f * V (pdOd, 1), srD); odLevel = dB ((V (pdOd, 2) - 5.0f) * 3.0f - 3.0f);
         // pila
-        sawGain = 4.0f + 16.0f * V (pdSaw, 0); sawF[0].peak (fs, 90.0, (V (pdSaw, 1) - 5.0f) * 3.0, 0.9); sawF[1].peak (fs, 1000.0, (V (pdSaw, 2) - 5.0f) * 3.2, 1.3); sawF[2].peak (fs, 1350.0, (V (pdSaw, 2) - 5.0f) * 1.6, 1.6);
-        sawF[3].lowPass (fs, 7500.0); sawLevel = dB ((V (pdSaw, 3) - 5.0f) * 3.0f - 16.0f);
+        sawGain = 4.0f + 16.0f * V (pdSaw, 0); sawF[0].peak (fsD, 90.0, (V (pdSaw, 1) - 5.0f) * 3.0, 0.9); sawF[1].peak (fsD, 1000.0, (V (pdSaw, 2) - 5.0f) * 3.2, 1.3); sawF[2].peak (fsD, 1350.0, (V (pdSaw, 2) - 5.0f) * 1.6, 1.6);
+        sawF[3].lowPass (fsD, 7500.0); sawLevel = dB ((V (pdSaw, 3) - 5.0f) * 3.0f - 16.0f);
         // strefa metalu
-        mzF[0].highPass (fs, 95.0); mzF[1].peak (fs, 900.0, 9.0, 0.7); mzGain = 5.0f * std::pow (40.0f, V (pdMetal, 0) * 0.1f);
-        mzF[2].peak (fs, 105.0, (V (pdMetal, 1) - 5.0f) * 3.0, 0.8); mzF[3].peak (fs, 200.0 * std::pow (25.0, V (pdMetal, 3) * 0.1), (V (pdMetal, 2) - 5.0f) * 3.0, 1.0); mzF[4].peak (fs, 5000.0, (V (pdMetal, 4) - 5.0f) * 3.0, 0.6); mzF[5].lowPass (fs, 9000.0);
+        mzF[0].highPass (fsD, 95.0); mzF[1].peak (fsD, 900.0, 9.0, 0.7); mzGain = 5.0f * std::pow (40.0f, V (pdMetal, 0) * 0.1f);
+        mzF[2].peak (fsD, 105.0, (V (pdMetal, 1) - 5.0f) * 3.0, 0.8); mzF[3].peak (fsD, 200.0 * std::pow (25.0, V (pdMetal, 3) * 0.1), (V (pdMetal, 2) - 5.0f) * 3.0, 1.0); mzF[4].peak (fsD, 5000.0, (V (pdMetal, 4) - 5.0f) * 3.0, 0.6); mzF[5].lowPass (fsD, 9000.0);
         mzLevel = dB ((V (pdMetal, 5) - 5.0f) * 3.0f - 15.0f);
         // distortion, blues, fuzz
-        dsHp.highPass (fs, 70.0); dsGain = 3.0f * std::pow (30.0f, V (pdDist, 0) * 0.1f); dsLpA = lpA (900.0f, sr); dsLpB = lpA (1500.0f, sr); dsTone = 0.1f * V (pdDist, 1); dsLevel = dB ((V (pdDist, 2) - 5.0f) * 3.0f - 9.0f);
+        dsHp.highPass (fsD, 70.0); dsGain = 3.0f * std::pow (30.0f, V (pdDist, 0) * 0.1f); dsLpA = lpA (900.0f, srD); dsLpB = lpA (1500.0f, srD); dsTone = 0.1f * V (pdDist, 1); dsLevel = dB ((V (pdDist, 2) - 5.0f) * 3.0f - 9.0f);
         bdHp.highPass (fs, 40.0); bdGain = std::pow (25.0f, V (pdBlues, 0) * 0.1f); bdLpA = lpA (1200.0f * std::pow (6.0f, V (pdBlues, 1) * 0.1f), sr); bdLevel = dB ((V (pdBlues, 2) - 5.0f) * 3.0f - 3.0f);
-        fzHp.highPass (fs, 35.0); fzGain = 20.0f * std::pow (20.0f, V (pdFuzz, 0) * 0.1f); fzLpA = lpA (420.0f, sr); fzLpB = lpA (1800.0f, sr); fzTone = 0.1f * V (pdFuzz, 1); fzLevel = dB ((V (pdFuzz, 2) - 5.0f) * 3.0f - 17.0f);
+        fzHp.highPass (fsD, 35.0); fzGain = 20.0f * std::pow (20.0f, V (pdFuzz, 0) * 0.1f); fzLpA = lpA (420.0f, srD); fzLpB = lpA (1800.0f, srD); fzTone = 0.1f * V (pdFuzz, 1); fzLevel = dB ((V (pdFuzz, 2) - 5.0f) * 3.0f - 17.0f);
+        { const float r = std::exp (-0.000500125f * 48000.0f / srD); for (auto* d : { &sawDc, &mzDc, &dsDc, &fzDc, &d9Dc }) d->r = r; }
         // korektor 7 pasm
         { const double f[7] = { 100, 200, 400, 800, 1600, 3200, 6400 }; for (int i = 0; i < 7; ++i) geF[i].peak (fs, f[i], (V (pdEq7, i) - 5.0f) * 3.0, 1.4); geLevel = dB ((V (pdEq7, 7) - 5.0f) * 3.0f); }
         // tlumik szumow
@@ -448,8 +462,8 @@ private:
           const double lp = jmin (0.45 * fs, (double) rt.lp * (1.3 - 0.06 * dk)); rvF[0].highPass (fs, rt.hp); rvF[1].highPass (fs, rt.hp); rvF[2].lowPass (fs, lp); rvF[3].lowPass (fs, lp); }
         // flanger, phaser, tremolo, super chorus, vibrato
         flBase = 0.0005f + 0.00055f * V (pdFlanger, 0); flDepth = flBase * 0.09f * V (pdFlanger, 1) + 0.0002f * V (pdFlanger, 1); flRate = 0.05f * std::pow (100.0f, V (pdFlanger, 2) * 0.1f); flRes = 0.092f * V (pdFlanger, 3);
-        d9F[0].highPass (fs, 120.0); d9F[1].peak (fs, 1000.0, 8.0, 0.7); d9F[2].highPass (fs, 160.0); d9F[3].lowPass (fs, 6200.0); d9Gain = 6.0f * std::pow (60.0f, V (pdDist90, 2) * 0.1f);
-        d9LpA = lpA (650.0f, sr); d9LpB = lpA (1900.0f, sr); d9Tone = 0.1f * V (pdDist90, 1); d9Level = dB ((V (pdDist90, 0) - 5.0f) * 3.0f - 11.0f);
+        d9F[0].highPass (fsD, 120.0); d9F[1].peak (fsD, 1000.0, 8.0, 0.7); d9F[2].highPass (fsD, 160.0); d9F[3].lowPass (fsD, 6200.0); d9Gain = 6.0f * std::pow (60.0f, V (pdDist90, 2) * 0.1f);
+        d9LpA = lpA (650.0f, srD); d9LpB = lpA (1900.0f, srD); d9Tone = 0.1f * V (pdDist90, 1); d9Level = dB ((V (pdDist90, 0) - 5.0f) * 3.0f - 11.0f);
         f9Base = 0.0006f + 0.0006f * V (pdFlang90, 1); f9Depth = 0.0004f * V (pdFlang90, 2) + f9Base * 0.06f * V (pdFlang90, 2); f9Rate = 0.06f * std::pow (120.0f, V (pdFlang90, 3) * 0.1f); f9Res = 0.096f * V (pdFlang90, 0); f9LpA = lpA (5200.0f, sr);
         phRate = 0.05f * std::pow (160.0f, V (pdPhaser, 0) * 0.1f); phSpan = 1.5f + 1.6f * V (pdPhaser, 1); phMix = 1.0f; phRes = 0.085f * V (pdPhaser, 2);
         trRate = std::pow (15.0f, V (pdTrem, 0) * 0.1f); trDepth = 0.1f * V (pdTrem, 1); trK = 1.0f + 1.5f * V (pdTrem, 2); trKn = 1.0f / std::tanh (trK);
@@ -461,6 +475,7 @@ private:
         // limiter: wzmocnienie 0..+18 dB, sufit -12..0 dB (galka 10 = 0 dB), powrot 20..500 ms
         limIn = dB (1.8f * V (pdLimiter, 0)); limCeil = dB (ceilDb (V (pdLimiter, 1))); limRel = 1.0f - std::exp (-1.0f / ((0.02f + 0.048f * V (pdLimiter, 2)) * sr));
     }
+    std::unique_ptr<dsp::Oversampling<float>> osD[7]; int osF = 1; double fsD = 48000.0;
     double fs = 48000.0; int seen = -1, pre[kNumPre] {}, post[kNumPost] {}; bool onC[pdCount] {}, anyPre = false, anyPost = false;
     float cEnv = 0, cThr = -28, cMake = 1, cAtk = 0.99f, cRel = 0.999f, odHp = 0, odHpX = 0, odHpR = 0.9f, odLp = 0, odLpA = 0.3f, odGain = 20, odLevel = 1, sawGain = 100, sawLevel = 0.3f;
     float lfo = 0, chRate = 1, chDepth = 0.003f, chMix = 0.4f, dTime = 0.4f, dFb = 0.3f, dMix = 0.25f, dlp[2] {}, limEnv = 0, limIn = 1, limCeil = 0.89f, limRel = 0.001f;

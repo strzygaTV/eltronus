@@ -58,6 +58,7 @@ public:
     {
         fs = sr; dsp.alwaysTrack = false; dsp.prepare (sr); delay = std::max (0, delaySamples); dl[0].assign ((size_t) delay + 1, 0.0f); dl[1].assign ((size_t) delay + 1, 0.0f); dw = 0;
         env = 0; gain = 1; hold = 0; open = true; hpZ = 0; hpX = 0;
+        hpR = (float) std::pow (0.992, 48000.0 / fs);
         atk = 1.0f - std::exp (-1.0f / (0.001f * (float) fs)); rel = 1.0f - std::exp (-1.0f / (0.090f * (float) fs)); envRel = std::exp (-1.0f / (0.020f * (float) fs));
     }
     void reset() { prepare (fs, delay); }
@@ -74,7 +75,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             if (! (std::abs (l[i]) <= 8.0f)) l[i] = 0.0f; if (! (std::abs (r[i]) <= 8.0f)) r[i] = 0.0f;           // zabezpieczenie: smieci z hosta (NaN itp.)
-            const float m = 0.5f * (l[i] + r[i]); const float hp = m - hpX + 0.992f * hpZ; hpX = m; hpZ = hp;      // detektor bez skladowej stalej
+            const float m = 0.5f * (l[i] + r[i]); const float hp = m - hpX + hpR * hpZ; hpX = m; hpZ = hp;      // detektor bez skladowej stalej
             const float a = std::abs (hp); env = a > env ? a : env * envRel;
             if (env >= thr) { open = true; hold = holdN; } else if (env < thrClose) { if (hold > 0) --hold; else open = false; }
             const float tgt = (! gateOn || open) ? 1.0f : 0.0f; gain += (tgt - gain) * (tgt > gain ? atk : rel);
@@ -89,6 +90,6 @@ public:
     }
 private:
     nb::BassDSP dsp; double fs = 48000.0; int delay = 0, dw = 0, hold = 0; std::vector<float> dl[2];
-    float env = 0, gain = 1, atk = 0.02f, rel = 0.001f, envRel = 0.999f, hpZ = 0, hpX = 0; bool open = true;
+    float env = 0, gain = 1, atk = 0.02f, rel = 0.001f, envRel = 0.999f, hpZ = 0, hpX = 0, hpR = 0.992f; bool open = true;
 };
 } // namespace eltbass

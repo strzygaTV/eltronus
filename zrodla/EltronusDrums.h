@@ -10,6 +10,7 @@
 #include "EltronusDrumDSP.h"
 #include "EltronusFx.h"
 #include "EltronusLang.h"
+#include "EltronusText.h"
 #include <thread>
 #include <chrono>
 
@@ -222,7 +223,7 @@ public:
         {
             if (! f.existsAsFile()) { err = "Nie udało się otworzyć pliku."; return false; }
             if (f.getSize() > 2 * 1024 * 1024) { err = "Plik z tabulaturą jest za duży (ponad 2 MB)."; return false; }
-            return loadDrumTabText (f.loadFileAsString(), f.getFileName(), err);
+            return loadDrumTabText (elttext::fromFile (f), f.getFileName(), err);
         }
         return loadMidiFile (f, err);
     }

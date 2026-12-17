@@ -1112,6 +1112,58 @@ int main (int argc, char** argv)
         for (auto& m : real) std::printf ("   BRAK TLUMACZENIA: %s\n", m.toRawUTF8());
         check (real.isEmpty(), "Wszystkie napisy maja wersje angielska (brakuje: " + String (real.size()) + ")");
     }
+    {
+        std::printf ("\n== 24. Szlif 1.6.15: kostki przesterowe, bas przy roznym probkowaniu, bezpieczne czytanie tekstu ==\n");
+        auto sine = [] (double sr, double f, int n, float a) { std::vector<float> x ((size_t) n); for (int i = 0; i < n; ++i) x[(size_t) i] = a * (float) std::sin (2.0 * MathConstants<double>::pi * f * i / sr); return x; };
+        auto offHarm = [] (const std::vector<float>& y, int a0, double sr, double f0)
+        {
+            const int order = 15, n = 1 << order; std::vector<float> w ((size_t) (2 * n), 0.0f);
+            for (int i = 0; i < n; ++i) w[(size_t) i] = y[(size_t) (a0 + i)] * (float) (0.5 - 0.5 * std::cos (2.0 * MathConstants<double>::pi * i / n));
+            dsp::FFT f (order); f.performFrequencyOnlyForwardTransform (w.data()); double tot = 0, off = 0;
+            for (int i = 1; i < n / 2; ++i) { const double fr = i * sr / n, pw = (double) w[(size_t) i] * w[(size_t) i]; tot += pw; const double h = fr / f0; if (std::abs (h - std::round (h)) * f0 > 40.0) off += pw; }
+            return 10.0 * std::log10 (off / tot + 1e-20);
+        };
+        for (int pd : { (int) eltfx::pdFuzz, (int) eltfx::pdDist90, (int) eltfx::pdMetal, (int) eltfx::pdSaw })
+        {
+            for (double sr : { 44100.0, 48000.0, 96000.0 })
+            {
+                auto x = sine (sr, 2637.0, (int) sr, 0.2f); eltfx::Settings st; eltfx::Board bd; bd.prepare (sr); st.setOn (pd, true);
+                for (size_t o = 0; o < x.size(); o += 480) bd.processPre (x.data() + o, (int) jmin ((size_t) 480, x.size() - o), st);
+                bool fin = true; for (auto v : x) if (! std::isfinite (v)) fin = false;
+                const double al = offHarm (x, 4096, sr, 2637.0);
+                check (fin && al < -38.0, String::fromUTF8 (eltfx::kPedals[pd].name) + " @" + String (sr / 1000.0, 1) + " kHz: szum odbic widma (aliasing) " + String (al, 1) + " dB");
+            }
+        }
+        {   // bas: ten sam dzwiek przy 48 i 192 kHz - dol (41 Hz) i calosc tak samo glosno
+            double lev[2] {}, low[2] {};
+            for (int k = 0; k < 2; ++k)
+            {
+                const double sr = k == 0 ? 48000.0 : 192000.0; const int n = (int) (sr * 2.0); std::vector<float> l ((size_t) n, 0.0f);
+                for (int h = 1; h < 20; ++h) { const auto s1 = sine (sr, 41.2 * h, n, 0.2f / (float) h); for (int i = 0; i < n; ++i) l[(size_t) i] += s1[(size_t) i]; }
+                auto r = l; eltbass::Chain ch; ch.p = eltbass::Params(); ch.p.gate = 0; ch.prepare (sr, 0);
+                for (int o = 0; o < n; o += 512) ch.process (l.data() + o, r.data() + o, jmin (512, n - o));
+                lev[k] = rmsDb (l.data() + (int) (0.5 * sr), (int) sr);
+                const int order = k == 0 ? 15 : 17; dsp::FFT f (order); std::vector<float> w ((size_t) (2 << order), 0.0f); for (int i = 0; i < (1 << order); ++i) w[(size_t) i] = l[(size_t) ((int) (0.3 * sr) + i)];
+                f.performFrequencyOnlyForwardTransform (w.data()); double e = 0; const double bw = sr / (1 << order); for (int i = 1; i < (1 << order) / 2; ++i) if (i * bw > 30.0 && i * bw < 55.0) e += (double) w[(size_t) i] * w[(size_t) i] / (double) (1 << order) / sr;
+                low[k] = 10.0 * std::log10 (e + 1e-30);
+            }
+            check (std::abs (lev[1] - lev[0]) < 0.5 && std::abs (low[1] - low[0]) < 0.7, "Tryb BAS przy 192 kHz brzmi jak przy 48 kHz: glosnosc " + String (lev[1] - lev[0], 2) + " dB, dol 41 Hz " + String (low[1] - low[0], 2) + " dB");
+        }
+        {   // uszkodzony tekst (bajty spoza UTF-8) nie moze wyjsc poza pamiec; stare pliki z polskimi literami (Windows-1250)
+            const unsigned char bad[] = { 'e', '|', '-', '-', '3', '-', '-', '|', 0xF8, 0xFF, 0xC3, '\n', 'B', '|', 0xE2, 0x82 };
+            const auto t1 = elttext::fromBytes (bad, sizeof (bad)); const unsigned char pl[] = { 'R', 'i', 'f', 'f', ' ', 0xB9, 0xEA, 0xB3 };
+            const auto t2 = elttext::fromBytes (pl, sizeof (pl)); const unsigned char u16[] = { 0xFF, 0xFE, 'e', 0, '|', 0, 0x05, 0x01 };
+            check (t1.startsWith ("e|--3--|") && t1.length() == 16 && t2 == String::fromUTF8 ("Riff \xc4\x85\xc4\x99\xc5\x82") && elttext::fromBytes (u16, sizeof (u16)) == String::fromUTF8 ("e|\xc4\x85"),
+                   "Tekst z pliku: zle bajty, polskie litery Windows-1250 i UTF-16 czytane bezpiecznie");
+            Random rnd (11); int fails = 0;
+            for (int k = 0; k < 300; ++k)
+            {
+                MemoryBlock b ((size_t) (20 + rnd.nextInt (300))); for (size_t i = 0; i < b.getSize(); ++i) static_cast<uint8*> (b.getData())[i] = (uint8) (k % 3 == 0 ? rnd.nextInt (256) : (rnd.nextInt (4) == 0 ? 0x80 + rnd.nextInt (128) : String ("eBGDAE|-0123456789hpx\n")[rnd.nextInt (22)]));
+                String err; (void) elttab::parseAsciiTab (elttext::fromBlock (b), err); String e2; (void) eltdrums::Machine::readDrumTab (elttext::fromBlock (b), e2);
+            }
+            check (fails == 0, "300 losowo zepsutych plikow tekstowych: czytanie bez awarii");
+        }
+    }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;
 }

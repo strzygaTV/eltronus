@@ -6,6 +6,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include ELT_DSP
 #include ELT_PRE
+#include "EltronusBass.h"
 #include <cstdio>
 using namespace juce;
 static double SR = 48000.0;
@@ -76,6 +77,99 @@ int main (int argc, char** argv)
                 double worst = 0, wf = 0, f = 60.0; for (size_t i = 0; i < f1.size(); ++i, f *= 1.02) if (f > 150.0 && f < 6000.0 && f1[i] - f0[i] < worst) { worst = f1[i] - f0[i]; wf = f; }
                 std::printf ("%-26s |", nm.toRawUTF8()); for (int k = 0; k < 7; ++k) std::printf (" %+5.1f", b1[(size_t) k] - b0[(size_t) k]); std::printf (" | %+5.1f dB przy %.0f Hz\n", worst, wf);
             }
+        }
+        return 0;
+    }
+    if (argc >= 2 && String (argv[1]) == "--bas")                                     // --bas: presety basowe przy 44,1/96/192 kHz wzgledem 48 kHz + poziom i pasma przy 48 kHz
+    {
+        const double rates[4] = { 48000.0, 44100.0, 96000.0, 192000.0 }; const double edges[9] = { 0, 45, 80, 250, 800, 2500, 5000, 8000, 20000 };
+        std::printf ("BAS: pasma <45 -80 -250 -800 -2k5 -5k -8k -20k\n"); double worst = 0;
+        for (int pi = 0; pi < eltbass::kNumPresets; ++pi)
+        {
+            double ref[10] {}; String line;
+            for (int ri = 0; ri < 4; ++ri)
+            {
+                SR = rates[ri]; const int n = (int) (SR * 3.0); std::vector<float> x ((size_t) ((n + 511) / 512 * 512), 0.0f);
+                for (int note = 0; note < 6; ++note)
+                {
+                    const double t0 = 0.1 + note * 0.45, tau = 0.5, f0 = note % 2 ? 41.2 : 55.0; const int i0 = (int) std::lround (t0 * SR);
+                    for (int k = 1; k * f0 < 4000.0; ++k)
+                    {
+                        const double a = 0.25 / std::pow ((double) k, 1.3), w = 2.0 * MathConstants<double>::pi * k * f0, tk = tau / (1.0 + 0.05 * k); const int len = (int) (0.44 * SR);
+                        for (int i = 0; i < len && i0 + i < n; ++i) { const double t = (double) i / SR; x[(size_t) (i0 + i)] += (float) (a * std::sin (w * t) * std::exp (-t / tk) * jmin (1.0, t * 800.0)); }
+                    }
+                }
+                const auto& bp = eltbass::kPresets[pi]; eltbass::Chain ch; ch.p.head = bp.head; ch.p.drive = bp.drive; ch.p.blend = bp.blend; ch.p.comp = bp.comp; ch.p.low = bp.low; ch.p.loMid = bp.loMid;
+                ch.p.hiMid = bp.hiMid; ch.p.treble = bp.treble; ch.p.cab = bp.cab; ch.p.mic = bp.mic; ch.p.levelDb = bp.levelDb; ch.p.gate = 0; ch.prepare (SR, 0);
+                std::vector<float> l = x, r = x; for (size_t o = 0; o < l.size(); o += 512) ch.process (l.data() + o, r.data() + o, (int) jmin ((size_t) 512, l.size() - o));
+                int order = 15; while ((1 << order) < (int) (SR * 2.9)) ++order; const int a0 = (int) (0.05 * SR);
+                dsp::FFT f (order); std::vector<float> w ((size_t) (2 << order), 0.0f); for (int i = 0; i < (1 << order) && a0 + i < (int) l.size(); ++i) w[(size_t) i] = l[(size_t) (a0 + i)];
+                f.performFrequencyOnlyForwardTransform (w.data()); double v[10] {}; const double bw = SR / (double) (1 << order);
+                for (int i = 1; i < (1 << order) / 2; ++i) { const double fr = i * bw, pw = (double) w[(size_t) i] * w[(size_t) i] / SR / (double) (1 << order); v[0] += pw; for (int b = 0; b < 8; ++b) if (fr >= edges[b] && fr < edges[b + 1]) v[1 + b] += pw; }
+                double pk = 0; for (auto q : l) pk = jmax (pk, (double) std::abs (q));
+                if (ri == 0) { std::copy (v, v + 10, ref); line << "   48 kHz poziom " << String (10 * std::log10 (v[0] + 1e-30), 2) << " dB, szczyt " << String (20 * std::log10 (pk + 1e-9), 1) << " dB, pasma:"; for (int b = 1; b <= 8; ++b) line << " " << String (10 * std::log10 (v[b] / v[0] + 1e-30), 1); line << "\n"; continue; }
+                line << "   " << String ((int) SR).paddedLeft (' ', 6) << " " << String (10 * std::log10 (v[0] / ref[0]), 2).paddedLeft (' ', 6) << " |";
+                for (int b = 1; b <= 8; ++b) { const double d = 10 * std::log10 ((v[b] + 1e-30) / (ref[b] + 1e-30)); line << String (d, 2).paddedLeft (' ', 6); if (10 * std::log10 (ref[b] / ref[0] + 1e-30) > -45.0) worst = jmax (worst, std::abs (d)); }
+                line << "\n";
+            }
+            std::printf ("%s\n%s", eltbass::kPresets[pi].name, line.toRawUTF8());
+        }
+        std::printf ("NAJWIEKSZA ROZNICA (bas): %.2f dB\n", worst); SR = 48000.0; return 0;
+    }
+    if (argc >= 2 && String (argv[1]) == "--kostki")                                  // --kostki: kazda kostka osobno przy 44,1/96/192 kHz wzgledem 48 kHz (pasma) + aliasing kostek przesterowych przy 48 kHz
+    {
+        const double rates[4] = { 48000.0, 44100.0, 96000.0, 192000.0 }; const double edges[9] = { 0, 80, 250, 800, 2500, 5000, 8000, 12000, 20000 };
+        std::printf ("KOSTKI: roznica w dB wzgledem 48 kHz (pasma ponizej -45 dB calosci pominiete w podsumowaniu)\n");
+        double worstAll = 0; int worstPd = -1;
+        for (int pd = 0; pd < eltfx::pdCount; ++pd)
+        {
+            double ref[10] {}, refRel[10] {}; double worstPd1 = 0; String line;
+            for (int ri = 0; ri < 4; ++ri)
+            {
+                SR = rates[ri]; const int n = (int) (SR * 3.0); std::vector<float> x ((size_t) ((n + 511) / 512 * 512), 0.0f);
+                for (int note = 0; note < 6; ++note)
+                {
+                    const double t0 = 0.1 + note * 0.45, tau = 0.3; const int i0 = (int) std::lround (t0 * SR);
+                    for (double f0 : { 82.4, 123.5, 164.8 }) for (int k = 1; k * f0 < 5000.0; ++k)
+                    {
+                        const double a = 0.12 / std::pow ((double) k, 1.2), w = 2.0 * MathConstants<double>::pi * k * f0, tk = tau / (1.0 + 0.03 * k); const int len = (int) (jmin (0.44, tk * 9.0) * SR);
+                        for (int i = 0; i < len && i0 + i < n; ++i) { const double t = (double) i / SR; x[(size_t) (i0 + i)] += (float) (a * std::sin (w * t) * std::exp (-t / tk) * jmin (1.0, t * 800.0)); }
+                    }
+                }
+                eltfx::Settings st; eltfx::Board bd; bd.prepare (SR); st.setOn (pd, true);
+                std::vector<float> l = x, r = x;
+                for (size_t o = 0; o < l.size(); o += 512)
+                {
+                    const int m = (int) jmin ((size_t) 512, l.size() - o);
+                    if (eltfx::kPedals[pd].pre) { bd.processPre (l.data() + o, m, st); std::copy (l.data() + o, l.data() + o + m, r.data() + o); }
+                    bd.processPost (l.data() + o, r.data() + o, m, st); bd.processLimiter (l.data() + o, r.data() + o, m, st);
+                }
+                int order = 15; while ((1 << order) < (int) (SR * 2.9)) ++order; const int a0 = (int) (0.05 * SR);
+                dsp::FFT f (order); std::vector<float> w ((size_t) (2 << order), 0.0f); for (int i = 0; i < (1 << order) && a0 + i < (int) l.size(); ++i) w[(size_t) i] = 0.5f * (l[(size_t) (a0 + i)] + r[(size_t) (a0 + i)]);
+                f.performFrequencyOnlyForwardTransform (w.data());
+                double v[10] {}; const double bw = SR / (double) (1 << order);
+                for (int i = 1; i < (1 << order) / 2; ++i) { const double fr = i * bw, pw = (double) w[(size_t) i] * w[(size_t) i] / SR / (double) (1 << order); v[0] += pw; for (int b = 0; b < 8; ++b) if (fr >= edges[b] && fr < edges[b + 1]) v[1 + b] += pw; }
+                if (ri == 0) { std::copy (v, v + 10, ref); for (int b = 1; b <= 8; ++b) refRel[b] = 10 * std::log10 (ref[b] / ref[0] + 1e-30); line << "   48 kHz poziom " << String (10 * std::log10 (v[0] + 1e-30), 2) << " dB, pasma:"; for (int b = 1; b <= 8; ++b) line << " " << String (refRel[b], 1); line << "\n"; continue; }
+                line << "   " << String ((int) SR).paddedLeft (' ', 6) << " " << String (10 * std::log10 (v[0] / ref[0]), 2).paddedLeft (' ', 6) << " |";
+                for (int b = 1; b <= 8; ++b) { const double d = 10 * std::log10 ((v[b] + 1e-30) / (ref[b] + 1e-30)); line << String (d, 2).paddedLeft (' ', 6); if (refRel[b] > -45.0) worstPd1 = jmax (worstPd1, std::abs (d)); }
+                line << "\n";
+            }
+            std::printf ("%-18s najw. %.2f dB\n%s", eltfx::kPedals[pd].name, worstPd1, line.toRawUTF8());
+            if (worstPd1 > worstAll) { worstAll = worstPd1; worstPd = pd; }
+        }
+        std::printf ("NAJGORSZA KOSTKA: %s %.2f dB\n", worstPd >= 0 ? eltfx::kPedals[worstPd].name : "-", worstAll);
+        SR = 48000.0;
+        std::printf ("\nALIASING KOSTEK PRZESTEROWYCH (sinus 2637 Hz -14 dBFS, 48 kHz; energia poza harmonicznymi wzgledem calosci, dB)\n");
+        for (int pd : { (int) eltfx::pdOd, (int) eltfx::pdSaw, (int) eltfx::pdMetal, (int) eltfx::pdDist, (int) eltfx::pdBlues, (int) eltfx::pdFuzz, (int) eltfx::pdDist90 })
+        {
+            const int order = 16, n = 1 << order; const double f0 = 2637.0; std::vector<float> x ((size_t) (n + 4096));
+            for (size_t i = 0; i < x.size(); ++i) x[i] = 0.2f * (float) std::sin (2.0 * MathConstants<double>::pi * f0 * (double) i / SR);
+            eltfx::Settings st; eltfx::Board bd; bd.prepare (SR); st.setOn (pd, true);
+            for (size_t o = 0; o < x.size(); o += 512) bd.processPre (x.data() + o, (int) jmin ((size_t) 512, x.size() - o), st);
+            std::vector<float> w ((size_t) (2 * n), 0.0f); for (int i = 0; i < n; ++i) w[(size_t) i] = x[(size_t) (4096 + i)] * (float) (0.5 - 0.5 * std::cos (2.0 * MathConstants<double>::pi * i / n));
+            dsp::FFT f (order); f.performFrequencyOnlyForwardTransform (w.data()); double tot = 0, off = 0; const double bw = SR / n;
+            for (int i = 1; i < n / 2; ++i) { const double fr = i * bw, pw = (double) w[(size_t) i] * w[(size_t) i]; tot += pw; const double h = fr / f0; if (std::abs (h - std::round (h)) * f0 > 30.0) off += pw; }
+            std::printf ("  %-18s %6.1f dB\n", eltfx::kPedals[pd].name, 10 * std::log10 (off / tot + 1e-20));
         }
         return 0;
     }

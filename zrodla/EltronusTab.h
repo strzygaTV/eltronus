@@ -312,7 +312,7 @@ public:
     {
         std::shared_ptr<Song> s; int k = kindNone;
         if (gp::isGuitarProExt (extension)) { s = gp::read (mb, extension, err); k = kindGp; }
-        else { const String text = String::createStringFromData (mb.getData(), (int) mb.getSize()); s = parseAsciiTab (text, err); k = kindText; }
+        else { const String text = elttext::fromBlock (mb); s = parseAsciiTab (text, err); k = kindText; }
         if (s == nullptr) return false;
         if (s->firstGuitar() < 0 && s->firstDrums() < 0) { err = "W tym pliku nie ma nut do zagrania."; return false; }
         song = s; raw = mb; name = nm.substring (0, 120); ext = extension; kind = k; track = s->firstGuitar(); tuning = 0; ++version; return true;

@@ -94,6 +94,7 @@ private:
             lowF[c].lp (fs, 220.0f, 0.5f); lowF2[c].lp (fs, 220.0f, 0.5f); hiF[c].hp (fs, 220.0f, 0.5f); hiF2[c].hp (fs, 220.0f, 0.5f);       // zwrotnica Linkwitza-Rileya 220 Hz
         }
         ffLp1.lp (fs, 500.0f, 0.7f); sqLp.lp (fs, 200.0f, 0.6f); sqLp2.lp (fs, 200.0f, 0.6f);
+        dcR1 = (float) std::pow (0.995, 48000.0 / fs); dcR2 = (float) std::pow (0.9985, 48000.0 / fs);       // blokady skladowej stalej: te same czestotliwosci (ok. 38 i 11 Hz) przy kazdym probkowaniu (wczesniej przy 96/192 kHz bas tracil dol)
         compA = std::exp (-1.0f / (0.010f * (float) fs)); compR = std::exp (-1.0f / (0.150f * (float) fs));
         envAtk = 1.0f - std::exp (-1.0f / (0.002f * (float) fs)); envRel = 1.0f - std::exp (-1.0f / (0.080f * (float) fs));
     }
@@ -180,13 +181,13 @@ private:
                 float y = lo * (1.0f - blend * 0.0f) * (head > 0 ? (1.0f - blend) : 1.0f) + drv * (head > 0 ? blend : 0.0f) + hi * (head > 0 ? (1.0f - blend) : 0.0f);
                 if (head <= 0) y = drv;
                 for (auto& b : eq[c]) y = b.process (y);
-                const float y2 = y - dcX[c] + 0.995f * dcY[c]; dcX[c] = y; dcY[c] = y2; y = y2;
+                const float y2 = y - dcX[c] + dcR1 * dcY[c]; dcX[c] = y; dcY[c] = y2; y = y2;
                 for (int k = 0; k < nCab; ++k) y = cab[c][k].process (y);
                 ol[c] = y;
             }
             (void) cabT;
             float oo[2] = { (inL * (1.0f - mix) + ol[0] * mix) * lvl, (inR * (1.0f - mix) + ol[1] * mix) * lvl };
-            for (int c = 0; c < 2; ++c) { const float y = oo[c] - dcOx[c] + 0.9985f * dcOy[c]; dcOx[c] = oo[c]; dcOy[c] = y; oo[c] = y; }       // blokada skladowej stalej na wyjsciu
+            for (int c = 0; c < 2; ++c) { const float y = oo[c] - dcOx[c] + dcR2 * dcOy[c]; dcOx[c] = oo[c]; dcOy[c] = y; oo[c] = y; }       // blokada skladowej stalej na wyjsciu
             L[i] = softLimit (oo[0]); R[i] = softLimit (oo[1]);
         }
     }
@@ -194,7 +195,7 @@ private:
     std::vector<float> dl, pk; int dlMask = 0, pkMask = 0, w = 0, pkW = 0; float ph[2] { 0, 0.5f }, grain = 3000, ratio = 0.5f;
     float f0t = 80, voiced = 0, decAcc = 0; int decN = 0, sinceTrack = 0;
     BQ ffLp1, sqLp, sqLp2, xo1, xo2, xo3, xo4; float ffLp = 0, ffState = 1, ffPrev = 0, envA = 0, envS = 0, subPh = 0, envAtk = 0.01f, envRel = 0.001f;
-    float cEnv = 0, cGain = 1, compA = 0.99f, compR = 0.999f;
+    float cEnv = 0, cGain = 1, compA = 0.99f, compR = 0.999f, dcR1 = 0.995f, dcR2 = 0.9985f;
     BQ eq[2][5], cab[2][12], lowF[2], lowF2[2], hiF[2], hiF2[2]; int nCab = 0; float dcX[2] {}, dcY[2] {}, dcOx[2] {}, dcOy[2] {}, os[2] {}, osP[2] {}, adPrev[2] {};
 };
 } // namespace nb

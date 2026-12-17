@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 1.6.14 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 1.6.15 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -140,6 +140,10 @@ UCZCIWIE
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
 HISTORIA WERSJI
+  1.6.15 (17.12.2026) – szlif brzmienia i poprawki: kostki przesterowe (overdrive, piła, strefa metalu,
+    distortion, fuzz, distortion plus) liczone 4 razy gęściej – dużo mniej cyfrowego „piasku” w górze, to samo
+    brzmienie przy 44,1, 48, 96 i 192 kHz. Tryb BAS przy 96 i 192 kHz nie traci już dołu. Uszkodzony plik .txt
+    z tabulaturą nie może już wywalić programu; stare pliki z polskimi literami (Windows-1250) czytają się dobrze.
   1.6.14 (16.12.2026) – tabulatury: okno „Tabulatura” wczytuje i gra tabulatury gitarowe (plik tekstowy .txt
     albo Guitar Pro .gp3/.gp4/.gp5/.gpx/.gp) przez wzmacniacz i kostki; perkusja z pliku gra w automacie.
     Automat perkusyjny wczytuje też tabulatury perkusji (.txt albo wklejone ze schowka). Nowa kostka WAH (nożna),

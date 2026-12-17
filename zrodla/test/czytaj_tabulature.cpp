@@ -11,14 +11,14 @@ int main (int argc, char** argv)
         juce::MemoryBlock src; juce::File (juce::String::fromUTF8 (argv[2])).loadFileAsData (src); juce::Random rnd (7);
         const auto ext = juce::File (argv[2]).getFileExtension().substring (1);
         for (int k = 0; k < 5000; ++k) { juce::MemoryBlock b (src); for (int z = 0; z < 1 + k % 6; ++z) static_cast<juce::uint8*> (b.getData())[rnd.nextInt ((int) b.getSize())] = (juce::uint8) rnd.nextInt (256);
-            b.setSize ((size_t) juce::jmax (32, (int) b.getSize() - rnd.nextInt (400)), false); juce::String err; fprintf (stderr, "%d\n", k); (void) elttab::gp::read (b, ext, err); }
+            b.setSize ((size_t) juce::jmax (32, (int) b.getSize() - rnd.nextInt (400)), false); juce::String err; fprintf (stderr, "%d\n", k); if (elttab::gp::isGuitarProExt (ext.toLowerCase())) (void) elttab::gp::read (b, ext, err); else (void) elttab::parseAsciiTab (elttext::fromBlock (b), err); }
         return 0;
     }
     for (int i = 1; i < argc; ++i)
     {
         juce::File f (juce::String::fromUTF8 (argv[i])); juce::MemoryBlock mb; f.loadFileAsData (mb); juce::String err; std::shared_ptr<elttab::Song> s;
         const auto ext = f.getFileExtension().toLowerCase().trimCharactersAtStart (".");
-        if (elttab::gp::isGuitarProExt (ext)) s = elttab::gp::read (mb, ext, err); else s = elttab::parseAsciiTab (mb.toString(), err);
+        if (elttab::gp::isGuitarProExt (ext)) s = elttab::gp::read (mb, ext, err); else s = elttab::parseAsciiTab (elttext::fromBlock (mb), err);
         if (s == nullptr) { ++bad; printf ("BLAD %s: %s\n", f.getFileName().toRawUTF8(), err.toRawUTF8()); continue; }
         printf ("OK %s | %s | bpm %.0f | takty %d | dl %.1f |", f.getFileName().toRawUTF8(), s->title.toRawUTF8(), s->bpm, (int) s->bars.size(), s->lenBeats);
         for (auto& t : s->tracks) { printf (" [%s %s %d", t.name.toRawUTF8(), t.drums ? "perk" : "git", t.drums ? (int) t.drumEv.size() : (int) t.notes.size());
