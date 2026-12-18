@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 1.6.15 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
+VERSION 1.7.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -18,6 +18,12 @@ LANGUAGE AND SKIN
   On a non-Polish Windows the plugin starts in English. To change it, click "Language / skin" in the top right corner:
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
+
+NEW IN 1.7.0: MULTITRACK RECORDER. A big "MAGNETOFON" button (top bar) opens a simple multitrack studio: tracks for guitar,
+bass, drums and "any" (whole mix). Arm a track (R), press record and the plugin's sound is recorded - guitar and bass after the
+amp, drums from the drum machine. Then trim, split, cut out a part, turn a clip down or up, fade in/out, normalize, mute/solo,
+set volume and pan, undo/redo, load an audio file, export the mix to WAV. Projects are saved automatically. The top-left menu
+is now called "Options" (in Polish "Opcje"; also translated to Hungarian and Russian).
 
 NEW IN 1.6.15: sound polish and fixes. Drive pedals (overdrive, saw, metal zone, distortion, fuzz, distortion plus)
 are computed at 4x the sample rate: much less digital grit on top, same tone at 44.1, 48, 96 and 192 kHz. BASS mode no

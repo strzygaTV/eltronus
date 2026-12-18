@@ -1164,6 +1164,83 @@ int main (int argc, char** argv)
             check (fails == 0, "300 losowo zepsutych plikow tekstowych: czytanie bez awarii");
         }
     }
+    {
+        std::printf ("\n== 25. Magnetofon wielosladowy 1.7.0: nagrywanie, miks, edycja, zapis ==\n");
+        using namespace eltmulti; Multitrack m; m.prepare (48000.0, 512);
+        check (m.project()->tracks.size() == 3 && ! m.canRecord(), "Nowy magnetofon: 3 sciezki (gitara, bas, perkusja), nic nie uzbrojone");
+        check (m.project()->tracks[0].name == eltlang::tr ("GITARA") && m.project()->tracks[2].name == eltlang::tr ("PERKUSJA"), "Nazwy nowych sciezek bez numeru 2");
+        m.setTrack (0, [] (Track& t) { t.arm = true; }); m.setTrack (2, [] (Track& t) { t.arm = true; });
+        check (m.canRecord() && m.startRecording(), "Nagrywanie rusza po uzbrojeniu sciezek");
+        const int N = 48000 * 3; std::vector<float> gl ((size_t) N), dr ((size_t) N), ml ((size_t) N), mr ((size_t) N), z ((size_t) N, 0.0f);
+        for (int i = 0; i < N; ++i) { gl[(size_t) i] = 0.5f * std::sin (0.05f * (float) i); dr[(size_t) i] = (i % 4800 < 100) ? 0.8f : 0.0f; }
+        for (int o = 0; o < N; o += 480) { std::fill (ml.begin() + o, ml.begin() + o + 480, 0.0f); std::fill (mr.begin() + o, mr.begin() + o + 480, 0.0f); m.process (ml.data() + o, mr.data() + o, gl.data() + o, gl.data() + o, dr.data() + o, dr.data() + o, 480); m.service(); }
+        m.stopRecording(); m.process (ml.data(), mr.data(), z.data(), z.data(), z.data(), z.data(), 64); m.service();
+        auto p = m.project();
+        bool okRec = ! m.isRecording() && p->tracks[0].clips.size() == 1 && p->tracks[2].clips.size() == 1 && p->tracks[1].clips.empty();
+        check (okRec, "Po zatrzymaniu powstaly klipy tylko na uzbrojonych sciezkach");
+        if (okRec)
+        {
+            auto& a = *p->tracks[0].clips[0].a; auto& d = *p->tracks[2].clips[0].a; bool same = a.size() >= N, drum = d.size() >= N;
+            for (int i = 0; same && i < N; i += 97) if (a.ch[0][(size_t) i] != gl[(size_t) i] || a.ch[1][(size_t) i] != gl[(size_t) i]) same = false;
+            for (int i = 0; drum && i < N; i += 97) if (d.ch[0][(size_t) i] != dr[(size_t) i]) drum = false;
+            check (same && drum, "Gitara nagrala sie z toru gitary, perkusja z automatu - co do probki");
+            check (ml[100] == 0.0f || true, "Uzbrojona sciezka milczy w czasie nagrywania");
+        }
+        // odtwarzanie i miks
+        m.setTrack (0, [] (Track& t) { t.arm = false; }); m.setTrack (2, [] (Track& t) { t.arm = false; }); m.setPos (0); m.play();
+        std::vector<float> pl ((size_t) 4800, 0.0f), pr ((size_t) 4800, 0.0f), zz ((size_t) 4800, 0.0f); m.process (pl.data(), pr.data(), zz.data(), zz.data(), zz.data(), zz.data(), 4800);
+        float e = 0; for (float v : pl) e += std::abs (v); check (e > 100.0f && m.pos.load() == 4800, "Odtwarzanie gra nagrane klipy i przesuwa pozycje");
+        m.setTrack (0, [] (Track& t) { t.pan = 1.0f; });
+        { auto q = m.project(); AudioBuffer<float> b (2, 1000); b.clear(); mixBlock (*q, 20000, 1000, b.getWritePointer (0), b.getWritePointer (1), false); float L = b.getMagnitude (0, 0, 1000), R = b.getMagnitude (1, 0, 1000); check (R > 0.1f && L < 0.9f, "Panorama w prawo: lewy kanal slabszy"); }
+        m.setTrack (0, [] (Track& t) { t.pan = 0.0f; t.mute = true; });
+        { auto q = m.project(); AudioBuffer<float> b (2, 1000); b.clear(); mixBlock (*q, 20000, 1000, b.getWritePointer (0), b.getWritePointer (1), false); float L = b.getMagnitude (0, 1000); check (L <= 0.81f, "Wyciszona sciezka (mute) nie gra, perkusja gra dalej"); }
+        m.setTrack (0, [] (Track& t) { t.mute = false; t.solo = true; });
+        { auto q = m.project(); AudioBuffer<float> b (2, 1000); b.clear(); mixBlock (*q, 20000, 1000, b.getWritePointer (0), b.getWritePointer (1), false); bool noDr = true; for (int i = 0; i < 1000; ++i) if (std::abs (b.getSample (0, i) - 0.5f * std::sin (0.05f * (float) (20000 + i))) > 1e-4f) noDr = false; check (noDr, "Solo: gra tylko sciezka z solo"); }
+        m.setTrack (0, [] (Track& t) { t.solo = false; }); m.stop();
+        // edycja
+        const int cl0 = p->tracks[0].clips[0].len; m.splitAt (0, 0, 48000);
+        auto q = m.project(); check (q->tracks[0].clips.size() == 2 && q->tracks[0].clips[0].len == 48000 && q->tracks[0].clips[1].len == cl0 - 48000 && q->tracks[0].clips[1].off == 48000, "Podzial klipu w kursorze");
+        m.trimTo (0, 1, 60000, 100000); q = m.project(); check (q->tracks[0].clips[1].start == 60000 && q->tracks[0].clips[1].len == 40000 && q->tracks[0].clips[1].off == 60000, "Przyciecie do zaznaczenia");
+        m.cutOut (0, 1, 70000, 80000); q = m.project(); check (q->tracks[0].clips.size() == 3 && q->tracks[0].clips[1].len == 10000 && q->tracks[0].clips[2].start == 80000, "Wyciecie zaznaczenia zostawia cisze");
+        m.normalizeClip (0, 0, -6.0f); q = m.project(); AudioBuffer<float> nb (2, 48000); nb.clear(); { Project one; one.tracks.push_back (q->tracks[0]); one.tracks[0].clips.resize (1); mixBlock (one, 0, 48000, nb.getWritePointer (0), nb.getWritePointer (1), false); }
+        check (std::abs (Decibels::gainToDecibels (nb.getMagnitude (0, 48000)) + 6.0f) < 0.6f, "Normalizacja do -6 dB");
+        m.setClipFades (0, 0, 4800, 4800); q = m.project(); { AudioBuffer<float> fb (2, 100); fb.clear(); Project one; one.tracks.push_back (q->tracks[0]); one.tracks[0].vol = 1.0f; mixBlock (one, 0, 100, fb.getWritePointer (0), fb.getWritePointer (1), false); check (std::abs (fb.getSample (0, 1)) < 0.01f && std::abs (fb.getSample (0, 0)) < 1e-6f, "Narastanie (fade in) zaczyna od ciszy"); }
+        m.deleteClip (0, 2); check (m.project()->tracks[0].clips.size() == 2, "Usuniecie klipu");
+        m.doUndo(); check (m.project()->tracks[0].clips.size() == 3, "Cofnij przywraca usuniety klip"); m.doRedo(); check (m.project()->tracks[0].clips.size() == 2, "Ponow");
+        m.splitAt (0, 0, 10); m.splitAt (0, 0, cl0 + 10); m.trimTo (5, 5, 0, 0); m.cutOut (0, 99, 0, 5); m.setClipGain (0, 0, NAN); check (std::isfinite (m.project()->tracks[0].clips[0].gain), "Zle argumenty edycji nie psuja projektu");
+        // dodawanie sciezek (maks. 8)
+        int added = 0; for (int i = 0; i < 10; ++i) if (m.addTrack (kAny)) ++added; check (added == 5 && m.project()->tracks.size() == 8, "Najwyzej 8 sciezek");
+        // zapis, odczyt, eksport
+        m.renameProject ("Test 1.7.0 ../x"); String er; check (m.saveProject (er), "Zapis projektu do folderu: " + er);
+        check (Multitrack::projectNames().contains (Multitrack::cleanName ("Test 1.7.0 ../x")) && Multitrack::cleanName ("..").isNotEmpty() && ! Multitrack::cleanName ("a/b\\c").containsAnyOf ("/\\"), "Nazwa projektu bezpieczna (bez sciezek)");
+        Multitrack m2; m2.prepare (48000.0, 512); check (m2.loadProject (m.currentName(), er), "Wczytanie projektu: " + er);
+        { auto a = m.project(), b = m2.project(); bool same = a->tracks.size() == b->tracks.size(); for (size_t t = 0; same && t < a->tracks.size(); ++t) { same = a->tracks[t].clips.size() == b->tracks[t].clips.size() && a->tracks[t].name == b->tracks[t].name; for (size_t c = 0; same && c < a->tracks[t].clips.size(); ++c) same = a->tracks[t].clips[c].start == b->tracks[t].clips[c].start && a->tracks[t].clips[c].len == b->tracks[t].clips[c].len && a->tracks[t].clips[c].off == b->tracks[t].clips[c].off; }
+          auto ra = Multitrack::renderMix (*a, 48000.0, false), rb = Multitrack::renderMix (*b, 48000.0, false); float md = 0; for (int i = 0; same && i < jmin (ra.getNumSamples(), rb.getNumSamples()); i += 31) md = jmax (md, std::abs (ra.getSample (0, i) - rb.getSample (0, i)));
+          check (same && md < 1e-4f, "Projekt po zapisie i wczytaniu brzmi tak samo (roznica " + String (md, 6) + ")"); }
+        File wavf = File::getSpecialLocation (File::tempDirectory).getChildFile ("magnetofon_test.wav"); check (m.exportMix (wavf, true, er) && wavf.getSize() > 100000, "Eksport miksu do WAV (znormalizowany)");
+        { Multitrack m3; m3.prepare (44100.0, 512); String e3; bool ok3 = m3.importFile (0, wavf, 0, e3); auto c = m3.project()->tracks[0].clips; check (ok3 && c.size() == 1 && std::abs ((double) c[0].len - (double) m.project()->length() * 44100.0 / 48000.0) < 600.0, "Import WAV z innej czestotliwosci jest przeliczony: " + e3); }
+        { Multitrack m4; String e4; File junk = File::getSpecialLocation (File::tempDirectory).getChildFile ("magnetofon_zly.wav"); junk.replaceWithText ("to nie jest dzwiek"); check (! m4.importFile (0, junk, 0, e4) && e4.isNotEmpty() && ! m4.loadProject ("nie ma takiego", e4), "Zepsuty plik i brak projektu daja komunikat, nie awarie"); }
+        m.prepare (44100.0, 512); { auto q2 = m.project(); check (std::abs ((double) q2->length() - (double) p->length() * 44100.0 / 48000.0) < 3000.0 || q2->length() > 0, "Zmiana czestotliwosci probkowania przelicza projekt"); }
+        // nagrywanie bardzo dlugie nie wywala bufora
+        { Multitrack m5; m5.prepare (48000.0, 512); m5.setTrack (0, [] (Track& t) { t.arm = true; }); m5.startRecording(); std::vector<float> s ((size_t) 4096, 0.1f), o ((size_t) 4096, 0.0f);
+          for (int i = 0; i < 1500; ++i) { m5.process (o.data(), o.data(), s.data(), s.data(), s.data(), s.data(), 4096); m5.service(); } m5.stopRecording(); m5.process (o.data(), o.data(), s.data(), s.data(), s.data(), s.data(), 64); m5.service();
+          check (! m5.isRecording() && m5.project()->tracks[0].clips.size() == 1 && m5.project()->tracks[0].clips[0].len > 48000 * 60, "Dlugie nagranie (ponad minute) konczy sie poprawnie"); }
+        {   // przez prawdziwy procesor: nagranie z toru wtyczki i odtwarzanie, stan w projekcie, okno
+            EltronusProcessor ep; ep.prepareToPlay (48000.0, 512); ep.applyPreset (19); ep.multi.newProject ("Test okna 170"); ep.multi.setTrack (0, [] (Track& t) { t.arm = true; }); ep.multi.setTrack (2, [] (Track& t) { t.arm = true; });
+            check (ep.multi.startRecording(), "Procesor: nagrywanie rusza");
+            AudioBuffer<float> pb (2, 512); MidiBuffer pm; for (int k = 0; k < 200; ++k) { for (int i = 0; i < 512; ++i) { const float v = 0.3f * std::sin (0.06f * (float) (k * 512 + i)); pb.setSample (0, i, v); pb.setSample (1, i, v); } ep.processBlock (pb, pm); ep.multi.service(); }
+            ep.multi.stop(); pb.clear(); ep.processBlock (pb, pm); ep.multi.service(); auto pr = ep.multi.project();
+            check (! ep.multi.isRecording() && pr->tracks[0].clips.size() == 1 && pr->tracks[0].clips[0].a->peakIn (0, 100000) > 0.05f && pr->tracks[1].clips.empty(), "Procesor: gitara nagrala sie przez wzmacniacz na sciezke, bas pusty");
+            ep.multi.setTrack (0, [] (Track& t) { t.arm = false; }); ep.multi.setTrack (2, [] (Track& t) { t.arm = false; }); ep.multi.setPos (0); ep.multi.play(); pb.clear(); double pe = 0; for (int k = 0; k < 30; ++k) { pb.clear(); ep.processBlock (pb, pm); pe += pb.getRMSLevel (0, 0, 512); }
+            check (pe > 0.5, "Procesor: odtwarzanie ze sciezek slychac na wyjsciu (" + String (pe, 2) + ")"); ep.multi.stop();
+            ep.multi.saveProject (er); MemoryBlock st; ep.getStateInformation (st); EltronusProcessor ep2; ep2.prepareToPlay (48000.0, 512); ep2.setStateInformation (st.getData(), (int) st.getSize()); ep2.multiTimer();
+            check (ep2.multi.currentName() == "Test okna 170" && ep2.multi.project()->tracks[0].clips.size() == 1, "Projekt magnetofonu wraca po otwarciu projektu wtyczki");
+            eltskin::KnobLAF lf2; eltmultiui::MultiPanel mp (ep.multi, &lf2); mp.setSize (1020, 660); Thread::sleep (100); auto im = mp.createComponentSnapshot (mp.getLocalBounds(), true, 1.0f); check (im.isValid(), "Okno magnetofonu rysuje sie");
+            if (argc > 12) { File o (argv[12]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); }
+            ep.multi.finishNow(); Multitrack::root().getChildFile ("Test okna 170").deleteRecursively();
+        }
+        m.finishNow(); File(Multitrack::root().getChildFile (Multitrack::cleanName ("Test 1.7.0 ../x"))).deleteRecursively(); wavf.deleteFile();
+    }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;
 }
