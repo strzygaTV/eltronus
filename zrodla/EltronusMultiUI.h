@@ -435,7 +435,7 @@ class MultiWindow : public DocumentWindow
 {
 public:
     MultiWindow (Multitrack& mm, LookAndFeel* lf)
-        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 ("\xe2\x84\xa2 \xe2\x80\x93 ") + T ("Magnetofon wielośladowy"), cBg, DocumentWindow::closeButton | DocumentWindow::minimiseButton), m (mm)
+        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 (" \xe2\x80\x93 ") + T ("Magnetofon (dodatek)"), cBg, DocumentWindow::closeButton | DocumentWindow::minimiseButton), m (mm)
     {
         setUsingNativeTitleBar (true); panel = std::make_unique<MultiPanel> (mm, lf); setContentNonOwned (panel.get(), true); setResizable (true, false); setResizeLimits (900, 580, 2000, 1100); setSize (panel->getWidth(), panel->getHeight());
     }

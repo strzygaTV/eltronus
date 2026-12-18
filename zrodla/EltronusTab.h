@@ -516,7 +516,7 @@ class TabWindow : public DocumentWindow
 {
 public:
     TabWindow (Player& pl, TabDoc& d, eltdrums::Machine& dm, std::atomic<bool>& link, bool standalone, LookAndFeel* lf)
-        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 ("\xe2\x84\xa2 \xe2\x80\x93 ") + eltlang::tr ("Tabulatura"), Colour (0xff070a14), DocumentWindow::closeButton)
+        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 (" \xe2\x80\x93 ") + eltlang::tr ("Tabulatura"), Colour (0xff070a14), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); panel = std::make_unique<TabPanel> (pl, d, dm, link, standalone); if (lf != nullptr) panel->setLookAndFeel (lf);
         setContentNonOwned (panel.get(), true); setResizable (false, false); setAlwaysOnTop (true);

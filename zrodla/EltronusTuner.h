@@ -156,7 +156,7 @@ class TunerWindow : public DocumentWindow
 {
 public:
     TunerWindow (elt::SpectrumTap& in, std::atomic<bool>& muteFlag, LookAndFeel* lf)
-        : DocumentWindow (eltlang::tr ("NAPIERDALATOR™ – Stroik"), Colour (0xff121214), DocumentWindow::closeButton)
+        : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Stroik"), Colour (0xff121214), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); auto* p = new TunerPanel (in, muteFlag); if (lf != nullptr) p->setLookAndFeel (lf);
         setContentOwned (p, true); setResizable (false, false); setAlwaysOnTop (true);

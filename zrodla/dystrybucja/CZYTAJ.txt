@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 1.7.3 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 1.7.4 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -119,7 +119,7 @@ PRAWA I LICENCJA
   Wolno go używać, kopiować, zmieniać i rozdawać dalej na warunkach tej licencji. Warunki autora, które obowiązują każdego:
     1. Autor (Ron Cyanide / FEKALIA DIABŁA) i link do jego strony muszą zostać w kodzie, w opisie i w oknie "O wtyczce / prawa".
     2. Zmieniona wersja musi być wyraźnie oznaczona jako zmieniona: kto i kiedy.
-    3. NAPIERDALATOR™ jest znakiem towarowym autora (Ron Cyanide / FEKALIA DIABŁA) i pozostaje jego własnością, sam i w każdej nazwie programu, także „NAPIERDALATOR™ Eltronus”. Nazwa i znak nie są objęte licencją. Zmienioną wersję trzeba wydać pod inną nazwą.
+    3. NAPIERDALATOR Eltronus™ jest znakiem towarowym autora (Ron Cyanide / FEKALIA DIABŁA) i pozostaje jego własnością, sam i w każdej nazwie programu, także „NAPIERDALATOR Eltronus™”. Nazwa i znak nie są objęte licencją. Zmienioną wersję trzeba wydać pod inną nazwą.
   JEDYNE ORYGINALNE ŹRÓDŁO: oryginalny program pobierzesz tylko ze strony https://github.com/strzygaTV/eltronus
   Plik z innego miejsca albo od innej osoby mógł zostać przez kogoś zmieniony i autor za niego nie odpowiada.
   Jeśli masz plik skądinąd, porównaj jego sumę SHA-256 z podaną na tej stronie. Gdy się różni, to nie jest oryginał.
@@ -140,13 +140,15 @@ UCZCIWIE
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
 HISTORIA WERSJI
+  1.7.4 (18.12.2026) – porządek w nazwach: program to symulator wzmacniacza i paczki z pedalboardem; magnetofon jest tylko dodatkiem
+    (jak looper w multiefekcie), tak też nazywa się w programie i w opisach.
   1.7.3 (18.12.2026) – kostka DISTORTION PLUS: mięsistsze brzmienie do death metalu – więcej ciała w niskim środku (350–700 Hz),
     wyraźniejszy „warkot” w górnym środku, spokojniejsza, mniej piskliwa góra; głośność wyrównana z innymi kostkami przesterowymi.
   1.7.2 (18.12.2026) – w oknie „O wtyczce” na pierwszym miejscu podziękowania dla najbliższych.
-  1.7.1 (18.12.2026) – magnetofon wielościeżkowy ma skórkę analogową jak reszta programu: magnetofon szpulowy z
+  1.7.1 (18.12.2026) – magnetofon (dodatek) ma skórkę analogową jak reszta programu: magnetofon szpulowy z
     kręcącymi się szpulami i taśmą, dwa wskaźniki wychyłowe VU (wejście i wyjście), metalowe klawisze, gałki głośności
     i panoramy, drewniany pasek. Skórka nowoczesna zostaje płaska.
-  1.7.0 (18.12.2026) – MAGNETOFON WIELOŚLADOWY: duży przycisk „MAGNETOFON” u góry otwiera prosty magnetofon
+  1.7.0 (18.12.2026) – MAGNETOFON (DODATEK): duży przycisk „MAGNETOFON” u góry otwiera prosty magnetofon
     wielościeżkowy: ścieżki gitara, bas, perkusja i „dowolna” (cały miks). Uzbrój ścieżkę (R), kliknij nagrywanie –
     nagra się dźwięk z wtyczki (gitara i bas po wzmacniaczu, perkusja z automatu). Potem: przytnij, wytnij fragment,
     podziel, ścisz albo podgłośnij klip, narastanie i wyciszanie, normalizuj, wycisz/solo, głośność i panorama,
@@ -200,7 +202,7 @@ HISTORIA WERSJI
   1.6.1 (11.12.2026) – SZLIF BRZMIEŃ: wszystkie brzmienia gitarowe wyrównane głośnością (przełączanie presetów
           nie skacze głośnością), bramka szumów ucisza przerwy w trzech brzmieniach (brytyjski crunch, brytyjska lampa 100 W, Unitros),
           żadne brzmienie nie przesterowuje wyjścia. Charakter brzmień bez zmian.
-  1.6.0 (11.12.2026) – NOWA NAZWA: NAPIERDALATOR™ – Eltronus. Nowe napisy na wzmacniaczu i kolumnie, nowa nazwa
+  1.6.0 (11.12.2026) – NOWA NAZWA: NAPIERDALATOR Eltronus™. Nowe napisy na wzmacniaczu i kolumnie, nowa nazwa
           pliku programu i paczki. Ustawienia i własne presety przenoszą się same. Brzmienia bez zmian.
   1.5.3 (11.12.2026) – własny znak „UNITROS ELTRUS” na wzmacniaczu i kolumnie.
           AUTOAKTUALIZACJA (tylko za zgodą): przy pierwszym uruchomieniu wybierasz „Tak, aktualizuj”, „Tylko powiadamiaj”
@@ -245,7 +247,7 @@ HISTORIA WERSJI
                              szwedzka piła) i za nim (chorus, delay, pogłos), włącznik nożny, gałki, zmiana kolejności.
                              Pogłos do wyboru: studio nagraniowe, płyta lat 70, sprężyna, duża hala, katedra, sala prób.
                              Echo: cyfrowe, taśmowe lat 70, slapback. LIMITER na samym końcu toru (pilnuje sufitu).
-                             Nowe brzmienie i nowa kolumna STAY BRUTAL (najgrubsze, na górze listy). Nazwa NAPIERDALATOR™.
+                             Nowe brzmienie i nowa kolumna STAY BRUTAL (najgrubsze, na górze listy). Nazwa NAPIERDALATOR.
                              Wszystkie kostki są na starcie wyłączone, więc dotychczasowe brzmienia grają tak samo.
   0.9.10 BETA (10.12.2026) – wersja angielska i polska do wyboru oraz druga skórka: nowoczesna (płaska, ciemna)
                              obok Eltronusa. Przycisk „Język / wygląd” w prawym górnym rogu. English: README_EN.txt.

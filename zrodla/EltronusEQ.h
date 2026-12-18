@@ -173,7 +173,7 @@ class EqWindow : public DocumentWindow
 {
 public:
     EqWindow (elt::PostEq& e, elt::SpectrumTap& pre, elt::SpectrumTap& post, LookAndFeel* lf)
-        : DocumentWindow (eltlang::tr ("NAPIERDALATOR™ – Korektor i analizator widma"), Colour (0xff121214), DocumentWindow::closeButton)
+        : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Korektor i analizator widma"), Colour (0xff121214), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); auto* p = new EqPanel (e, pre, post); if (lf != nullptr) p->setLookAndFeel (lf);
         setContentOwned (p, true); setResizable (true, true); setResizeLimits (640, 360, 1800, 1100); setAlwaysOnTop (true);

@@ -256,7 +256,7 @@ class PedalWindow : public DocumentWindow
 {
 public:
     PedalWindow (eltfx::Settings& ps, std::function<void()> openGate, std::function<void()> openEq, LookAndFeel* lf, HostRackUI* hostRack = nullptr)
-        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 ("\xe2\x84\xa2 \xe2\x80\x93 Pedalboard"), Colour (0xff121214), DocumentWindow::closeButton)
+        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 (" \xe2\x80\x93 Pedalboard"), Colour (0xff121214), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); panel = new PedalPanel (ps); panel->onGate = std::move (openGate); panel->onEq = std::move (openEq); if (lf != nullptr) panel->setLookAndFeel (lf); panel->setHost (hostRack);
         view.setViewedComponent (panel, true); view.setScrollBarsShown (true, false); view.setScrollBarThickness (12); fit();

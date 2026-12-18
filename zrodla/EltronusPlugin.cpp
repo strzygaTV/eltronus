@@ -28,7 +28,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.7.3"
+ #define ELTRONUS_VERSION "1.7.4"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -396,7 +396,7 @@ public:
         fbBtn.setTooltip (eltlang::tr ("Podoba się? Zaobserwuj FEKALIA DIABŁA na Facebooku – to najlepsze podziękowanie!"));
         fbBtn.setColour (TextButton::buttonColourId, Colour (0xff10224a)); fbBtn.setColour (TextButton::textColourOffId, Colours::white);
         aboutBtn.setButtonText (eltlang::tr ("O wtyczce / prawa"));
-        aboutBtn.onClick = [this] { eltsplash::AboutPanel::show (String::fromUTF8 ("NAPIERDALATOR™ – Eltronus (" ELTRONUS_VERSION ")"), eltlang::tr ("Wersja ") + ELTRONUS_VERSION + eltlang::tr (" – wersja stabilna.\n\n") + eltlang::tr (eltskin::kRightsFull) +
+        aboutBtn.onClick = [this] { eltsplash::AboutPanel::show (String::fromUTF8 ("NAPIERDALATOR Eltronus™ (" ELTRONUS_VERSION ")"), eltlang::tr ("Wersja ") + ELTRONUS_VERSION + eltlang::tr (" – wersja stabilna.\n\n") + eltlang::tr (eltskin::kRightsFull) +
             "\n\n" + eltlang::tr (eltskin::kThanks) + "\n\n" + eltlang::tr (eltskin::kDedication) + "\n" + eltlang::tr (eltskin::kGreetings), eltlang::tr ("RON CYANIDE\nautor programu"), this); };
         coffeeBtn.setButtonText (eltlang::tr ("Postaw kawę autorowi")); coffeeBtn.setTooltip (eltlang::tr ("Program jest i zostanie darmowy. Jeśli Ci się przydał, możesz postawić autorowi kawę – otworzy się strona buycoffee.to w przeglądarce."));
         coffeeBtn.setColour (TextButton::buttonColourId, Colour (0xff1c58c8)); coffeeBtn.setColour (TextButton::textColourOffId, Colours::white);
@@ -416,7 +416,7 @@ public:
         };
         addChildComponent (aboutBtn);
         for (auto* c : std::initializer_list<Component*> { &prevBtn, &nextBtn, &saveBtn, &delBtn, &irBtn, &fbBtn, &menuBtn, &coffeeBtn }) addAndMakeVisible (c);
-        cassetteBtn = std::make_unique<eltmultiui::CassetteButton> (proc.multi); cassetteBtn->setTooltip (eltlang::tr ("Magnetofon wielośladowy: nagrywaj gitarę, bas i perkusję na osobne ścieżki, przycinaj, ścisz, normalizuj, zapisz miks do pliku"));
+        cassetteBtn = std::make_unique<eltmultiui::CassetteButton> (proc.multi); cassetteBtn->setTooltip (eltlang::tr ("Magnetofon (dodatek): nagrywaj pomysły i riffy – gitara, bas, perkusja na osobnych ścieżkach, przycinaj, normalizuj, zapisz miks do pliku"));
         cassetteBtn->onClick = [this]
         {
             if (multiWin == nullptr) { multiWin = std::make_unique<eltmultiui::MultiWindow> (proc.multi, &laf); multiWin->centreAroundComponent (this, multiWin->getWidth(), multiWin->getHeight()); }

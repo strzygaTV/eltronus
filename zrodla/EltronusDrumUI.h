@@ -177,7 +177,7 @@ class DrumWindow : public DocumentWindow
 {
 public:
     DrumWindow (eltdrums::Machine& m, bool standalone, LookAndFeel* lf)
-        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 ("\xe2\x84\xa2 \xe2\x80\x93 ") + eltlang::tr ("Automat perkusyjny"), cBg, DocumentWindow::closeButton)
+        : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 (" \xe2\x80\x93 ") + eltlang::tr ("Automat perkusyjny"), cBg, DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); panel = std::make_unique<DrumPanel> (m, standalone); if (lf != nullptr) panel->setLookAndFeel (lf);
         setContentNonOwned (panel.get(), true); setResizable (false, false); setAlwaysOnTop (true);

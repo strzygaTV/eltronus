@@ -87,14 +87,14 @@ static const char* kCoffeeUrl = "https://buycoffee.to/strzygatv";      // dobrow
 static const char* kGreetings = "Specjalne pozdrowienia dla: Kurczak Niszczyciel, Death Reich, Imprecation, Saligia, Torment Christ, Innocent Cry, Xedryles, Beerhead. Salut!";
 static const char* kRightsShort = "© Ron Cyanide / FEKALIA DIABŁA. Licencja GNU GPL 3, otwarty kod.";
 static const char* kRightsFull =
-    "NAPIERDALATOR™ – Eltronus\n"
+    "NAPIERDALATOR Eltronus™\n"
     "Autor: Ron Cyanide / FEKALIA DIABŁA\n\n"
     "© Ron Cyanide / FEKALIA DIABŁA.\n"
     "Program jest bezpłatny i ma otwarty kod: wolno go używać, kopiować, zmieniać i rozdawać dalej na warunkach licencji GNU GPL w wersji 3 (pliki LICENSE i LICENCJA_WARUNKI_DODATKOWE.txt w paczce). Bez żadnej gwarancji.\n\n"
     "Warunki autora, które obowiązują każdego:\n"
     "1. Autor (Ron Cyanide / FEKALIA DIABŁA) i link poniżej muszą zostać w kodzie, w opisie i w tym oknie. Nie wolno ich usuwać.\n"
     "2. Zmieniona wersja musi być wyraźnie oznaczona jako zmieniona: kto i kiedy.\n"
-    "3. NAPIERDALATOR™ jest znakiem towarowym autora (Ron Cyanide / FEKALIA DIABŁA) i pozostaje jego własnością, sam i w każdej nazwie programu, także „NAPIERDALATOR™ Eltronus”. Nazwa i znak nie są objęte licencją. Zmienioną wersję trzeba wydać pod inną nazwą.\n\n"
+    "3. NAPIERDALATOR Eltronus™ jest znakiem towarowym autora (Ron Cyanide / FEKALIA DIABŁA) i pozostaje jego własnością, sam i w każdej nazwie programu, także „NAPIERDALATOR Eltronus™”. Nazwa i znak nie są objęte licencją. Zmienioną wersję trzeba wydać pod inną nazwą.\n\n"
     "Kod źródłowy: https://github.com/strzygaTV/eltronus\n\n"
     "Program i wtyczka będą dalej rozwijane.\n"
     "Podoba się? Zaobserwuj FEKALIA DIABŁA na Facebooku – to najlepsze podziękowanie:\n"
@@ -143,8 +143,8 @@ static void paintModernBackground (Graphics& g, juce::Rectangle<int> area)
     g.setColour (Colour (0xff14151a)); g.fillRoundedRectangle (foot, 8.0f); g.setColour (Colour (0xff2a2c34)); g.drawRoundedRectangle (foot.reduced (0.5f), 8.0f, 1.0f);
     // naglowek glowy: nazwa + model
     g.setColour (Colour (0xfff4f4f6)); g.setFont (Font (FontOptions (30.0f, Font::bold))); g.drawText ("NAPIERDALATOR", 42, 122, 300, 36, Justification::centredLeft);
-    { const Font nf (FontOptions (30.0f, Font::bold)); const int tw = GlyphArrangement::getStringWidthInt (nf, "NAPIERDALATOR"); g.setFont (Font (FontOptions (10.0f, Font::bold))); g.drawText ("TM", 42 + tw + 2, 124, 20, 12, Justification::centredLeft); }
     g.setColour (kModAccent); g.setFont (Font (FontOptions (20.0f, Font::bold))); g.drawText ("ELTRONUS", 308, 128, 150, 28, Justification::centredLeft);
+    { const Font ef (FontOptions (20.0f, Font::bold)); const int tw = GlyphArrangement::getStringWidthInt (ef, "ELTRONUS"); g.setFont (Font (FontOptions (10.0f, Font::bold))); g.drawText ("TM", 308 + tw + 2, 129, 20, 12, Justification::centredLeft); }      // znak towarowy przy Eltronus
     g.setColour (Colour (0xff8e919c)); g.setFont (Font (FontOptions (10.5f, Font::bold))); g.drawText (eltlang::tr ("WZMACNIACZ GITAROWY") + "  •  BY RON CYANIDE / FEKALIA DIABLA", 44, 158, 420, 14, Justification::centredLeft);
     g.setColour (Colour (0xff2a2c34)); g.fillRect (40.0f, 180.0f, 720.0f, 1.0f);
     // maskownica kolumny
@@ -167,7 +167,7 @@ static void paintBackground (Graphics& g, juce::Rectangle<int> area)
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     g.drawImage (bgImage(), area.toFloat());
     { const float k = (float) area.getWidth() / 800.0f; g.setColour (Colour (0xfff2f2f2)); g.setFont (Font (FontOptions (9.5f * k, Font::bold)));               // znak towarowy przy nazwie
-      g.drawText ("TM", juce::Rectangle<float> ((float) area.getX() + 279.0f * k, (float) area.getY() + 129.0f * k, 20.0f * k, 11.0f * k), Justification::centredLeft); }
+      g.drawText ("TM", juce::Rectangle<float> ((float) area.getX() + 439.0f * k, (float) area.getY() + 127.0f * k, 20.0f * k, 11.0f * k), Justification::centredLeft); }
 }
 static void drawKnob3D (Graphics& g, float x, float y, float w, float h, float pos, float a0, float a1)
 {

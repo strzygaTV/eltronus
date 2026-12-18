@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 1.7.3 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
+VERSION 1.7.4 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,12 +19,13 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 1.7.4: naming cleanup – the program is an amp & cabinet simulator with pedalboard; the tape deck is just a bonus add-on (like a looper in a multi-effects unit).
 NEW IN 1.7.3: DISTORTION PLUS pedal retuned for meatier death metal: more low-mid body, a clearer upper-mid growl, a smoother top end, level matched to the other distortion pedals.
 NEW IN 1.7.2: the About window now opens with the author's thanks to his family.
-NEW IN 1.7.1: the multitrack recorder now has an analog skin like the rest of the program: reel-to-reel deck with spinning reels
+NEW IN 1.7.1: the tape deck now has an analog skin like the rest of the program: reel-to-reel deck with spinning reels
 and tape, two moving-needle VU meters, brushed-metal keys, rotary volume and pan knobs, wooden strip. The modern skin keeps the flat look.
 
-NEW IN 1.7.0: MULTITRACK RECORDER. A big "MAGNETOFON" button (top bar) opens a simple multitrack studio: tracks for guitar,
+NEW IN 1.7.0: TAPE DECK (BONUS). A big "MAGNETOFON" button (top bar) opens a simple small tape deck: tracks for guitar,
 bass, drums and "any" (whole mix). Arm a track (R), press record and the plugin's sound is recorded - guitar and bass after the
 amp, drums from the drum machine. Then trim, split, cut out a part, turn a clip down or up, fade in/out, normalize, mute/solo,
 set volume and pan, undo/redo, load an audio file, export the mix to WAV. Projects are saved automatically. The top-left menu
@@ -193,7 +194,7 @@ RIGHTS AND LICENCE
     1. The author (Ron Cyanide / FEKALIA DIABŁA) and the link to his page must stay in the code, the description
        and the "About / rights" window.
     2. A modified version must be clearly marked as modified: by whom and when.
-    3. NAPIERDALATOR™ is a trade mark of the author (Ron Cyanide / FEKALIA DIABŁA) and remains his property, on its own and in every product name, including "NAPIERDALATOR™ Eltronus". The name and the mark are not covered by the licence. A modified version must be released
+    3. NAPIERDALATOR Eltronus™ is a trade mark of the author (Ron Cyanide / FEKALIA DIABŁA) and remains his property, on its own and in every product name, including "NAPIERDALATOR Eltronus™". The name and the mark are not covered by the licence. A modified version must be released
        under a different name.
   THE ONLY OFFICIAL SOURCE of this program is https://github.com/strzygaTV/eltronus
   A file from anywhere else may have been altered and the author is not responsible for it.

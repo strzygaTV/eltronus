@@ -124,7 +124,7 @@ class GateWindow : public DocumentWindow
 {
 public:
     GateWindow (elt::GateSettings& gs, std::function<float()> getThrDb, std::function<void (float)> setThrDb, LookAndFeel* lf)
-        : DocumentWindow (eltlang::tr ("NAPIERDALATOR™ – Bramka szumów"), Colour (0xff121214), DocumentWindow::closeButton)
+        : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Bramka szumów"), Colour (0xff121214), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); auto* p = new GatePanel (gs, std::move (getThrDb), std::move (setThrDb)); if (lf != nullptr) p->setLookAndFeel (lf);
         setContentOwned (p, true); setResizable (false, false); setAlwaysOnTop (true);
