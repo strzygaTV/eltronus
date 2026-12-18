@@ -28,7 +28,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.7.1"
+ #define ELTRONUS_VERSION "1.7.2"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -397,7 +397,7 @@ public:
         fbBtn.setColour (TextButton::buttonColourId, Colour (0xff10224a)); fbBtn.setColour (TextButton::textColourOffId, Colours::white);
         aboutBtn.setButtonText (eltlang::tr ("O wtyczce / prawa"));
         aboutBtn.onClick = [this] { eltsplash::AboutPanel::show (String::fromUTF8 ("NAPIERDALATOR™ – Eltronus (" ELTRONUS_VERSION ")"), eltlang::tr ("Wersja ") + ELTRONUS_VERSION + eltlang::tr (" – wersja stabilna.\n\n") + eltlang::tr (eltskin::kRightsFull) +
-            "\n\n" + eltlang::tr (eltskin::kDedication) + "\n" + eltlang::tr (eltskin::kGreetings), eltlang::tr ("RON CYANIDE\nautor programu"), this); };
+            "\n\n" + eltlang::tr (eltskin::kThanks) + "\n\n" + eltlang::tr (eltskin::kDedication) + "\n" + eltlang::tr (eltskin::kGreetings), eltlang::tr ("RON CYANIDE\nautor programu"), this); };
         coffeeBtn.setButtonText (eltlang::tr ("Postaw kawę autorowi")); coffeeBtn.setTooltip (eltlang::tr ("Program jest i zostanie darmowy. Jeśli Ci się przydał, możesz postawić autorowi kawę – otworzy się strona buycoffee.to w przeglądarce."));
         coffeeBtn.setColour (TextButton::buttonColourId, Colour (0xff1c58c8)); coffeeBtn.setColour (TextButton::textColourOffId, Colours::white);
         coffeeBtn.onClick = [] { URL (eltskin::kCoffeeUrl).launchInDefaultBrowser(); };

@@ -318,6 +318,9 @@ public:
         if (k == KeyPress ('r', 0, 0)) { recB.triggerClick(); return true; } return false;
     }
     void mouseDown (const MouseEvent&) override { grabKeyboardFocus(); }
+    // tryb pokazowy (reklama, testy): reczne ustawienie szpul, wskaznikow i zaznaczenia
+    void setDemo (float phase, float vi, float vo) { demo = true; reelPhase = phase; vuIn = vi; vuOut = vo; timerCallback(); }
+    void demoSelect (int t, int c, int64 a, int64 b) { tl.selT = t; tl.selC = c; tl.selA = a; tl.selB = b; refreshEdit(); }
     void saveIfDirty() { if (m.dirty.load()) { String e; m.saveProject (e); } }
 private:
     void applyLook() { setLookAndFeel (analog() ? static_cast<LookAndFeel*> (&alaf) : extLaf); }
@@ -416,7 +419,7 @@ private:
     void timerCallback() override
     {
         if (lastSkin != eltlang::skin()) { lastSkin = eltlang::skin(); applyLook(); timeL.setFont (Font (FontOptions (analog() ? 26.0f : 22.0f, Font::bold))); timeL.setColour (Label::textColourId, analog() ? Colour (0xff7fe3ff) : cHi); rebuildHeaders(); resized(); repaint(); }
-        { const bool act = m.playing.load() || m.recording.load(); if (act) reelPhase += 0.32f; const float ti = dbToNeedle (m.recLevelMilli.load() * 0.001f), to = act ? dbToNeedle (m.outLevelMilli.load() * 0.001f) : 0.0f; vuIn += (ti - vuIn) * 0.35f; vuOut += (to - vuOut) * 0.35f; if (analog()) repaint (0, 0, getWidth(), 134); }
+        if (! demo) { const bool act = m.playing.load() || m.recording.load(); if (act) reelPhase += 0.32f; const float ti = dbToNeedle (m.recLevelMilli.load() * 0.001f), to = act ? dbToNeedle (m.outLevelMilli.load() * 0.001f) : 0.0f; vuIn += (ti - vuIn) * 0.35f; vuOut += (to - vuOut) * 0.35f; if (analog()) repaint (0, 0, getWidth(), 134); }
         auto p = m.project(); if (lastCount != (int) p->tracks.size()) { if (tl.selT >= (int) p->tracks.size()) tl.selT = tl.selC = -1; rebuildHeaders(); }
         const int v = m.version.load(); if (v != lastVer) { lastVer = v; for (size_t i = 0; i < headers.size() && i < p->tracks.size(); ++i) headers[i]->refresh (p->tracks[i]); if (tl.selC >= 0 && ! clipOk()) { tl.selC = -1; tl.selA = tl.selB = -1; } if (! m.recording.load()) refreshEdit(); syncScroll(); tl.repaint(); projL.setText (m.currentName() + (m.dirty.load() ? " *" : ""), dontSendNotification); }
         const bool pl = m.playing.load(), rc = m.recording.load(); playB.setButtonText (pl ? String::fromUTF8 ("\xe2\x96\xa0") : String::fromUTF8 ("\xe2\x96\xb6")); recB.setColour (TextButton::buttonColourId, Colour (rc ? 0xff3d8bff : 0xff1d4796)); playB.setColour (TextButton::buttonColourId, Colour (pl ? 0xff3d8bff : 0xff1d4796));
@@ -424,7 +427,7 @@ private:
         if (pl || rc) { const int px = tl.xOf (m.pos.load()); if (px > tl.getWidth() - 20 || px < 0) { tl.viewStart = jmax ((int64) 0, m.pos.load() - (int64) (40 * tl.spp())); syncScroll(); } tl.repaint(); }
         if (hintTicks > 0 && --hintTicks == 0) refreshEdit(); repaint (levelR.expanded (2));
     }
-    AnalogLAF alaf; LookAndFeel* extLaf = nullptr; int lastSkin = 0; float reelPhase = 0.0f, vuIn = 0.0f, vuOut = 0.0f; Rectangle<int> timeBox, vuInR, vuOutR; Multitrack& m; Timeline tl; ScrollBar sb; std::vector<std::unique_ptr<Header>> headers; Rectangle<int> area, levelR; int headerX = 0, lastCount = -1, lastVer = -1, hintTicks = 0; bool updating = false;
+    bool demo = false; AnalogLAF alaf; LookAndFeel* extLaf = nullptr; int lastSkin = 0; float reelPhase = 0.0f, vuIn = 0.0f, vuOut = 0.0f; Rectangle<int> timeBox, vuInR, vuOutR; Multitrack& m; Timeline tl; ScrollBar sb; std::vector<std::unique_ptr<Header>> headers; Rectangle<int> area, levelR; int headerX = 0, lastCount = -1, lastVer = -1, hintTicks = 0; bool updating = false;
     TextButton undoB, redoB, homeB, playB, recB, metroB, loopB, addB, fileB, trimB, cutB, splitB, delB, normB; Slider bpmS, zoomS, gainS, fiS, foS; Label timeL, hint, projL, gainL, fiL, foL, zoomL; std::unique_ptr<FileChooser> chooser;
 };
 

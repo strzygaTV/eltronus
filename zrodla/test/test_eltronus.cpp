@@ -107,6 +107,33 @@ static int perfMain()
     }
     return 0;
 }
+static int filmMain (const String& dir)
+{
+    using namespace eltmulti; eltlang::langRef() = eltlang::langEn; const double sr = 48000.0; File d (dir); d.createDirectory(); Random rnd (5);
+    auto synth = [&] (int kind, double secs) { auto a = std::make_shared<Audio>(); const int n = (int) (secs * sr); a->ch[0].assign ((size_t) n, 0.0f); a->ch[1].assign ((size_t) n, 0.0f); float lp = 0;
+        for (int i = 0; i < n; ++i) { const double t = i / sr; float v = 0;
+            if (kind == 0) { const double ph = std::fmod (t, 0.25) / 0.25, env = std::exp (-ph * (t < 4 ? 7.0 : 3.0)); lp += 0.3f * (rnd.nextFloat() * 2 - 1 - lp); const double f = (std::fmod (t, 2.0) < 1.0) ? 82.4 : 98.0; v = (float) ((std::fmod (t * f, 1.0) * 2 - 1) * 0.5 + lp * 0.5) * (float) env * 0.9f; }
+            else if (kind == 1) { const double ph = std::fmod (t, 0.5) / 0.5; v = (float) (std::sin (6.2831853 * 41.2 * t) * std::exp (-ph * 2.0) * 0.8); }
+            else { const double ph = std::fmod (t, 0.5) / 0.5; const bool snare = std::fmod (t, 1.0) >= 0.5; v = snare ? (float) ((rnd.nextFloat() * 2 - 1) * std::exp (-ph * 14.0) * 0.8) : (float) (std::sin (6.2831853 * (50 + 90 * std::exp (-ph * 25.0)) * t) * std::exp (-ph * 9.0) * 0.9); const double h = std::fmod (t, 0.25) / 0.25; v += (float) ((rnd.nextFloat() * 2 - 1) * std::exp (-h * 40.0) * 0.18); }
+            a->ch[0][(size_t) i] = a->ch[1][(size_t) i] = v; }
+        a->finish (1 + kind); return a; };
+    const auto g = synth (0, 14.0), b = synth (1, 14.0), dr = synth (2, 14.0); eltskin::KnobLAF lf; const int fps = 24; const int N = 12 * fps;
+    for (int f = 0; f < N; ++f)
+    {
+        const double t = f / (double) fps; const bool modern = t >= 9.8 && t < 10.6; eltlang::skinRef() = modern ? eltlang::skinModern : eltlang::skinEltronus;
+        Multitrack m; m.prepare (sr, 512); m.newProject ("Death riff"); auto setClip = [&] (int tr, std::shared_ptr<Audio> a, double from, double to) { if (to - from < 0.05) return; Clip c; c.a = a; c.start = (int64) (from * sr); c.off = 0; c.len = (int) ((to - from) * sr); m.editNoUndo ([&] (Project& p) { p.tracks[(size_t) tr].clips.push_back (c); }); };
+        const double recEnd = 6.5, grow = jmin (t, recEnd); setClip (0, g, 0.0, grow); setClip (1, b, 0.0, grow); setClip (2, dr, 0.0, grow);
+        if (t >= 7.9) { m.splitAt (0, 0, (int64) (3.2 * sr)); m.setClipGain (0, 1, 1.5f); m.setClipFades (0, 1, 24000, 48000); m.normalizeClip (2, 0, -1.0f); }
+        const double pos = t < recEnd ? t : recEnd - 0.0 + (t - recEnd) * 0.0; m.pos = (int64) ((t < 8.5 ? pos : jmax (0.0, 1.0 + (t - 8.5))) * sr);
+        m.playing = t < 9.6; if (t < recEnd) { m.setTrack (0, [] (Track& tt) { tt.arm = true; }); m.setTrack (1, [] (Track& tt) { tt.arm = true; }); m.setTrack (2, [] (Track& tt) { tt.arm = true; }); m.recording = true; }
+        m.dirty = false; eltmultiui::MultiPanel mp (m, &lf); mp.setSize (1020, modern ? 660 : 800); const float env = (float) (0.35 + 0.45 * std::abs (std::sin (t * 7.3)) * (0.6 + 0.4 * std::sin (t * 2.1)));
+        mp.setDemo ((float) (t * 7.5), t < recEnd ? env : 0.0f, (t >= recEnd && t < 9.6) ? env : (t < recEnd ? env * 0.85f : 0.0f)); m.recording = false;
+        if (t >= 6.7 && t < 7.9) mp.demoSelect (0, 0, (int64) (1.2 * sr), (int64) (jmin (3.4, 1.2 + (t - 6.7) * 2.4) * sr)); else if (t >= 7.9 && t < 9.0) mp.demoSelect (0, 1, -1, -1);
+        mp.setDemo ((float) (t * 7.5), t < recEnd ? env : 0.0f, (t >= recEnd && t < 9.6) ? env : (t < recEnd ? env * 0.85f : 0.0f));
+        auto im = mp.createComponentSnapshot (mp.getLocalBounds(), true, 2.0f); File o = d.getChildFile ("f" + String (f).paddedLeft ('0', 4) + ".png"); PNGImageFormat png; FileOutputStream os (o); if (os.openedOk()) png.writeImageToStream (im, os);
+    }
+    std::printf ("klatki: %d w %s\n", N, dir.toRawUTF8()); return 0;
+}
 int main (int argc, char** argv)
 {
     std::printf ("rozmiary: procesor %d kB, silnik %d kB\n", (int) (sizeof (EltronusProcessor) / 1024), (int) (sizeof (elt::Engine) / 1024));
@@ -114,6 +141,7 @@ int main (int argc, char** argv)
     eltupd::startupDone() = true;                                                // testy nigdy nie lacza sie z internetem i nie pokazuja pytania o zgode
     eltsplash::Splash::shownOnce() = true;                                       // w testach ekran powitalny nie zaslania zrzutow okna (osobny test nizej)
     if (argc > 1 && String (argv[1]) == "--perf") return perfMain();
+    if (argc > 2 && String (argv[1]) == "--film") return filmMain (argv[2]);
     const double sr = 48000.0; const auto in = guitar (sr, 6.0);
     std::printf ("== 1. IR kolumny = zadana charakterystyka (filtry kolumny i mikrofonu) ==\n");
     for (int cab : { 0, 1, 2, 5, 6, 7, 8, 9, 10 })

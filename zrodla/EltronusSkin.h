@@ -81,6 +81,7 @@ static void paintEltronus (Graphics& g, juce::Rectangle<int> head, juce::Rectang
 static const char* kDedication = "Przede wszystkim dedykuję ten program Sękaczowi – mojemu zajebistemu druhowi i przyjacielowi. Trzymaj się, Bracie, mam nadzieję, że się jeszcze spotkamy. Spotkamy się po tamtej stronie. "
                                  "Ukłon i hołd dla wszystkich ziomali ze starej ekipy z parku z lat 90. Pamięci tych, co odeszli: Sękacz, Praezy, Marek, Brzoza – R.I.P. "
                                  "I dla wszystkich innych, których zapomniałem – tych, co są, i tych, co już odeszli. Ave Ziomy!";
+static const char* kThanks = "W pierwszej kolejności dziękuję mojej ukochanej kobiecie i mojemu synowi – bez Waszego wsparcia ten projekt by nie powstał. Dziękuję Wam, kochani, za wyrozumiałość, cierpliwość i wsparcie.";
 static const char* kFacebookUrl = "https://www.facebook.com/share/1BoDjJRAUF/";
 static const char* kCoffeeUrl = "https://buycoffee.to/strzygatv";      // dobrowolne wsparcie autora (otwiera sie w przegladarce)
 static const char* kGreetings = "Specjalne pozdrowienia dla: Kurczak Niszczyciel, Death Reich, Imprecation, Saligia, Torment Christ, Innocent Cry, Xedryles, Beerhead. Salut!";
