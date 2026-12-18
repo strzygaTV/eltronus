@@ -1,15 +1,15 @@
 # NAPIERDALATOR™ – Eltronus
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.7.2/NAPIERDALATOR_Eltronus_1.7.2.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.7.3/NAPIERDALATOR_Eltronus_1.7.3.zip)**, unpack it and read `README_EN.txt`.
 
 **Wzmacniacz gitarowy do death metalu z automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 1.7.2** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 1.7.3** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.7.2.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.7.2/NAPIERDALATOR_Eltronus_1.7.2.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.7.3.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.7.3/NAPIERDALATOR_Eltronus_1.7.3.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `e1e147c3e061d077047bd1e931eb4b4dae44542048329d46676bce61afc59438`
+Suma kontrolna SHA-256 pliku ZIP: `2dba86c09e8ba35003b384010cb25feb561033f3a206ca08e194ece2d44753be`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -106,6 +106,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **1.7.3** (18.12.2026) – kostka DISTORTION PLUS: mięsistsze brzmienie do death metalu (więcej ciała w niskim środku, wyraźniejszy „warkot”, spokojniejsza góra).
 - **1.7.2** (18.12.2026) – w oknie „O wtyczce” na pierwszym miejscu podziękowania dla najbliższych.
 - **1.7.1** (18.12.2026) – magnetofon wielościeżkowy ma skórkę analogową: magnetofon szpulowy z kręcącymi się szpulami i taśmą, dwa wskaźniki wychyłowe VU, metalowe klawisze, gałki głośności i panoramy, drewniany pasek. Skórka nowoczesna zostaje płaska.
 - **1.7.0** (18.12.2026) – MAGNETOFON WIELOŚCIEŻKOWY: przycisk MAGNETOFON u góry otwiera prosty magnetofon (ścieżki gitara, bas, perkusja i dowolna; nagrywanie z wtyczki, przycinanie, wycinanie, podział, ściszanie, normalizacja, cofnij, wczytanie pliku, eksport do WAV, samoczynny zapis projektu). Menu w lewym górnym rogu nazywa się „Opcje” (EN Options, HU Beállítások, RU Настройки).
