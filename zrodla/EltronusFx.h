@@ -204,7 +204,7 @@ public:
             case pdDist90: osRun (4, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // tania czarna kostka z lat 90.: garb srodka przed przesterem, dwa stopnie obciecia jeden za drugim (drugi niesymetryczny), prosty ton, przyciemniona gora
                     float y = d9F[1].run (d9F[0].run (x[i])); y = d9S1.run (y * d9Gain); y = d9F[2].run (y); y = d9Dc.run (d9S2.run (y * 6.0f + 0.25f));
-                    d9Lp += d9LpA * (y - d9Lp); d9Lp2 += d9LpB * (y - d9Lp2); y = d9Lp * (1.0f - d9Tone) + (y - d9Lp2) * d9Tone * 1.4f; x[i] = d9F[3].run (y) * d9Level;
+                    d9Lp += d9LpA * (y - d9Lp); y = d9Lp + (y - d9Lp) * (0.4f + 1.1f * d9Tone); y = d9F[6].run (d9F[5].run (d9F[4].run (y))); x[i] = d9F[3].run (y) * d9Level;
                 } }); break;
             case pdEq7: for (int i = 0; i < n; ++i) { float y = x[i]; for (auto& b : geF) y = b.run (y); x[i] = y * geLevel; } break;
             case pdNs: for (int i = 0; i < n; ++i)
@@ -462,8 +462,8 @@ private:
           const double lp = jmin (0.45 * fs, (double) rt.lp * (1.3 - 0.06 * dk)); rvF[0].highPass (fs, rt.hp); rvF[1].highPass (fs, rt.hp); rvF[2].lowPass (fs, lp); rvF[3].lowPass (fs, lp); }
         // flanger, phaser, tremolo, super chorus, vibrato
         flBase = 0.0005f + 0.00055f * V (pdFlanger, 0); flDepth = flBase * 0.09f * V (pdFlanger, 1) + 0.0002f * V (pdFlanger, 1); flRate = 0.05f * std::pow (100.0f, V (pdFlanger, 2) * 0.1f); flRes = 0.092f * V (pdFlanger, 3);
-        d9F[0].highPass (fsD, 120.0); d9F[1].peak (fsD, 1000.0, 8.0, 0.7); d9F[2].highPass (fsD, 160.0); d9F[3].lowPass (fsD, 6200.0); d9Gain = 6.0f * std::pow (60.0f, V (pdDist90, 2) * 0.1f);
-        d9LpA = lpA (650.0f, srD); d9LpB = lpA (1900.0f, srD); d9Tone = 0.1f * V (pdDist90, 1); d9Level = dB ((V (pdDist90, 0) - 5.0f) * 3.0f - 11.0f);
+        d9F[0].highPass (fsD, 120.0); d9F[1].peak (fsD, 1000.0, 8.0, 0.7); d9F[2].highPass (fsD, 160.0); d9F[3].lowPass (fsD, 6200.0); d9F[4].peak (fsD, 650.0, 4.5, 0.8); d9F[5].peak (fsD, 1800.0, 3.0, 1.0); d9F[6].peak (fsD, 3300.0, 2.5, 0.8); d9Gain = 6.0f * std::pow (60.0f, V (pdDist90, 2) * 0.1f);
+        d9LpA = lpA (1100.0f, srD); d9LpB = lpA (1900.0f, srD); d9Tone = 0.1f * V (pdDist90, 1); d9Level = dB ((V (pdDist90, 0) - 5.0f) * 3.0f - 18.0f);
         f9Base = 0.0006f + 0.0006f * V (pdFlang90, 1); f9Depth = 0.0004f * V (pdFlang90, 2) + f9Base * 0.06f * V (pdFlang90, 2); f9Rate = 0.06f * std::pow (120.0f, V (pdFlang90, 3) * 0.1f); f9Res = 0.096f * V (pdFlang90, 0); f9LpA = lpA (5200.0f, sr);
         phRate = 0.05f * std::pow (160.0f, V (pdPhaser, 0) * 0.1f); phSpan = 1.5f + 1.6f * V (pdPhaser, 1); phMix = 1.0f; phRes = 0.085f * V (pdPhaser, 2);
         trRate = std::pow (15.0f, V (pdTrem, 0) * 0.1f); trDepth = 0.1f * V (pdTrem, 1); trK = 1.0f + 1.5f * V (pdTrem, 2); trKn = 1.0f / std::tanh (trK);
@@ -487,7 +487,7 @@ private:
     float wpLp = 0, wpBp = 0, wpPos = 0.5f, wpTarget = 0.5f, wpSmooth = 0.002f, wpLo = 360, wpRatio = 6, wpDamp = 0.2f, wpBpGain = 1, wpLevel = 1;
     float awEnv = 0, awLp = 0, awBp = 0, awAtk = 0.9f, awRel = 0.999f, awSens = 30, awBase = 400, awMax = 3500, awDamp = 0.2f, awOut = 1, sgEnv = 0, sgG = 1, sgThr = 0.01f, sgRel = 0.999f, sgFall = 0.01f, sgStep = 0.0001f; bool sgArmed = false;
     float hPh = 0, hInc = 0, hWin = 2000, hMix = 1, hLevel = 1, hLp = 0, hLpA = 0.5f;
-    BQ d9F[4]; Sat d9S1, d9S2; Dc d9Dc; DL f9[2]; float d9Gain = 50, d9Lp = 0, d9Lp2 = 0, d9LpA = 0.1f, d9LpB = 0.2f, d9Tone = 0.5f, d9Level = 0.3f, f9Lfo = 0, f9Base = 0.002f, f9Depth = 0.002f, f9Rate = 0.3f, f9Res = 0.5f, f9LpA = 0.5f, f9Lp[2] {};
+    BQ d9F[7]; Sat d9S1, d9S2; Dc d9Dc; DL f9[2]; float d9Gain = 50, d9Lp = 0, d9Lp2 = 0, d9LpA = 0.1f, d9LpB = 0.2f, d9Tone = 0.5f, d9Level = 0.3f, f9Lfo = 0, f9Base = 0.002f, f9Depth = 0.002f, f9Rate = 0.3f, f9Res = 0.5f, f9LpA = 0.5f, f9Lp[2] {};
     float flLfo = 0, flBase = 0.002f, flDepth = 0.002f, flRate = 0.3f, flRes = 0.5f, flFb[2] {}, phLfo = 0, phRate = 0.5f, phSpan = 10, phMix = 1, phRes = 0.3f, phZ[2][4] {}, phFb[2] {};
     float trLfo = 0, trRate = 5, trDepth = 0.6f, trK = 1, trKn = 1.3f, scLfo = 0, scRate = 0.6f, scDepth = 0.002f, scLp[2] {}, scLpA = 0.5f, scMix = 0.5f, vbLfo = 0, vbRate = 5, vbDepth = 0.001f;
     float tpWow = 0, tpTime = 0.17f, tpFb = 0.4f, tpMix = 0.3f, tpRev = 0.07f, tpLp[2] {}, tpLpA = 0.3f;

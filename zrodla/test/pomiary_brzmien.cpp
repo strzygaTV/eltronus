@@ -116,6 +116,35 @@ int main (int argc, char** argv)
         }
         std::printf ("NAJWIEKSZA ROZNICA (bas): %.2f dB\n", worst); SR = 48000.0; return 0;
     }
+    if (argc >= 2 && String (argv[1]) == "--d90")                                      // --d90: pasma 1/2 oktawy kostki DISTORTION PLUS na tle innych kostek przesterowych (riff z dolnych strun, 48 kHz)
+    {
+        const double edges[17] = { 40, 80, 120, 180, 250, 350, 500, 700, 1000, 1400, 2000, 2800, 4000, 5600, 8000, 11000, 16000 };
+        SR = 48000.0; const int n = (int) (SR * 3.0); std::vector<float> x ((size_t) ((n + 511) / 512 * 512), 0.0f);
+        for (int note = 0; note < 6; ++note)
+        {
+            const double t0 = 0.1 + note * 0.45, tau = 0.3; const int i0 = (int) std::lround (t0 * SR);
+            for (double f0 : { 82.4, 123.5, 164.8 }) for (int k = 1; k * f0 < 5000.0; ++k)
+            {
+                const double a = 0.12 / std::pow ((double) k, 1.2), w = 2.0 * MathConstants<double>::pi * k * f0, tk = tau / (1.0 + 0.03 * k); const int len = (int) (jmin (0.44, tk * 9.0) * SR);
+                for (int i = 0; i < len && i0 + i < n; ++i) { const double t = (double) i / SR; x[(size_t) (i0 + i)] += (float) (a * std::sin (w * t) * std::exp (-t / tk) * jmin (1.0, t * 800.0)); }
+            }
+        }
+        std::printf ("pasma (Hz):          "); for (int b = 0; b < 16; ++b) std::printf (" %5.0f", edges[b]); std::printf ("\n");
+        struct V { int pd; float k[4]; const char* nm; };
+        std::vector<V> vs = { { (int) eltfx::pdDist90, { 5, 5, 8, 0 }, "DIST90 domyslna" }, { (int) eltfx::pdMetal, { 5, 5, 5, 5 }, "METAL ref" }, { (int) eltfx::pdDist, { 5, 5, 5, 5 }, "DIST ref" }, { (int) eltfx::pdSaw, { 5, 5, 5, 5 }, "SAW ref" } };
+        for (auto& v : vs)
+        {
+            eltfx::Settings st; eltfx::Board bd; bd.prepare (SR); st.setOn (v.pd, true); for (int q = 0; q < 4; ++q) if (q < eltfx::kPedals[v.pd].nKnobs) st.set (v.pd, q, v.k[q]);
+            std::vector<float> l = x, r = x;
+            for (size_t o = 0; o < l.size(); o += 512) { const int m = (int) jmin ((size_t) 512, l.size() - o); bd.processPre (l.data() + o, m, st); std::copy (l.data() + o, l.data() + o + m, r.data() + o); bd.processPost (l.data() + o, r.data() + o, m, st); }
+            int order = 17; dsp::FFT f (order); std::vector<float> w ((size_t) (2 << order), 0.0f); for (int i = 0; i < (1 << order) && 2400 + i < (int) l.size(); ++i) w[(size_t) i] = l[(size_t) (2400 + i)];
+            f.performFrequencyOnlyForwardTransform (w.data()); double bnd[16] {}, tot = 0; const double bw = SR / (double) (1 << order);
+            for (int i = 1; i < (1 << order) / 2; ++i) { const double fr = i * bw, pw = (double) w[(size_t) i] * w[(size_t) i]; tot += pw; for (int b = 0; b < 16; ++b) if (fr >= edges[b] && fr < edges[b + 1]) bnd[b] += pw; }
+            double ss = 0, pk = 0; for (auto q : l) { ss += (double) q * q; pk = jmax (pk, (double) std::abs (q)); }
+            std::printf ("%-18s", v.nm); for (int b = 0; b < 16; ++b) std::printf (" %5.1f", 10 * std::log10 (bnd[b] / tot + 1e-30)); std::printf ("   rms %.1f dB, szczyt %.1f dB\n", 10 * std::log10 (ss / l.size() + 1e-20), 20 * std::log10 (pk + 1e-9));
+        }
+        return 0;
+    }
     if (argc >= 2 && String (argv[1]) == "--kostki")                                  // --kostki: kazda kostka osobno przy 44,1/96/192 kHz wzgledem 48 kHz (pasma) + aliasing kostek przesterowych przy 48 kHz
     {
         const double rates[4] = { 48000.0, 44100.0, 96000.0, 192000.0 }; const double edges[9] = { 0, 80, 250, 800, 2500, 5000, 8000, 12000, 20000 };

@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 1.7.2 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
+VERSION 1.7.3 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,7 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 1.7.3: DISTORTION PLUS pedal retuned for meatier death metal: more low-mid body, a clearer upper-mid growl, a smoother top end, level matched to the other distortion pedals.
 NEW IN 1.7.2: the About window now opens with the author's thanks to his family.
 NEW IN 1.7.1: the multitrack recorder now has an analog skin like the rest of the program: reel-to-reel deck with spinning reels
 and tape, two moving-needle VU meters, brushed-metal keys, rotary volume and pan knobs, wooden strip. The modern skin keeps the flat look.
