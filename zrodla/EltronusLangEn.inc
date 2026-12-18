@@ -494,3 +494,4 @@
 { "Nie udało się odczytać tego pliku dźwiękowego.", "Could not read this audio file." },
 { "Plik dźwiękowy jest za duży (ponad 700 MB).", "The audio file is too large (over 700 MB)." },
 { "Plik dźwiękowy jest za długi (ponad godzina).", "The audio file is too long (over an hour)." },
+{ "Wejście dźwięku", "Fade in" },

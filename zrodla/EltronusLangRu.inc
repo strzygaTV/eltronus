@@ -706,3 +706,4 @@
 { "Nie udało się odczytać tego pliku dźwiękowego.", "Не удалось прочитать этот звуковой файл." },
 { "Plik dźwiękowy jest za duży (ponad 700 MB).", "Звуковой файл слишком большой (более 700 МБ)." },
 { "Plik dźwiękowy jest za długi (ponad godzina).", "Звуковой файл слишком длинный (более часа)." },
+{ "Wejście dźwięku", "Нарастание" },

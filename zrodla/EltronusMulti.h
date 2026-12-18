@@ -112,7 +112,7 @@ class Multitrack
 public:
     // ---- stan dla okna (bezpieczny odczyt z innych watkow)
     std::atomic<bool> playing { false }, recording { false }, loop { false }, metronome { false }, monitorOnly { false };
-    std::atomic<int64> pos { 0 }; std::atomic<int> version { 1 }, recLevelMilli { 0 }; std::atomic<bool> dirty { false };
+    std::atomic<int64> pos { 0 }; std::atomic<int> version { 1 }, recLevelMilli { 0 }, outLevelMilli { 0 }; std::atomic<bool> dirty { false };
     std::atomic<float> clickBpm { 120.0f }; std::atomic<int64> loopStart { 0 }, loopEnd { 0 };
     std::atomic<int> err { 0 };
 
@@ -160,8 +160,9 @@ public:
                 p += m; done += m; if (lp && p >= le) p = ls;
             }
             pos.store (p, std::memory_order_relaxed);
+            float op = 0.0f; for (int i = 0; i < n; ++i) op = jmax (op, std::abs (l[i]), r != nullptr ? std::abs (r[i]) : 0.0f); outLevelMilli.store ((int) (jmin (op, 8.0f) * 1000.0f), std::memory_order_relaxed);
         }
-        else if (play) pos.store (pos.load() + n, std::memory_order_relaxed);
+        else { outLevelMilli.store (0, std::memory_order_relaxed); if (play) pos.store (pos.load() + n, std::memory_order_relaxed); }
     }
 
     // ---- sterowanie (watek wiadomosci)

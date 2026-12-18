@@ -1235,7 +1235,7 @@ int main (int argc, char** argv)
             check (pe > 0.5, "Procesor: odtwarzanie ze sciezek slychac na wyjsciu (" + String (pe, 2) + ")"); ep.multi.stop();
             ep.multi.saveProject (er); MemoryBlock st; ep.getStateInformation (st); EltronusProcessor ep2; ep2.prepareToPlay (48000.0, 512); ep2.setStateInformation (st.getData(), (int) st.getSize()); ep2.multiTimer();
             check (ep2.multi.currentName() == "Test okna 170" && ep2.multi.project()->tracks[0].clips.size() == 1, "Projekt magnetofonu wraca po otwarciu projektu wtyczki");
-            eltskin::KnobLAF lf2; eltmultiui::MultiPanel mp (ep.multi, &lf2); mp.setSize (1020, 660); Thread::sleep (100); auto im = mp.createComponentSnapshot (mp.getLocalBounds(), true, 1.0f); check (im.isValid(), "Okno magnetofonu rysuje sie");
+            eltskin::KnobLAF lf2; eltmultiui::MultiPanel mp (ep.multi, &lf2); mp.setSize (1020, eltmultiui::analog() ? 800 : 660); Thread::sleep (100); auto im = mp.createComponentSnapshot (mp.getLocalBounds(), true, 1.0f); check (im.isValid(), "Okno magnetofonu rysuje sie");
             if (argc > 12) { File o (argv[12]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); }
             ep.multi.finishNow(); Multitrack::root().getChildFile ("Test okna 170").deleteRecursively();
         }

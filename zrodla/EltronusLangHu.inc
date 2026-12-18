@@ -706,3 +706,4 @@
 { "Nie udało się odczytać tego pliku dźwiękowego.", "Nem sikerült beolvasni ezt a hangfájlt." },
 { "Plik dźwiękowy jest za duży (ponad 700 MB).", "A hangfájl túl nagy (700 MB felett)." },
 { "Plik dźwiękowy jest za długi (ponad godzina).", "A hangfájl túl hosszú (egy óránál több)." },
+{ "Wejście dźwięku", "Felfutás" },
