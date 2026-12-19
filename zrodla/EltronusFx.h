@@ -400,8 +400,10 @@ private:
     struct Dc { float x1 = 0, y1 = 0, r = 0.9995f; float run (float x) { const float y = x - x1 + r * y1; x1 = x; y1 = y; return y; } };   // r = 0,9995 przy 48 kHz (ok. 4 Hz)
     struct DL { std::vector<float> b; int w = 0; void prep (double n) { b.assign ((size_t) jmax (16.0, n) + 8, 0.0f); w = 0; } void clear() { std::fill (b.begin(), b.end(), 0.0f); w = 0; } int size() const { return (int) b.size(); }
                 void push (float x) { b[(size_t) w] = x; if (++w >= (int) b.size()) w = 0; }
-                float tap (float d) const { const int sz = (int) b.size(); d = jlimit (1.0f, (float) sz - 3.0f, d); float rp = (float) w - d; if (rp < 0.0f) rp += (float) sz; const int i0 = (int) rp; const float fr = rp - (float) i0;
-                                            return b[(size_t) (i0 % sz)] * (1.0f - fr) + b[(size_t) ((i0 + 1) % sz)] * fr; } };
+                float tap (float d) const { const int sz = (int) b.size(); d = jlimit (2.0f, (float) sz - 4.0f, d); float rp = (float) w - d; if (rp < 0.0f) rp += (float) sz; const int i0 = (int) rp; const float fr = rp - (float) i0;
+                                            // interpolacja szescienna (Catmull-Rom): liniowa tlumila gore przy kazdym odczycie (echo, chorus, flanger tracily blask)
+                                            const float pm = b[(size_t) ((i0 + sz - 1) % sz)], p0 = b[(size_t) (i0 % sz)], p1 = b[(size_t) ((i0 + 1) % sz)], p2 = b[(size_t) ((i0 + 2) % sz)];
+                                            return p0 + 0.5f * fr * (p1 - pm + fr * (2.0f * pm - 5.0f * p0 + 4.0f * p1 - p2 + fr * (3.0f * (p0 - p1) + p2 - pm))); } };
     static constexpr int kOsChunk = 1024;
     template <class Fn> void osRun (int slot, float* x, int n, Fn&& fn)                     // kostka przesterowa w gestszym probkowaniu (osF razy), potem z powrotem
     {
