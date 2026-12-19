@@ -56,6 +56,13 @@ static const Preset kPresets[] = {
     { "STYL: ciężki death/doom", 4, 8.5f, 7.5f, 6.0f, 6.0f, 5.0f, 3.9f, 3.0f, 4.5f, 8, 2, 1, 3.0f, 5.0f, 1.5f, 8.0f, 2.5f, 7.0f, 0 },
     { "STYL: nisko i potężnie", 3, 8.5f, 7.0f, 4.0f, 6.0f, 6.0f, 4.1f, 4.0f, 6.5f, 8, 1, 2, 4.5f, 4.5f, 1.0f, 7.5f, 3.0f, 7.0f, 2 },
     { "STYL: techniczny, precyzyjny", 6, 8.0f, 6.5f, 5.0f, 6.5f, 6.5f, 4.0f, 4.5f, 8.0f, 10, 1, 2, 3.0f, 4.0f, 0.5f, 7.0f, 3.5f, 8.0f, 2 },
+    // ---- STONER: ciezkie, ciepłe, luzne brzmienia (fuzz/lampa lat 70., duzo dolu, ciemna gora, mala bramka, tight nisko) - wlasne interpretacje, nie kopie sprzetu
+    { "STONER – gruby fuzzowy walec", 2, 8.0f, 7.5f, 5.5f, 4.5f, 3.5f, 4.9f, 2.0f, 1.5f, 6, 3, 2, 3.5f, 5.0f, 1.5f, 7.0f, 1.5f, 6.5f, 0 },
+    { "STONER – lampa lat 70., ciepły crunch", 1, 6.5f, 6.5f, 6.5f, 5.5f, 4.5f, 4.8f, 1.0f, 1.0f, 6, 1, 2, 3.0f, 5.0f, 2.0f, 6.0f, 1.5f, 7.5f, 0 },
+    { "STONER – doom, gęsta ściana", 2, 9.0f, 8.5f, 4.5f, 4.0f, 3.0f, 5.1f, 2.5f, 1.0f, 7, 3, 1, 3.5f, 5.0f, 3.0f, 8.0f, 1.5f, 6.0f, 0 },
+    { "STONER – psychodeliczny, jaśniejszy fuzz", 1, 8.0f, 5.5f, 6.0f, 6.5f, 5.5f, 4.6f, 1.0f, 1.0f, 7, 4, 1, 4.0f, 4.0f, 2.5f, 5.0f, 2.0f, 8.5f, 0 },
+    { "STONER – riff, ciasno i soczyście", 2, 7.5f, 6.5f, 6.0f, 5.5f, 5.0f, 4.4f, 2.5f, 3.5f, 0, 2, 1, 3.0f, 5.0f, 1.5f, 6.5f, 2.5f, 7.5f, 0 },
+    { "STONER – solo, pełne i śpiewne", 1, 7.5f, 5.0f, 7.0f, 5.5f, 4.5f, 5.1f, 1.0f, 1.5f, 6, 3, 2, 4.0f, 5.0f, 2.0f, 5.5f, 1.5f, 7.5f, 0 },
     // ---- STAY BRUTAL: najgrubsze brzmienie - ciemny, grobowy walec + uderzenie i czytelnosc NOKAUT-ow, wlasna kolumna
     { "STAY BRUTAL – najgrubsza rzeźnia", 3, 8.8f, 7.5f, 5.0f, 5.5f, 5.0f, 4.4f, 4.0f, 5.5f, 11, 1, 3, 4.5f, 5.0f, 1.5f, 8.5f, 2.5f, 6.5f, 2 } };
 static const int kNumPresets = (int) (sizeof (kPresets) / sizeof (kPresets[0]));

@@ -116,6 +116,17 @@ int main (int argc, char** argv)
         }
         std::printf ("NAJWIEKSZA ROZNICA (bas): %.2f dB\n", worst); SR = 48000.0; return 0;
     }
+    if (argc >= 2 && String (argv[1]) == "--stoner")                                   // --stoner: poziom i pasma presetow STONER na tle presetow referencyjnych (riff, 48 kHz)
+    {
+        const double lo[7] = { 80, 160, 320, 640, 1280, 2560, 5120 };
+        auto show = [&] (const elt::Preset& p) { elt::Engine e; setup (e, p); auto y = run (e, riff (false)); const int a = (int) (SR * 0.2), n = (int) (SR * 4.5);
+            const auto sp = spectrum (y.data() + a, 15); std::printf ("%-46.46s rms %6.1f dB |", p.name, rmsDb (y.data() + a, n));
+            for (int b = 0; b < 7; ++b) { double s = 0; for (size_t i = 0; i < sp.size(); ++i) { const double f = (double) i * SR / (double) (1 << 15); if (f >= lo[b] && f < lo[b] * 2) s += sp[i]; } std::printf (" %5.1f", 10.0 * std::log10 (s + 1e-20)); }
+            std::printf ("\n"); };
+        for (int i : { 11, 13, 15, 22, 28, 31 }) show (elt::kPresets[i]);
+        for (int i = 0; i < elt::kNumPresets; ++i) if (String (elt::kPresets[i].name).startsWith ("STONER")) show (elt::kPresets[i]);
+        return 0;
+    }
     if (argc >= 2 && String (argv[1]) == "--d90")                                      // --d90: pasma 1/2 oktawy kostki DISTORTION PLUS na tle innych kostek przesterowych (riff z dolnych strun, 48 kHz)
     {
         const double edges[17] = { 40, 80, 120, 180, 250, 350, 500, 700, 1000, 1400, 2000, 2800, 4000, 5600, 8000, 11000, 16000 };

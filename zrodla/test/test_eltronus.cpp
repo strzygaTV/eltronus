@@ -288,7 +288,7 @@ int main (int argc, char** argv)
 
     std::printf ("\n== 7. Presety jako programy wtyczki, zapis/odczyt stanu, wlasne presety ==\n");
     {
-        EltronusProcessor p; check (p.getNumPrograms() == 51, "51 gotowych brzmien (19 klasycznych + 8 NOKAUT + 14 STYLE + STAY BRUTAL + 9 BAS): " + String (p.getNumPrograms()));
+        EltronusProcessor p; check (p.getNumPrograms() == 57, "57 gotowych brzmien (19 klasycznych + 8 NOKAUT + 14 STYLE + 6 STONER + STAY BRUTAL + 9 BAS): " + String (p.getNumPrograms()));
         p.setCurrentProgram (5); check ((int) p.apvts.getRawParameterValue ("model")->load() == 5 && (int) p.apvts.getRawParameterValue ("cab")->load() == 5, "Program 6 = Eltronus (model Eltronus, kolumna Eltronus 60/Tonsil)");
         p.setCurrentProgram (22); p.setParam ("gain", 3.3f);
         MemoryBlock mb; p.getStateInformation (mb);
@@ -313,7 +313,7 @@ int main (int argc, char** argv)
             check (inst != nullptr, "Instancja wtyczki utworzona " + err);
             if (inst)
             {
-                check (inst->getNumPrograms() == 51 && inst->getProgramName (19).startsWith ("NOKAUT"), "Host widzi 51 presetow, np. " + inst->getProgramName (19));
+                check (inst->getNumPrograms() == 57 && inst->getProgramName (19).startsWith ("NOKAUT"), "Host widzi 57 presetow, np. " + inst->getProgramName (19));
                 check (inst->getParameters().size() >= 19, "Host widzi " + String (inst->getParameters().size()) + " parametrow do automatyki");
                 inst->setCurrentProgram (19); inst->prepareToPlay (sr, 512); Thread::sleep (400);
                 AudioBuffer<float> b (2, in.getNumSamples()); b.copyFrom (0, 0, in, 0, 0, in.getNumSamples()); b.copyFrom (1, 0, in, 0, 0, in.getNumSamples()); MidiBuffer mb;

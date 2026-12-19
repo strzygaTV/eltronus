@@ -191,8 +191,8 @@ private:
             int d = type == 0 ? (int) (roomR[i] * (inf.mfp / 343.0f) * (float) fs) : (int) (plateMs[i] * 0.001f * (float) fs);
             d = nearPrime (std::max (type == 0 ? 90 : 60, d)); d = std::min (d, lineMask - 40); len[i] = d; sumD += (float) d;
         }
-        const float c4 = std::cos (2.0f * 3.14159265f * 4000.0f / (float) fs), pl = std::exp (-2.0f * 3.14159265f * 300.0f / (float) fs);
-        const float rtLF = inf.rt[0], rtM = inf.rt[1], rtHF = std::sqrt (inf.rt[2] * inf.rt[3]);
+        const float c4 = std::cos (2.0f * 3.14159265f * 8000.0f / (float) fs), pl = std::exp (-2.0f * 3.14159265f * 300.0f / (float) fs);
+        const float rtLF = inf.rt[0], rtM = inf.rt[1], rtHF = inf.rt[3];
         for (int i = 0; i < 8; ++i)
         {
             const float D = (float) len[i] / (float) fs;
@@ -270,7 +270,8 @@ private:
                 {
                     float rd = (float) len[k] + md * std::sin (ph[k]); ph[k] += dph[k]; if (ph[k] > 6.2831853f) ph[k] -= 6.2831853f;
                     rd = std::max (2.0f, rd); const int ri = (int) rd; const float fr = rd - (float) ri;
-                    v[k] = line[k][(size_t) ((lineW - ri) & lineMask)] * (1.0f - fr) + line[k][(size_t) ((lineW - ri - 1) & lineMask)] * fr;
+                    const float am = line[k][(size_t) ((lineW - ri + 1) & lineMask)], a0 = line[k][(size_t) ((lineW - ri) & lineMask)], a1 = line[k][(size_t) ((lineW - ri - 1) & lineMask)], a2 = line[k][(size_t) ((lineW - ri - 2) & lineMask)];
+                    v[k] = a0 + 0.5f * fr * (a1 - am + fr * (2.0f * am - 5.0f * a0 + 4.0f * a1 - a2 + fr * (3.0f * (a0 - a1) + a2 - am)));      // interpolacja szescienna (Catmull-Rom): liniowa tlumila gore przy kazdym obiegu petli
                 }
                 float y[8], sum = 0.0f;
                 for (int k = 0; k < 8; ++k)
