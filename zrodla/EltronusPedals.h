@@ -59,6 +59,7 @@ public:
             }
         }
         resetBtn.setButtonText (eltlang::tr ("Wyłącz wszystkie")); resetBtn.onClick = [this] { for (int p = 0; p < eltfx::pdCount; ++p) s.setOn (p, false); repaint(); }; addAndMakeVisible (resetBtn);
+        skinBtn.setButtonText (eltlang::tr (eltlang::pedSkinRef() ? "Kostki: butikowe" : "Kostki: normalne")); skinBtn.onClick = [this] { eltlang::pedSkinRef() = 1 - eltlang::pedSkinRef(); eltlang::save(); skinBtn.setButtonText (eltlang::tr (eltlang::pedSkinRef() ? "Kostki: butikowe" : "Kostki: normalne")); applyKnobSkin(); repaint(); }; addAndMakeVisible (skinBtn); applyKnobSkin();
         pull(); relayout(); startTimerHz (20);
     }
     static constexpr int W = 128, H = 240, GAP = 10, X0 = 16, COLS = 6, TOP = 72, SEC = 26;
@@ -106,10 +107,12 @@ public:
             }
             const bool fixed = e.kind != 0; const bool on = fixed ? true : s.on[e.pedal].load();
             const Colour body = e.kind == 2 ? Colour (0xff1a1a1c) : (fixed ? Colour (0xff4a4d57) : Colour (eltfx::kPedals[e.pedal].colour)).withMultipliedBrightness (on ? 1.0f : 0.5f);
-            const Colour ink = body.getPerceivedBrightness() > 0.6f ? Colour (0xff141414) : Colours::white;
             g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (3.0f, 4.0f), 10.0f);
-            g.setGradientFill (ColourGradient (body.brighter (0.15f), r.getX(), r.getY(), body.darker (0.4f), r.getX(), r.getBottom(), false)); g.fillRoundedRectangle (r, 10.0f);
-            g.setColour (Colours::white.withAlpha (0.25f)); g.drawRoundedRectangle (r.reduced (1.0f), 10.0f, 1.5f);
+            const bool bout = eltlang::pedSkinRef() == 1 && ! (e.kind == 0 && eltfx::isRetro90 (e.pedal));
+            Colour ink = body.getPerceivedBrightness() > 0.6f ? Colour (0xff141414) : Colours::white;
+            if (bout) ink = paintBoutique (g, r, e.kind == 0 ? e.pedal : e.kind + 20, e.kind == 0 ? eltfx::kPedals[e.pedal].colour : 0xff3a4a6a, on, e.kind == 0 ? e.pedal : e.kind + 3);
+            else { g.setGradientFill (ColourGradient (body.brighter (0.15f), r.getX(), r.getY(), body.darker (0.4f), r.getX(), r.getBottom(), false)); g.fillRoundedRectangle (r, 10.0f);
+                   g.setColour (Colours::white.withAlpha (0.25f)); g.drawRoundedRectangle (r.reduced (1.0f), 10.0f, 1.5f); }
             const String title = e.kind == 1 ? eltlang::tr ("BRAMKA") : e.kind == 2 ? eltlang::tr ("WZMACNIACZ") : e.kind == 3 ? eltlang::tr ("KOREKTOR") : eltlang::tr (eltfx::kPedals[e.pedal].name);
             const bool retro = e.kind == 0 && eltfx::isRetro90 (e.pedal);
             g.setColour (ink); g.setFont (Font (FontOptions (13.0f, Font::bold))); if (! retro) g.drawFittedText (title, e.r.withTrimmedTop (23).withHeight (20).reduced (4, 0), Justification::centred, 1, 0.7f);
@@ -155,7 +158,8 @@ public:
             if (e.pedal == eltfx::pdLimiter && on) { const float gr = shownGr; g.setColour (Colours::white); g.setFont (Font (FontOptions (10.5f, Font::bold))); g.drawText (gr < -0.3f ? eltlang::tr ("tłumi ") + String (gr, 1) + " dB" : eltlang::tr ("nie tłumi"), e.r.withTrimmedTop (H - 14).withHeight (12), Justification::centred); }
         }
     }
-    void resized() override { resetBtn.setBounds (getWidth() - 176, 8, 160, 24); }
+    void resized() override { resetBtn.setBounds (getWidth() - 176, 8, 160, 24); skinBtn.setBounds (getWidth() - 352, 8, 168, 24); }
+    void applyKnobSkin() { for (int p = 0; p < eltfx::pdCount; ++p) for (int k = 0; k < eltfx::kPedals[p].nKnobs; ++k) { if (eltfx::isRetro90 (p)) continue; knob[p][k].setLookAndFeel (eltlang::pedSkinRef() == 1 ? &capCream : nullptr); knob[p][k].repaint(); } }
     void mouseDown (const MouseEvent& ev) override
     {
         for (const auto& e : sl)
@@ -179,6 +183,36 @@ public:
             }
             if (p.y > H - 84) { s.setOn (e.pedal, ! s.on[e.pedal].load()); repaint(); return; }
         }
+    }
+    // ---- SKORKA 2: butikowe obudowy kostek (kazda kostka inna: szczotkowany aluminiowy, mlotkowany, kremowy vintage, tweed, karbon, sunburst, kropki, pionowe paski).
+    //      Kolory bez czerwieni (czerwien kostki przechodzi na granat); mosiezne wkrety, zlota ramka, kapitaliki.
+    static Colour boutiqueBase (int pedal, juce::uint32 argb)
+    {
+        float h, sat, v; Colour (argb).getHSB (h, sat, v); if (h < 0.07f || h > 0.93f) h = 0.62f;
+        static const float sats[8] = { 0.35f, 0.45f, 0.18f, 0.40f, 0.20f, 0.50f, 0.42f, 0.30f }, vals[8] = { 0.62f, 0.50f, 0.88f, 0.58f, 0.22f, 0.55f, 0.60f, 0.48f };
+        return Colour::fromHSV (h, sats[pedal & 7], vals[pedal & 7], 1.0f);
+    }
+    static Colour paintBoutique (Graphics& g, juce::Rectangle<float> r, int pedal, juce::uint32 argb, bool on, int variant)
+    {
+        const int v = variant & 7; Colour body = boutiqueBase (v, argb).withMultipliedBrightness (on ? 1.0f : 0.6f);
+        g.setGradientFill (ColourGradient (body.brighter (0.25f), r.getX(), r.getY(), body.darker (0.45f), r.getRight(), r.getBottom(), false)); g.fillRoundedRectangle (r, 14.0f);
+        Graphics::ScopedSaveState ss (g); Path clip; clip.addRoundedRectangle (r, 14.0f); g.reduceClipRegion (clip);
+        const float x = r.getX(), y = r.getY(), w = r.getWidth(), hgt = r.getHeight(); Random rnd (pedal * 977 + 13);
+        switch (v)
+        {
+            case 0: for (float yy = y; yy < y + hgt; yy += 2.0f) { g.setColour ((((int) yy / 2) & 1) ? Colour (0x14ffffff) : Colour (0x12000000)); g.fillRect (x, yy, w, 1.0f); } break;                       // szczotkowany
+            case 1: for (int i = 0; i < 520; ++i) { const float px = x + rnd.nextFloat() * w, py = y + rnd.nextFloat() * hgt; g.setColour (Colour (0x22000000)); g.fillEllipse (px, py, 6.0f, 6.0f); g.setColour (Colour (0x1cffffff)); g.fillEllipse (px - 1.0f, py - 1.0f, 4.0f, 4.0f); } break;   // mlotkowany
+            case 2: g.setColour (Colour (0x18503010)); for (float yy = y + 6.0f; yy < y + hgt; yy += 7.0f) g.drawLine (x, yy + std::sin (yy * 0.3f) * 1.5f, x + w, yy + std::cos (yy * 0.2f) * 1.5f, 0.8f); break;   // kremowy, jak stara szlifowana lakierowana deska
+            case 3: g.setColour (Colour (0x22000000)); for (float d = -hgt; d < w; d += 8.0f) g.drawLine (x + d, y, x + d + hgt, y + hgt, 1.4f); g.setColour (Colour (0x16ffffff)); for (float d = -hgt + 4.0f; d < w; d += 8.0f) g.drawLine (x + d + hgt, y, x + d, y + hgt, 1.0f); break;   // tweed
+            case 4: for (float yy = y; yy < y + hgt; yy += 6.0f) for (float xx = x; xx < x + w; xx += 6.0f) { if ((((int) (xx - x) / 6) + ((int) (yy - y) / 6)) & 1) { g.setColour (Colour (0x1affffff)); g.fillRect (xx, yy, 6.0f, 6.0f); } } break;   // karbon
+            case 5: for (int i = 0; i < 70; ++i) { g.setColour (Colour::fromHSV (0.52f + rnd.nextFloat() * 0.2f, 0.4f, 0.9f, 0.22f)); const float s = 1.5f + rnd.nextFloat() * 4.0f; g.fillEllipse (x + rnd.nextFloat() * w, y + rnd.nextFloat() * hgt, s, s); } break;   // malowany w kropki
+            case 6: { ColourGradient sb (body.brighter (0.45f), r.getCentreX(), r.getCentreY() + 20.0f, body.darker (0.7f), r.getX(), r.getY(), true); g.setGradientFill (sb); g.fillRect (r); } break;   // sunburst
+            default: g.setColour (Colour (0x20ffffff)); for (float xx = x + 5.0f; xx < x + w; xx += 6.0f) g.drawLine (xx, y, xx, y + hgt, 1.0f); break;               // pionowe paski
+        }
+        g.setGradientFill (ColourGradient (Colour (0x30ffffff), x, y, Colour (0x00ffffff), x, y + hgt * 0.35f, false)); g.fillRect (r);
+        g.setColour (Colour (0xffc9a85a).withAlpha (on ? 0.95f : 0.6f)); g.drawRoundedRectangle (r.reduced (4.0f), 11.0f, 1.8f); g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (r.reduced (1.0f), 13.0f, 1.2f);
+        for (int k = 0; k < 4; ++k) { const float sx = (k & 1) ? r.getRight() - 12.0f : x + 12.0f, sy = (k & 2) ? r.getBottom() - 12.0f : y + 12.0f; g.setColour (Colour (0xff3a2f18)); g.fillEllipse (sx - 4.5f, sy - 4.5f, 9.0f, 9.0f); g.setGradientFill (ColourGradient (Colour (0xffe8cf8a), sx - 3.0f, sy - 3.0f, Colour (0xff7a6228), sx + 3.0f, sy + 3.0f, false)); g.fillEllipse (sx - 3.5f, sy - 3.5f, 7.0f, 7.0f); g.setColour (Colour (0xff2a2210)); g.drawLine (sx - 2.5f, sy + 1.0f, sx + 2.5f, sy - 1.0f, 1.0f); }
+        return body.getPerceivedBrightness() > 0.55f ? Colour (0xff1c1608) : Colour (0xfff4ecd0);
     }
     void addPedal (int id) { s.setPlaced (id, true); s.setOn (id, true); relayout(); }
     void refresh() { pull(); relayout(); }
@@ -248,8 +282,8 @@ private:
         const float gr = s.limGr.load(); if (std::abs (gr - shownGr) > 0.05f) { shownGr = gr; repaint(); }
     }
     HostRackUI* host = nullptr; int hostSeen = -1; std::unique_ptr<FileChooser> chooser;
-    CapKnobLAF capBlue { Colour (0xffa9b5e2) }, capMint { Colour (0xff80d8b4) };
-    eltfx::Settings& s; Slider knob[eltfx::pdCount][eltfx::kMaxKnobs]; ComboBox typeBox[eltfx::pdCount]; TextButton resetBtn; bool loading = false; int seen = -1, secY[2] { 0, 0 }; float shownGr = 0.0f; std::vector<Slot> sl;
+    CapKnobLAF capBlue { Colour (0xffa9b5e2) }, capMint { Colour (0xff80d8b4) }, capCream { Colour (0xffe9dcb4) };
+    eltfx::Settings& s; Slider knob[eltfx::pdCount][eltfx::kMaxKnobs]; ComboBox typeBox[eltfx::pdCount]; TextButton resetBtn, skinBtn; bool loading = false; int seen = -1, secY[2] { 0, 0 }; float shownGr = 0.0f; std::vector<Slot> sl;
 };
 
 class PedalWindow : public DocumentWindow

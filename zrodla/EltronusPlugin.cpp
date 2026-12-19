@@ -28,7 +28,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.7.5"
+ #define ELTRONUS_VERSION "1.7.6"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -499,7 +499,7 @@ public:
                 if (r == 6) { safe->checkUpdate (true); return; }
                 if (r == 3 || r == 4) { eltlang::skinRef() = r == 4 ? eltlang::skinModern : eltlang::skinEltronus; eltlang::save(); safe->repaint(); return; }
                 const int nl = r == 2 ? eltlang::langEn : r == 8 ? eltlang::langHu : r == 9 ? eltlang::langRu : eltlang::langPl; if (nl == safe->chosenLang) return;
-                safe->chosenLang = nl; { XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", nl); x.setAttribute ("skin", eltlang::skin()); x.writeTo (eltlang::settingsFile()); }      // obowiazuje od nastepnego otwarcia
+                safe->chosenLang = nl; { XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", nl); x.setAttribute ("skin", eltlang::skin()); x.setAttribute ("pedskin", eltlang::pedSkinRef()); x.writeTo (eltlang::settingsFile()); }      // obowiazuje od nastepnego otwarcia
                 AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "NAPIERDALATOR",
                     String::fromUTF8 ("Język zmieni się po ponownym otwarciu okna wtyczki (w osobnym programie: po ponownym uruchomieniu).\n\nThe language will change after you reopen the plugin window (in the standalone program: after restarting it).\n\nA nyelv a bővítmény ablakának újranyitása után változik meg (önálló programban: újraindítás után).\n\nЯзык сменится после повторного открытия окна плагина (в отдельной программе: после перезапуска)."));
             });

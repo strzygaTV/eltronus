@@ -16,6 +16,7 @@ inline int& langRef() { static int l = langPl; return l; }
 inline int& skinRef() { static int s = skinEltronus; return s; }
 inline int lang() { return langRef(); }
 inline int skin() { return skinRef(); }
+inline int& pedSkinRef() { static int s = 0; return s; }                                 // 0 = kostki normalne, 1 = butikowe obudowy
 inline bool& loadedRef() { static bool b = false; return b; }
 inline juce::StringArray& misses() { static juce::StringArray m; return m; }          // (testy) teksty bez tlumaczenia
 
@@ -76,10 +77,10 @@ inline juce::File settingsFile() { return dataDir().getChildFile ("ustawienia.xm
 inline void load()
 {
     if (loadedRef()) return; loadedRef() = true;
-    { const auto e = juce::SystemStats::getEnvironmentVariable ("ELTRONUS_LANG", {}); if (e.isNotEmpty()) { langRef() = e.startsWithIgnoreCase ("en") ? langEn : e.startsWithIgnoreCase ("hu") ? langHu : e.startsWithIgnoreCase ("ru") ? langRu : langPl; skinRef() = juce::SystemStats::getEnvironmentVariable ("ELTRONUS_SKIN", "0").getIntValue() == 1 ? skinModern : skinEltronus; return; } }   // (testy)
-    if (auto x = juce::parseXML (settingsFile())) { langRef() = juce::jlimit (0, kNumLangs - 1, x->getIntAttribute ("lang", langPl)); skinRef() = juce::jlimit (0, 1, x->getIntAttribute ("skin", skinEltronus)); return; }
+    { const auto e = juce::SystemStats::getEnvironmentVariable ("ELTRONUS_LANG", {}); if (e.isNotEmpty()) { langRef() = e.startsWithIgnoreCase ("en") ? langEn : e.startsWithIgnoreCase ("hu") ? langHu : e.startsWithIgnoreCase ("ru") ? langRu : langPl; pedSkinRef() = juce::SystemStats::getEnvironmentVariable ("ELTRONUS_PEDSKIN", "0").getIntValue() != 0 ? 1 : 0; skinRef() = juce::SystemStats::getEnvironmentVariable ("ELTRONUS_SKIN", "0").getIntValue() == 1 ? skinModern : skinEltronus; return; } }   // (testy)
+    if (auto x = juce::parseXML (settingsFile())) { langRef() = juce::jlimit (0, kNumLangs - 1, x->getIntAttribute ("lang", langPl)); skinRef() = juce::jlimit (0, 1, x->getIntAttribute ("skin", skinEltronus)); pedSkinRef() = juce::jlimit (0, 1, x->getIntAttribute ("pedskin", 0)); return; }
     const auto sys = juce::SystemStats::getUserLanguage();                              // pierwsze uruchomienie: jezyk systemu (polski, wegierski, rosyjski; kazdy inny = angielski)
     langRef() = sys.startsWithIgnoreCase ("pl") ? langPl : sys.startsWithIgnoreCase ("hu") ? langHu : sys.startsWithIgnoreCase ("ru") ? langRu : langEn;
 }
-inline void save() { juce::XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", lang()); x.setAttribute ("skin", skin()); x.writeTo (settingsFile()); }
+inline void save() { juce::XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", lang()); x.setAttribute ("skin", skin()); x.setAttribute ("pedskin", pedSkinRef()); x.writeTo (settingsFile()); }
 } // namespace eltlang

@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 1.7.5 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3). Made in Poland.
+VERSION 1.7.6 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,7 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 1.7.6: a second, boutique look for all pedals on the pedalboard (button "Pedals: normal / boutique"): brushed metal, hammered paint, cream vintage, tweed, carbon, sunburst, dots, stripes; brass screws and gold trim.
 NEW IN 1.7.5: 6 new STONER sounds (thick fuzzy roller, 70s tube, doom wall, psychedelic fuzz, riff, lead): warm, loose, lots of low end; levels matched by measurement. Not yet listened to.
 NEW IN 1.7.5: room reverb closer to physics – high frequencies decayed too fast (delay-line interpolation dulled them); fixed and measured. Not yet listened to.
 NEW IN 1.7.4: naming cleanup – the program is an amp & cabinet simulator with pedalboard; the tape deck is just a bonus add-on (like a looper in a multi-effects unit).
@@ -205,4 +206,4 @@ RIGHTS AND LICENCE
   No warranty. Built with JUCE (AGPL 3). ASIO is a trademark and software of Steinberg Media Technologies GmbH.
   VST is a registered trademark of Steinberg Media Technologies GmbH.
   Tone descriptions ("British", "American", "Swedish") only describe a style; the program is not affiliated
-  with any gear maker. Made in Poland.
+  with any gear maker.

@@ -356,6 +356,8 @@
 { "Podbicie", "Boost" },
 { "Sufit", "Plafon" },
 { "Powrót", "Lecsengés" },
+{ "Kostki: normalne", "Pedálok: normál" },
+{ "Kostki: butikowe", "Pedálok: butik" },
 { "Wyłącz wszystkie", "Mindent ki" },
 { "Stopa = włącz / wyłącz.  Strzałki = kolejność.  Gałki: przeciągnij, dwuklik = wartość domyślna.  Sygnał idzie od lewej do prawej.", "Lábkapcsoló = be / ki.  Nyilak = sorrend.  Gombok: húzás, dupla kattintás = alapérték.  A jel balról jobbra halad." },
 { "GITARA  →  PRZED WZMACNIACZEM", "GITÁR  →  ERŐSÍTŐ ELŐTT" },

@@ -356,6 +356,8 @@
 { "Podbicie", "Буст" },
 { "Sufit", "Потолок" },
 { "Powrót", "Затух." },
+{ "Kostki: normalne", "Педали: обычные" },
+{ "Kostki: butikowe", "Педали: бутик" },
 { "Wyłącz wszystkie", "Выключить всё" },
 { "Stopa = włącz / wyłącz.  Strzałki = kolejność.  Gałki: przeciągnij, dwuklik = wartość domyślna.  Sygnał idzie od lewej do prawej.", "Футсвич = вкл. / выкл.  Стрелки = порядок.  Ручки: тянуть, двойной щелчок = по умолчанию.  Сигнал идёт слева направо." },
 { "GITARA  →  PRZED WZMACNIACZEM", "ГИТАРА  →  ДО УСИЛИТЕЛЯ" },
