@@ -6,6 +6,13 @@
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
 #include "NAM/version.h"
+#include "NAM/model_config.h"
+#include "NAM/container.h"
+#include "NAM/sequential.h"
+#include "NAM/convnet.h"
+#include "NAM/lstm.h"
+#include "NAM/linear.h"
+#include "NAM/wavenet/model.h"
 #include <filesystem>
 #include <vector>
 #include <cstring>
@@ -17,10 +24,33 @@ struct Model
     std::unique_ptr<nam::DSP> dsp; std::vector<NAM_SAMPLE> in, out; int maxBlock = 0;
 };
 
+// Architektury NAM rejestruja sie obiektami statycznymi w swoich plikach .cpp. Gdy kod trafia do programu przez biblioteke
+// (tak buduje JUCE wtyczke: SharedCode.lib), linker Windows wyrzuca pliki, do ktorych nikt sie nie odwoluje - i model
+// "SlimmableContainer" itp. nie dawal sie wczytac. Jawne odwolanie tutaj wciaga je zawsze; brakujace dopisujemy sami.
+static void ensureArchitectures()
+{
+    static const bool done = []
+    {
+        auto& r = nam::ConfigParserRegistry::instance();
+        auto add = [&r] (const char* n, nam::ConfigParserFunction f) { if (! r.has (n)) r.registerParser (n, std::move (f)); };
+        add ("WaveNet", nam::wavenet::create_config); add ("LSTM", nam::lstm::create_config); add ("ConvNet", nam::convnet::create_config);
+        add ("Linear", nam::linear::create_config); add ("Sequential", nam::sequential::create_config); add ("SlimmableContainer", nam::container::create_config);
+        return true;
+    }();
+    (void) done;
+}
+static std::string friendlyError (const std::string& e)
+{
+    if (e.find ("No config parser registered for architecture") != std::string::npos)
+        return "NEWER_FORMAT:" + e.substr (e.find_last_of (':') + 1);
+    return e;
+}
+
 std::shared_ptr<Model> load (const std::string& utf8Path, Info& info, std::string& error)
 {
     try
     {
+        ensureArchitectures();
         const std::u8string u8 (reinterpret_cast<const char8_t*> (utf8Path.c_str()));
         auto m = std::make_shared<Model>();
         m->dsp = nam::get_dsp (std::filesystem::path (u8));
@@ -30,7 +60,7 @@ std::shared_ptr<Model> load (const std::string& utf8Path, Info& info, std::strin
         info.hasLoudness = m->dsp->HasLoudness(); info.loudnessDb = info.hasLoudness ? m->dsp->GetLoudness() : 0.0;
         return m;
     }
-    catch (const std::exception& e) { error = e.what(); }
+    catch (const std::exception& e) { error = friendlyError (e.what()); }
     catch (...) { error = "nieznany blad"; }
     return {};
 }

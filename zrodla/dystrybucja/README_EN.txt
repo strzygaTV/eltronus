@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 2.0.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
+VERSION 2.0.1 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,7 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 2.0.1: fix – .nam models in the SlimmableContainer format (and LSTM, ConvNet, Linear, Sequential) failed to load ("No config parser registered"). All model types load now; an unknown format or a damaged file shows a clear message.
 NEW IN 2.0.0 (major update): artificial intelligence (AI) in the sound, OFF by default – everyone decides whether to turn it on. .nam models (neural networks captured from real amps, pedals and full rigs): Options → ".nam model (neural network)…". Load a free .nam file (e.g. from ToneHunt) and the model plays instead of the Eltronus amp – through the Eltronus cabinet, or as a full rig with the cabinet from the model. Gate, pedals, EQ, effects and limiter keep working. Runs on the CPU, live, offline. The model is saved in the project and in user presets. It works wherever the guitar amp plays, including tab playback (not in BASS mode). No models are bundled – you load your own files.
 PRIVACY: the AI runs entirely on your computer and sends nothing; the only internet connection is the update check (GitHub then sees your IP address), which can be turned off under Options → "Language / skin".
 NEW IN 1.7.8: MUTE button in the top bar (plugin and standalone): one click silences the whole output, click again to unmute; smooth, no clicks.

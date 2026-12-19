@@ -530,3 +530,5 @@
 { " kHz – brzmienie będzie trochę inne.", " kHz – the sound will be slightly different." },
 { "NAPIERDALATOR – Model .nam", "NAPIERDALATOR – .nam model" },
 { "Nie udało się wczytać modelu: ", "Could not load the model: " },
+{ "ten model jest w nowszym formacie, którego ta wersja nie obsługuje", "this model uses a newer format that this version does not support" },
+{ "plik jest uszkodzony albo to nie jest model .nam", "the file is damaged or is not a .nam model" },

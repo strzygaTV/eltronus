@@ -47,12 +47,19 @@ public:
     {
         if (! f.existsAsFile() || ! f.hasFileExtension ("nam") || f.getSize() > 64 * 1024 * 1024) { err = eltlang::tr ("to nie jest plik modelu .nam"); return false; }
         eltnamcore::Info inf; std::string e; auto m = eltnamcore::load (f.getFullPathName().toStdString(), inf, e);
-        if (m == nullptr) { err = String::fromUTF8 (e.c_str()); return false; }
+        if (m == nullptr) { err = describeError (String::fromUTF8 (e.c_str())); return false; }
         double sr; { const SpinLock::ScopedLockType sl (lock); sr = hostSr; }
         eltnamcore::reset (*m, sr, kBlock);
         std::shared_ptr<eltnamcore::Model> old;
         { const SpinLock::ScopedLockType sl (lock); old = model; model = m; info = inf; file = f; }
         return true;                                                                           // stary model zwalniany tutaj, nie w watku audio
+    }
+    // Surowy tekst bledu biblioteki -> zrozumialy komunikat (szczegol zostaje w nawiasie)
+    static String describeError (const String& e)
+    {
+        if (e.startsWith ("NEWER_FORMAT:")) return eltlang::tr ("ten model jest w nowszym formacie, którego ta wersja nie obsługuje") + " (" + e.fromFirstOccurrenceOf (":", false, false).trim() + ")";
+        if (e.containsIgnoreCase ("parse") || e.containsIgnoreCase ("json")) return eltlang::tr ("plik jest uszkodzony albo to nie jest model .nam");
+        return e;
     }
     void clear() { std::shared_ptr<eltnamcore::Model> old; const SpinLock::ScopedLockType sl (lock); old = std::move (model); file = File(); }
     bool hasModel() const { const SpinLock::ScopedLockType sl (lock); return model != nullptr; }

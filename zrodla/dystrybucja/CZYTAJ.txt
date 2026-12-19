@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 2.0.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 2.0.1 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -144,6 +144,7 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  2.0.1 (19.12.2026) – poprawka: modele .nam w formacie SlimmableContainer (i LSTM, ConvNet, Linear, Sequential) nie dawały się wczytać („No config parser registered”). Teraz wczytują się wszystkie rodzaje modeli; przy nieznanym formacie albo uszkodzonym pliku pojawia się zrozumiały komunikat.
   2.0.0 (19.12.2026) – DUŻA ZMIANA: sztuczna inteligencja (SI) w brzmieniu, domyślnie WYŁĄCZONA – każdy sam decyduje, czy ją włączyć. Modele .nam (sieci neuronowe nagrane z prawdziwych wzmacniaczy, kostek i całych zestawów): Opcje → „Model .nam (sieć neuronowa)…”. Wczytujesz darmowy plik .nam (np. z serwisu ToneHunt) i model gra zamiast wzmacniacza Eltronusa – przez paczkę Eltronusa albo jako cały zestaw z paczką z modelu. Bramka, kostki, korektor, efekty i limiter działają dalej. Liczy procesor, na żywo, bez internetu. Model zapisuje się w projekcie i w presetach użytkownika. Gra wszędzie, gdzie gra wzmacniacz gitarowy, także przy odtwarzaniu tabulatur (w trybie BAS nie działa). Wtyczka nie dołącza żadnych modeli – wczytujesz własne pliki.
   PRYWATNOŚĆ: SI liczy wszystko na Twoim komputerze i niczego nie wysyła; jedyne połączenie z internetem to sprawdzanie aktualizacji (GitHub widzi wtedy Twój adres IP), które można wyłączyć w Opcje → Język / wygląd.
   1.7.8 (19.12.2026) – przycisk MUTE w górnej belce (wtyczka i osobny program): jedno kliknięcie wycisza całe wyjście, drugie włącza dźwięk; płynnie, bez trzasków.

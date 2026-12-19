@@ -742,3 +742,5 @@
 { " kHz – brzmienie będzie trochę inne.", " kHz – a hang kissé más lesz." },
 { "NAPIERDALATOR – Model .nam", "NAPIERDALATOR – .nam modell" },
 { "Nie udało się wczytać modelu: ", "Nem sikerült betölteni a modellt: " },
+{ "ten model jest w nowszym formacie, którego ta wersja nie obsługuje", "ez a modell újabb formátumú, amelyet ez a verzió nem támogat" },
+{ "plik jest uszkodzony albo to nie jest model .nam", "a fájl sérült, vagy nem .nam modell" },
