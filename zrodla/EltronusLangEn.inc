@@ -212,6 +212,7 @@
 { "Czas", "Time" }, { "Powtórki", "Repeats" }, { "Rozmiar", "Size" }, { "Tłumienie", "Damping" }, { "Podbicie", "Boost" }, { "Sufit", "Ceiling" }, { "Powrót", "Release" },
 { "Kostki: normalne", "Pedals: normal" },
 { "Kostki: butikowe", "Pedals: boutique" },
+{ "Wycisza całe wyjście jednym kliknięciem (ponowne kliknięcie włącza dźwięk)", "Mutes the whole output with one click (click again to unmute)" },
 { "Wyłącz wszystkie", "Switch all off" },
 { "Stopa = włącz / wyłącz.  Strzałki = kolejność.  Gałki: przeciągnij, dwuklik = wartość domyślna.  Sygnał idzie od lewej do prawej.", "Footswitch = on / off.  Arrows = order.  Knobs: drag, double-click = default.  Signal runs left to right." },
 { "GITARA  →  PRZED WZMACNIACZEM", "GUITAR  →  BEFORE THE AMP" }, { "ZA WZMACNIACZEM  →  WYJŚCIE", "AFTER THE AMP  →  OUTPUT" },

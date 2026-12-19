@@ -1193,6 +1193,15 @@ int main (int argc, char** argv)
         }
     }
     {
+        std::printf ("\n== 26. Przycisk MUTE: wyciszenie calego wyjscia ==\n");
+        const double sr = 48000.0; EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 512); p.prepareToPlay (sr, 512); Thread::sleep (150); MidiBuffer mm;
+        auto run = [&] (int blocks) { double rms = 0; for (int k = 0; k < blocks; ++k) { AudioBuffer<float> b (2, 512); for (int i = 0; i < 512; ++i) { const float x = 0.3f * std::sin (6.2831853f * 220.0f * (float) (k * 512 + i) / (float) sr); b.setSample (0, i, x); b.setSample (1, i, x); } p.processBlock (b, mm); if (k == blocks - 1) for (int i = 0; i < 512; ++i) rms += (double) b.getSample (0, i) * b.getSample (0, i); } return std::sqrt (rms / 512); };
+        const double before = run (60); p.muted = true; run (4); const double during = run (4); p.muted = false; run (8); const double after = run (8);
+        check (before > 1.0e-3, "bez mute: jest dzwiek (" + String (before, 4) + ")");
+        check (during < 1.0e-6, "po MUTE: cisza (" + String (during, 8) + ")");
+        check (after > 0.5 * before, "po ponownym kliknieciu: dzwiek wraca (" + String (after, 4) + ")");
+    }
+    {
         std::printf ("\n== 25. Magnetofon wielosladowy 1.7.0: nagrywanie, miks, edycja, zapis ==\n");
         using namespace eltmulti; Multitrack m; m.prepare (48000.0, 512);
         check (m.project()->tracks.size() == 3 && ! m.canRecord(), "Nowy magnetofon: 3 sciezki (gitara, bas, perkusja), nic nie uzbrojone");

@@ -28,7 +28,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.7.7"
+ #define ELTRONUS_VERSION "1.7.8"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -238,10 +238,18 @@ public:
             for (int i = 0; i < n; ++i) { mDL[(size_t) i] = l[i] - mIL[(size_t) i]; mDR[(size_t) i] = (r != nullptr ? r[i] : l[i]) - mIR[(size_t) i]; }
             multi.process (l, r, mIL.data(), r != nullptr ? mIR.data() : nullptr, mDL.data(), r != nullptr ? mDR.data() : nullptr, n);
         }
+        {   // MUTE: jedno klikniecie wycisza cale wyjscie (plynnie, ok. 8 ms, bez trzaskow); stan nie jest zapisywany w projekcie
+            const float tg = muted.load (std::memory_order_relaxed) ? 0.0f : 1.0f; const float step = 1.0f / (0.008f * (float) jmax (8000.0, getSampleRate()));
+            if (muteG != tg || tg == 0.0f)
+            {
+                for (int i = 0; i < n; ++i) { if (muteG < tg) muteG = jmin (tg, muteG + step); else if (muteG > tg) muteG = jmax (tg, muteG - step); for (int c = 0; c < jmin (2, outCh); ++c) b.getWritePointer (c)[i] *= muteG; }
+            }
+        }
         { const float pk = b.getMagnitude (0, 0, n); if (pk > outPeak.load (std::memory_order_relaxed)) outPeak.store (pk, std::memory_order_relaxed); }
         for (int c = 2; c < outCh; ++c) b.clear (c, 0, n);
     }
 
+    std::atomic<bool> muted { false }; float muteG = 1.0f;                       // przycisk MUTE (wyciszenie wyjscia)
     std::atomic<int> micMask { 1 };                                              // ktore mikrofony stoja przy paczce (bity jak w elt::CabSettings::mics); zapis w stanie wtyczki
     elt::CabSettings cabSettings() const
     {
@@ -441,6 +449,10 @@ public:
             tunerWin->setVisible (true); tunerWin->toFront (true);
         };
         addAndMakeVisible (tunerBtn);
+        muteBtn.setButtonText ("MUTE"); muteBtn.setTooltip (eltlang::tr ("Wycisza całe wyjście jednym kliknięciem (ponowne kliknięcie włącza dźwięk)"));
+        muteBtn.setClickingTogglesState (true); muteBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e)); muteBtn.setColour (TextButton::buttonOnColourId, Colour (0xff3d8bff)); muteBtn.setColour (TextButton::textColourOnId, Colours::white);
+        muteBtn.setToggleState (proc.muted.load(), dontSendNotification); muteBtn.onClick = [this] { proc.muted = muteBtn.getToggleState(); };
+        addAndMakeVisible (muteBtn);
         gateBtn.setButtonText (eltlang::tr ("Bramka")); gateBtn.setTooltip (eltlang::tr ("Bramka szumów z pełnymi ustawieniami: próg, redukcja, atak, podtrzymanie, zanikanie, filtr przydźwięku 50 Hz, odszumianie, nauka szumu"));
         gateBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
         gateBtn.onClick = [this]
@@ -676,8 +688,9 @@ public:
         menuBtn.setBounds (18, 9, 76, 26); if (cassetteBtn != nullptr) cassetteBtn->setBounds (98, 7, 150, 30);
         presetBox.setBounds (254, 9, 212, 26); prevBtn.setBounds (470, 9, 28, 26); nextBtn.setBounds (500, 9, 28, 26);
         saveBtn.setBounds (534, 9, 60, 26); delBtn.setBounds (598, 9, 54, 26); irBtn.setBounds (656, 9, 126, 26);
-        if (standalone) { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 236, 26); boostBox.setBounds (358, 49, 232, 26); audioBtn.setBounds (598, 49, 184, 26); }
-        else { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 330, 26); boostBox.setBounds (452, 49, 330, 26); }
+        if (standalone) { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 200, 26); boostBox.setBounds (322, 49, 152, 26); audioBtn.setBounds (478, 49, 212, 26); }
+        else { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 290, 26); boostBox.setBounds (412, 49, 278, 26); }
+        muteBtn.setBounds (696, 49, 86, 26);
         bHeadBox.setBounds (modelBox.getBounds().withRight (boostBox.getRight())); aboutBtn.setBounds (menuBtn.getBounds()); optBtn.setBounds (menuBtn.getBounds());
         coffeeBtn.setBounds (36, 773, 206, 44); fbBtn.setBounds (252, 773, 206, 44);
         const auto h = headRect(); const int w = (h.getWidth() - 36) / 8;
@@ -803,7 +816,7 @@ private:
     }
 
     EltronusProcessor& proc; eltskin::KnobLAF laf;
-    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
+    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
     bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; bool standalone = false; float vuShown = 0.0f;
     Slider knob[14]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[14];

@@ -358,6 +358,7 @@
 { "Powrót", "Затух." },
 { "Kostki: normalne", "Педали: обычные" },
 { "Kostki: butikowe", "Педали: бутик" },
+{ "Wycisza całe wyjście jednym kliknięciem (ponowne kliknięcie włącza dźwięk)", "Отключает весь выход одним нажатием (повторное нажатие включает звук)" },
 { "Wyłącz wszystkie", "Выключить всё" },
 { "Stopa = włącz / wyłącz.  Strzałki = kolejność.  Gałki: przeciągnij, dwuklik = wartość domyślna.  Sygnał idzie od lewej do prawej.", "Футсвич = вкл. / выкл.  Стрелки = порядок.  Ручки: тянуть, двойной щелчок = по умолчанию.  Сигнал идёт слева направо." },
 { "GITARA  →  PRZED WZMACNIACZEM", "ГИТАРА  →  ДО УСИЛИТЕЛЯ" },
