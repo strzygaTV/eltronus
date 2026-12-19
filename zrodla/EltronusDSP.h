@@ -576,6 +576,8 @@ public:
     }
     // Koncowka toru wspolna dla gitary i trybu BAS: widmo -> korektor -> widmo -> wyciszenie stroika -> bezpiecznik
     std::function<void (float*, int)> extPre; std::function<void (float*, float*, int)> extPost;   // miejsca na wtyczki VST3 w torze (puste = nic nie robia)
+    // Model .nam (siec neuronowa NAM): 0 = wylaczony, 1 = model zamiast przedwzmacniacza i barwy (paczka Eltronusa zostaje), 2 = caly zestaw z modelu (bez paczki)
+    std::atomic<int> namMode { 0 }; std::function<bool (const float*, float*, int)> namStage;
     void postStage (float* l, float* r, int n)
     {
         if (fadeIn > 0) { for (int i = 0; i < n && fadeIn > 0; ++i, --fadeIn) { const float g = 1.0f - (float) fadeIn / (float) fadeLen; l[i] *= g; if (r != nullptr) r[i] *= g; } }   // miekkie wejscie po przelaczeniu
@@ -615,6 +617,10 @@ private:
         gate.process (mono2.data(), n, GateSettings::knobToDb (p.gate), gateSet);             // bramka szumow (okno "Bramka szumow")
         board.processPre (mono2.data(), n, pedals);                                           // kostki przed wzmacniaczem (kompresor, overdrive, pila)
         if (extPre) extPre (mono2.data(), n);                                                 // wtyczki VST3 przed wzmacniaczem
+        const int nm = namMode.load (std::memory_order_relaxed);
+        const bool namOk = nm > 0 && namStage && namStage (mono2.data(), mono.data(), n);      // model .nam gra zamiast przedwzmacniacza (false = brak modelu -> zwykly wzmacniacz)
+        if (! namOk)
+        {
         for (int i = 0; i < n; ++i)
         {
             float x = mono2[(size_t) i];
@@ -647,7 +653,8 @@ private:
             y = fizzLp.process (y);
             mono[(size_t) i] = y;
         }
-        const int md = mode.load();
+        }
+        int md = mode.load(); if (namOk && nm == 2) md = 0;                                 // model "caly zestaw" ma juz paczke w sobie
         if (md == 1) cabConv.process (mono.data(), n);
         if (md == 2)
         {

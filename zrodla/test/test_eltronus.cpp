@@ -1278,6 +1278,45 @@ int main (int argc, char** argv)
         }
         m.finishNow(); File(Multitrack::root().getChildFile (Multitrack::cleanName ("Test 1.7.0 ../x"))).deleteRecursively(); wavf.deleteFile();
     }
+    {
+        std::printf ("\n== 27. Model .nam (siec neuronowa NAM) 2.0.0 ==\n");
+        const File namFile (SystemStats::getEnvironmentVariable ("ELT_NAM_TEST", {}));
+        const double sr = 48000.0; MidiBuffer mm;
+        auto runP = [&] (EltronusProcessor& p, int blocks, std::vector<float>* keep) { double e = 0; bool fin = true; for (int k = 0; k < blocks; ++k) { AudioBuffer<float> b (2, 512);
+            for (int i = 0; i < 512; ++i) { const float x = 0.3f * std::sin (6.2831853f * 110.0f * (float) (k * 512 + i) / (float) sr); b.setSample (0, i, x); b.setSample (1, i, x); }
+            p.processBlock (b, mm); for (int i = 0; i < 512; ++i) { const float v = b.getSample (0, i); fin = fin && std::isfinite (v); e += (double) v * v; if (keep != nullptr && k >= blocks - 8) keep->push_back (v); } }
+            return fin ? std::sqrt (e / (blocks * 512.0)) : -1.0; };
+        EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 512); p.prepareToPlay (sr, 512); p.applyPreset (0); Thread::sleep (150);
+        EltronusProcessor p0; p0.setPlayConfigDetails (2, 2, sr, 512); p0.prepareToPlay (sr, 512); p0.applyPreset (0); Thread::sleep (150);
+        std::vector<float> a0, a1; runP (p0, 40, &a0); p.engine.namMode = eltnam::ampOnly; runP (p, 40, &a1);
+        float d = 0; for (size_t i = 0; i < jmin (a0.size(), a1.size()); ++i) d = jmax (d, std::abs (a0[i] - a1[i]));
+        check (d < 1.0e-4f, "tryb .nam bez wczytanego modelu = zwykly wzmacniacz (roznica " + String (d, 6) + ")");
+        { File junk = File::getSpecialLocation (File::tempDirectory).getChildFile ("zly_model.nam"); junk.replaceWithText ("{ to nie jest model"); String e; const bool okJ = p.nam.load (junk, e); check (! okJ && e.isNotEmpty() && ! p.nam.hasModel(), "zepsuty plik .nam: blad bez awarii (" + e + ")"); junk.deleteFile(); }
+        { String e; check (! p.nam.load (File::getSpecialLocation (File::tempDirectory).getChildFile ("nie_ma.nam"), e), "brak pliku .nam: blad bez awarii"); }
+        if (! namFile.existsAsFile()) std::printf ("   (pomijam reszte: ustaw ELT_NAM_TEST=sciezka do pliku .nam)\n");
+        else
+        {
+            String e; const bool okL = p.nam.load (namFile, e); const bool hasM = p.nam.hasModel(); check (okL && hasM, "model .nam wczytany (" + namFile.getFileName() + ") " + String ((int) okL) + String ((int) hasM) + " " + e);
+            std::vector<float> b1; const double r1 = runP (p, 60, &b1); float d1 = 0; for (size_t i = 0; i < jmin (a0.size(), b1.size()); ++i) d1 = jmax (d1, std::abs (a0[i] - b1[i]));
+            check (r1 > 1.0e-4 && d1 > 1.0e-3f, "model zamiast wzmacniacza: gra i brzmi inaczej (rms " + String (r1, 4) + ", roznica " + String (d1, 4) + ")");
+            p.engine.namMode = eltnam::fullRig; const double r2 = runP (p, 60, nullptr); check (r2 > 1.0e-4, "caly zestaw z modelu: gra, liczby skonczone (rms " + String (r2, 4) + ")");
+            { const double t0 = Time::getMillisecondCounterHiRes(); runP (p, 375, nullptr); const double ms = Time::getMillisecondCounterHiRes() - t0;
+              check (ms < 4000.0, "4 s dzwieku przez model w " + String (ms, 0) + " ms (szybciej niz na zywo: " + String (4000.0 / jmax (1.0, ms), 1) + "x)"); }
+            p.nam.inDb = 3.0f; MemoryBlock st; p.getStateInformation (st);
+            EltronusProcessor p2; p2.setPlayConfigDetails (2, 2, sr, 512); p2.prepareToPlay (sr, 512); p2.setStateInformation (st.getData(), (int) st.getSize());
+            check (p2.nam.hasModel() && p2.engine.namMode.load() == eltnam::fullRig && std::abs (p2.nam.inDb.load() - 3.0f) < 1e-4f && p2.nam.modelFile() == namFile, "model .nam i tryb wracaja z projektu");
+            auto px = p.stateXml(); check (px->getIntAttribute ("namMode", -1) == eltnam::fullRig && px->getStringAttribute ("nam") == namFile.getFullPathName(), "model .nam zapisuje sie w presecie uzytkownika");
+            p.applyPreset (1); check (p.engine.namMode.load() == eltnam::off && p.nam.hasModel(), "gotowe brzmienie wylacza model (plik zostaje wczytany)");
+            { auto x = p.stateXml(); x->removeAttribute ("namMode"); x->removeAttribute ("nam"); p.engine.namMode = eltnam::ampOnly; p.setStateXml (*x); check (p.engine.namMode.load() == eltnam::off, "stary preset bez .nam = model wylaczony"); }
+            p.engine.namMode = eltnam::ampOnly;
+            { std::atomic<bool> stop { false }; std::thread au ([&] { while (! stop) runP (p, 1, nullptr); }); for (int i = 0; i < 20; ++i) { String e2; p.nam.load (namFile, e2); if (i % 3 == 0) p.nam.clear(); }
+              stop = true; au.join(); check (runP (p, 4, nullptr) >= 0.0, "wczytywanie i usuwanie modelu w trakcie grania bez awarii"); }
+            p2.prepareToPlay (44100.0, 256); check (runP (p2, 20, nullptr) > 1.0e-4, "zmiana karty (44,1 kHz, blok 256) z modelem gra dalej");
+        }
+        { eltskin::KnobLAF lf; eltnam::Panel pan (p.nam, p.engine.namMode); pan.setLookAndFeel (&lf); auto im = pan.createComponentSnapshot (pan.getLocalBounds(), true, 1.0f);
+          if (argc > 13) { File o (argv[13]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); }
+          check (im.isValid(), "okno modelu .nam rysuje sie bez awarii"); pan.setLookAndFeel (nullptr); }
+    }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;
 }

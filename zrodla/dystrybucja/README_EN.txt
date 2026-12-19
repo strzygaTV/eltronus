@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 1.7.8 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
+VERSION 2.0.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,8 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 2.0.0 (major update): artificial intelligence (AI) in the sound, OFF by default – everyone decides whether to turn it on. .nam models (neural networks captured from real amps, pedals and full rigs): Options → ".nam model (neural network)…". Load a free .nam file (e.g. from ToneHunt) and the model plays instead of the Eltronus amp – through the Eltronus cabinet, or as a full rig with the cabinet from the model. Gate, pedals, EQ, effects and limiter keep working. Runs on the CPU, live, offline. The model is saved in the project and in user presets. It works wherever the guitar amp plays, including tab playback (not in BASS mode). No models are bundled – you load your own files.
+PRIVACY: the AI runs entirely on your computer and sends nothing; the only internet connection is the update check (GitHub then sees your IP address), which can be turned off under Options → "Language / skin".
 NEW IN 1.7.8: MUTE button in the top bar (plugin and standalone): one click silences the whole output, click again to unmute; smooth, no clicks.
 NEW IN 1.7.7: echo, chorus and flanger closer to physics: delay lines are read with cubic instead of linear interpolation (highs no longer dull on every repeat; 8 kHz: -0.23 dB instead of -1.25 dB per pass). Measured, not yet listened to.
 NEW IN 1.7.6: a second, boutique look for all pedals on the pedalboard (button "Pedals: normal / boutique"): brushed metal, hammered paint, cream vintage, tweed, carbon, sunburst, dots, stripes; brass screws and gold trim.
@@ -205,6 +207,11 @@ RIGHTS AND LICENCE
   A file from anywhere else may have been altered and the author is not responsible for it.
   Compare its SHA-256 checksum with the one on that page; if it differs, it is not the original.
   Full text: LICENSE.txt and LICENCJA_WARUNKI_DODATKOWE.txt in this package. Source: https://github.com/strzygaTV/eltronus
+  .nam models: NeuralAmpModelerCore (Copyright (c) 2023 Steven Atkinson, MIT licence), Eigen (MPL 2.0, source: https://gitlab.com/libeigen/eigen),
+  nlohmann/json (Copyright (c) 2013-2025 Niels Lohmann, MIT licence). MIT licence text (applies to both MIT libraries):
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+    The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
   No warranty. Built with JUCE (AGPL 3). ASIO is a trademark and software of Steinberg Media Technologies GmbH.
   VST is a registered trademark of Steinberg Media Technologies GmbH.
   Tone descriptions ("British", "American", "Swedish") only describe a style; the program is not affiliated

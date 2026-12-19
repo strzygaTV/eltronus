@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 1.7.8 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 2.0.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -125,6 +125,11 @@ PRAWA I LICENCJA
   Jeśli masz plik skądinąd, porównaj jego sumę SHA-256 z podaną na tej stronie. Gdy się różni, to nie jest oryginał.
   Pełny tekst: pliki LICENSE.txt i LICENCJA_WARUNKI_DODATKOWE.txt w tej paczce. Kod źródłowy: https://github.com/strzygaTV/eltronus
   Program jest udostępniany "tak jak jest", bez gwarancji. Używasz go na własną odpowiedzialność.
+  Modele .nam: NeuralAmpModelerCore (Copyright (c) 2023 Steven Atkinson, licencja MIT), Eigen (licencja MPL 2.0, kod źródłowy: https://gitlab.com/libeigen/eigen),
+  nlohmann/json (Copyright (c) 2013-2025 Niels Lohmann, licencja MIT). Tekst licencji MIT (dotyczy obu bibliotek MIT):
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+    The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
   Zbudowano na JUCE (licencja AGPL 3). ASIO jest znakiem towarowym i oprogramowaniem Steinberg Media Technologies GmbH.
   VST jest zastrzeżonym znakiem towarowym Steinberg Media Technologies GmbH.
 
@@ -139,6 +144,8 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  2.0.0 (19.12.2026) – DUŻA ZMIANA: sztuczna inteligencja (SI) w brzmieniu, domyślnie WYŁĄCZONA – każdy sam decyduje, czy ją włączyć. Modele .nam (sieci neuronowe nagrane z prawdziwych wzmacniaczy, kostek i całych zestawów): Opcje → „Model .nam (sieć neuronowa)…”. Wczytujesz darmowy plik .nam (np. z serwisu ToneHunt) i model gra zamiast wzmacniacza Eltronusa – przez paczkę Eltronusa albo jako cały zestaw z paczką z modelu. Bramka, kostki, korektor, efekty i limiter działają dalej. Liczy procesor, na żywo, bez internetu. Model zapisuje się w projekcie i w presetach użytkownika. Gra wszędzie, gdzie gra wzmacniacz gitarowy, także przy odtwarzaniu tabulatur (w trybie BAS nie działa). Wtyczka nie dołącza żadnych modeli – wczytujesz własne pliki.
+  PRYWATNOŚĆ: SI liczy wszystko na Twoim komputerze i niczego nie wysyła; jedyne połączenie z internetem to sprawdzanie aktualizacji (GitHub widzi wtedy Twój adres IP), które można wyłączyć w Opcje → Język / wygląd.
   1.7.8 (19.12.2026) – przycisk MUTE w górnej belce (wtyczka i osobny program): jedno kliknięcie wycisza całe wyjście, drugie włącza dźwięk; płynnie, bez trzasków.
   1.7.7 (19.12.2026) – echo, chorus i flanger bliżej fizyki: czytanie linii opóźniających interpolacją sześcienną zamiast liniowej (górne tony nie tracą blasku przy każdej powtórce; 8 kHz: −0,23 dB zamiast −1,25 dB na obieg). Zmierzone, nieodsłuchane.
   1.7.6 (19.12.2026) – druga, butikowa skórka wszystkich kostek pedalboardu (przycisk „Kostki: normalne / butikowe”): szczotkowany metal, młotkowany lakier, kremowy vintage, tweed, karbon, sunburst, kropki, paski; mosiężne śruby i złota ramka. Nieodsłuchane/niesprawdzone na Windows.

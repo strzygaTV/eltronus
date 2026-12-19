@@ -22,13 +22,14 @@
 #include "EltronusHost.h"
 #include "EltronusSplash.h"
 #include "EltronusUpdate.h"
+#include "EltronusNam.h"
 #if JucePlugin_Build_Standalone
  #include <juce_audio_utils/juce_audio_utils.h>
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "1.7.8"
+ #define ELTRONUS_VERSION "2.0.0"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -70,13 +71,13 @@ struct UserPresets
 class EltronusProcessor : public AudioProcessor, private Timer
 {
 public:
-    AudioProcessorValueTreeState apvts; elt::Engine engine; eltdrums::Machine drums; elthost::Rack rack; elttab::Player tab; elttab::TabDoc tabDoc; std::atomic<bool> tabLink { true }; eltmulti::Multitrack multi; std::vector<float> mIL, mIR, mDL, mDR; int multiTick = 0; eltbass::Chain bass; String irPath; int currentProgram = elt::kNumClassicPresets;
+    AudioProcessorValueTreeState apvts; elt::Engine engine; eltdrums::Machine drums; elthost::Rack rack; elttab::Player tab; elttab::TabDoc tabDoc; std::atomic<bool> tabLink { true }; eltmulti::Multitrack multi; std::vector<float> mIL, mIR, mDL, mDR; int multiTick = 0; eltbass::Chain bass; eltnam::Host nam; String irPath; int currentProgram = elt::kNumClassicPresets;
 
     EltronusProcessor()
         : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::stereo(), true).withOutput ("Out", AudioChannelSet::stereo(), true)),
           apvts (*this, nullptr, "ELTRONUS", layout())
     {
-        engine.extPre = [this] (float* x, int n) { rack.processPre (x, n); }; engine.extPost = [this] (float* l, float* r, int n) { rack.processPost (l, r, n); };
+        engine.extPre = [this] (float* x, int n) { rack.processPre (x, n); }; engine.namStage = [this] (const float* i, float* o, int n) { return nam.process (i, o, n); }; engine.extPost = [this] (float* l, float* r, int n) { rack.processPost (l, r, n); };
         rack.trust = [] (const String& p) { eltdrums::Trusted::add (p); };
         for (int i = 0; i < 8; ++i) knob[i] = apvts.getRawParameterValue (kKnobIds[i]);
         for (int i = 0; i < 6; ++i) cabKnob[i] = apvts.getRawParameterValue (kCabKnobIds[i]);
@@ -180,7 +181,7 @@ public:
         const ScopedLock sl (prepLock); const SpinLock::ScopedLockType al (audioLock); prepared = false;
         try
         {
-            engine.prepare (sr, maxBlock); setLatencySamples (engine.latency());
+            engine.prepare (sr, maxBlock); setLatencySamples (engine.latency()); nam.prepare (sr);
             engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (engine.latency()); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
         }
         catch (...) { prepared = false; }                                         // np. brak pamieci: cisza zamiast awarii
@@ -263,6 +264,7 @@ public:
     void applyPreset (int i)
     {
         micMask = 1;                                                             // gotowe brzmienia sa ustawione na jeden mikrofon
+        engine.namMode = eltnam::off;                                            // gotowe brzmienie = wzmacniacz Eltronus (model .nam zostaje wczytany, tylko wylaczony)
         if (i >= elt::kNumPresets)                                               // brzmienia basowe
         {
             const auto& b = eltbass::kPresets[jlimit (0, eltbass::kNumPresets - 1, i - elt::kNumPresets)]; currentProgram = i;
@@ -287,7 +289,7 @@ public:
     void getStateInformation (MemoryBlock& d) override
     {
         auto st = apvts.copyState(); std::unique_ptr<XmlElement> x (st.createXml());
-        x->setAttribute ("ir", irPath); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.currentName()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
+        x->setAttribute ("ir", irPath); x->setAttribute ("program", currentProgram); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.currentName()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
     }
     void setStateInformation (const void* data, int size) override
     {
@@ -306,7 +308,14 @@ public:
         for (auto* ap : getParameters()) if (! std::isfinite (ap->getValue())) ap->setValueNotifyingHost (ap->getDefaultValue());      // zepsuta liczba w projekcie = wartosc domyslna
         bool hasBass = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "bassMode") hasBass = true;
         if (! hasBass) setParam ("bassMode", 0.0f);                              // stan zapisany starsza wersja (bez trybu BAS) = gitara
+        loadNam (x);
         lastWah = -100.0f; forceCab = true; refreshCab();
+    }
+    void saveNam (XmlElement& x) const { x.setAttribute ("namMode", engine.namMode.load()); nam.save (x); }
+    void loadNam (const XmlElement& x)
+    {   // zapis bez modelu .nam (starsza wersja, stary preset) = model wylaczony, ale wczytany plik zostaje w pamieci
+        if (! x.hasAttribute ("namMode")) { engine.namMode = eltnam::off; return; }
+        nam.restore (x); engine.namMode = jlimit (0, 2, x.getIntAttribute ("namMode", 0));
     }
     void saveTabSettings (XmlElement& x) const
     { x.setAttribute ("tabLoop", tab.loop.load() ? 1 : 0); x.setAttribute ("tabSync", tab.sync.load() ? 1 : 0); x.setAttribute ("tabBpm", (double) tab.bpm.load()); x.setAttribute ("tabVol", (double) tab.vol.load()); x.setAttribute ("tabLink", tabLink.load() ? 1 : 0); }
@@ -317,7 +326,7 @@ public:
         tab.bpm = (float) (std::isfinite (b) ? jlimit (30.0, 400.0, b) : 120.0); tab.vol = (float) (std::isfinite (v) ? jlimit (0.0, 1.5, v) : 0.8);
         tab.startBeat = 0.0; tab.setUiData (tabDoc.playData());
     }
-    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); return x; }
+    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
 private:
 public:
     void multiTimer()
@@ -414,11 +423,14 @@ public:
         menuBtn.onClick = [this]
         {
             PopupMenu m; m.addItem (1, aboutBtn.getButtonText()); m.addItem (2, optBtn.getButtonText() + String::fromUTF8 ("…")); if (standalone) m.addItem (3, audioBtn.getButtonText());
+            m.addItem (6, eltlang::tr ("Model .nam (sieć neuronowa)…"), true, proc.engine.namMode.load() != eltnam::off);
             m.addSeparator(); m.addItem (4, coffeeBtn.getButtonText()); m.addItem (5, fbBtn.getButtonText());
             Component::SafePointer<EltronusEditor> safe (this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&menuBtn), [safe] (int r)
             {
-                if (safe == nullptr || r == 0) return; auto* b = r == 1 ? &safe->aboutBtn : r == 2 ? &safe->optBtn : r == 3 ? &safe->audioBtn : r == 4 ? &safe->coffeeBtn : &safe->fbBtn;
+                if (safe == nullptr || r == 0) return;
+                if (r == 6) { safe->openNam(); return; }
+                auto* b = r == 1 ? &safe->aboutBtn : r == 2 ? &safe->optBtn : r == 3 ? &safe->audioBtn : r == 4 ? &safe->coffeeBtn : &safe->fbBtn;
                 if (b->onClick) b->onClick();
             });
         };
@@ -625,7 +637,7 @@ public:
         aw->enterModalState (true, ModalCallbackFunction::create ([rp, aw, por] (int r)
             { if (r == 1) URL (eltlog::issueUrl (rp)).launchInDefaultBrowser(); else if (r == 2) SystemClipboard::copyTextToClipboard (rp.text); aw->removeCustomComponent (0); delete por; }), true);
     }
-    ~EltronusEditor() override { stopTimer(); updater.cancel(); installer.cancel(); eqWin.reset(); tunerWin.reset(); gateWin.reset(); pedalWin.reset(); drumWin.reset(); tabWin.reset(); multiWin.reset(); cassetteBtn.reset(); splash.reset(); setLookAndFeel (nullptr); }
+    ~EltronusEditor() override { stopTimer(); updater.cancel(); installer.cancel(); eqWin.reset(); tunerWin.reset(); gateWin.reset(); pedalWin.reset(); drumWin.reset(); tabWin.reset(); multiWin.reset(); namWin.reset(); cassetteBtn.reset(); splash.reset(); setLookAndFeel (nullptr); }
 
     void paint (Graphics& g) override
     {
@@ -706,6 +718,11 @@ public:
         bCabBox.setBounds (cabBox.getBounds()); bk[8].setBounds (pr.getX() + 14, pr.getY() + 122, 84, 110); bk[9].setBounds (pr.getX() + 104, pr.getY() + 122, 84, 110);
     }
 private:
+    void openNam()
+    {
+        if (namWin == nullptr) { namWin = std::make_unique<eltnam::Window> (proc.nam, proc.engine.namMode, &laf); namWin->centreAroundComponent (this, namWin->getWidth(), namWin->getHeight()); }
+        namWin->setVisible (true); namWin->toFront (true);
+    }
     juce::Rectangle<int> headRect() const { return { 20, 104, 760, 228 }; }
     juce::Rectangle<int> cabRect() const { return { 20, 352, 300, 400 }; }
     juce::Rectangle<int> panelRect() const { return { 336, 352, 444, 400 }; }
@@ -818,7 +835,7 @@ private:
     EltronusProcessor& proc; eltskin::KnobLAF laf;
     ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
-    bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; bool standalone = false; float vuShown = 0.0f;
+    bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; std::unique_ptr<eltnam::Window> namWin; bool standalone = false; float vuShown = 0.0f;
     Slider knob[14]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[14];
     std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aModel, aBoost, aCab, aMic1, aMic2;
     std::unique_ptr<FileChooser> chooser; StringArray users;

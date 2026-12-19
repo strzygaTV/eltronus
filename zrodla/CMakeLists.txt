@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Eltronus VERSION 1.7.8)
+project(Eltronus VERSION 2.0.0)
 set(CMAKE_CXX_STANDARD 17)
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # /MT: program dziala bez instalowania bibliotek VC++
@@ -10,6 +10,24 @@ include(FetchContent)
 #   cmake -B build -DFETCHCONTENT_SOURCE_DIR_JUCE=sciezka\do\juce-src
 FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
+
+# Modele .nam (sieci neuronowe nagrane z prawdziwych wzmacniaczy): NeuralAmpModelerCore v0.6.2 (MIT) + Eigen (MPL2) + nlohmann/json (MIT).
+# Biblioteka wymaga C++20, wiec jest budowana osobno (eltnam); wtyczka widzi tylko maly naglowek nam/EltronusNamCore.h (C++17).
+# OBJECT, nie STATIC: architektury NAM rejestruja sie same (obiekty statyczne) - z biblioteki .lib/.a linker by je wyrzucil ("No config parser registered").
+FetchContent_Declare(nam_core
+    GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
+    GIT_TAG c52bc01c510fefeb466b674a6f4441719f690177   # v0.6.2
+    GIT_SUBMODULES "Dependencies/eigen"
+    SOURCE_SUBDIR brak_cmake_tylko_zrodla)
+FetchContent_MakeAvailable(nam_core)
+file(GLOB ELT_NAM_SRC "${nam_core_SOURCE_DIR}/NAM/*.cpp" "${nam_core_SOURCE_DIR}/NAM/wavenet/*.cpp")
+add_library(eltnam OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/nam/EltronusNamCore.cpp" ${ELT_NAM_SRC})
+set_target_properties(eltnam PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
+target_include_directories(eltnam PRIVATE "${nam_core_SOURCE_DIR}" "${nam_core_SOURCE_DIR}/NAM" "${nam_core_SOURCE_DIR}/Dependencies/eigen" "${nam_core_SOURCE_DIR}/Dependencies/nlohmann")
+target_compile_definitions(eltnam PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN NDEBUG)
+if(MSVC)
+    target_compile_options(eltnam PRIVATE /bigobj /utf-8 /O2 /guard:cf /GS)
+endif()
 
 juce_add_plugin(Eltronus
     FORMATS VST3 Standalone
@@ -39,7 +57,7 @@ if(MSVC)
     # /DEBUG + /Zi: obok programu powstaje plik .pdb (mapa kodu). Nie trafia do paczki; sluzy autorowi do odczytania "miejsca" ze zgloszenia bledu.
     target_link_options(Eltronus PUBLIC /guard:cf /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /DEBUG /OPT:REF /OPT:ICF "/PDBALTPATH:%_PDB%")
 endif()
-target_link_libraries(Eltronus PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+target_link_libraries(Eltronus PRIVATE eltnam juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # Testy (Linux): cmake -DELTRONUS_TESTS=ON ; cel EltronusTest
 option(ELTRONUS_TESTS "Buduj testy" OFF)
@@ -48,7 +66,7 @@ if(ELTRONUS_TESTS)
     target_sources(EltronusTest PRIVATE test/test_eltronus.cpp)
     target_include_directories(EltronusTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(EltronusTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_STANDALONE_APPLICATION=1)
-    target_link_libraries(EltronusTest PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography juce::juce_recommended_config_flags)
+    target_link_libraries(EltronusTest PRIVATE eltnam juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography juce::juce_recommended_config_flags)
     juce_add_console_app(EltronusTabCzytaj PRODUCT_NAME "EltronusTabCzytaj")
     target_sources(EltronusTabCzytaj PRIVATE test/czytaj_tabulature.cpp)
     target_include_directories(EltronusTabCzytaj PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
