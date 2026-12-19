@@ -1,15 +1,15 @@
 # NAPIERDALATOR Eltronus™
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.7.4/NAPIERDALATOR_Eltronus_1.7.4.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v1.7.5/NAPIERDALATOR_Eltronus_1.7.5.zip)**, unpack it and read `README_EN.txt`.
 
 **Symulator wzmacniacza i paczki gitarowej do death metalu, z pedalboardem i automatem perkusyjnym (dodatek: magnetofon): wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 1.7.4** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 1.7.5** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.7.4.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.7.4/NAPIERDALATOR_Eltronus_1.7.4.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_1.7.5.zip](https://github.com/strzygaTV/eltronus/releases/download/v1.7.5/NAPIERDALATOR_Eltronus_1.7.5.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `7ffcf110e40336e9e816b7383181e3d8c11c93ced5ccaa918f4e288bcf93d41a`
+Suma kontrolna SHA-256 pliku ZIP: `923a0b725eaed84d5db1d3ac096b5666cd82741f9e6804362dacff0f933365e9`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -106,6 +106,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **1.7.5** (19.12.2026) – pogłos pomieszczeń bliżej fizyki (górne tony nie wygasają już za szybko) oraz 6 nowych brzmień STONER (nieodsłuchane).
 - **1.7.4** (18.12.2026) – porządek w nazwach: „NAPIERDALATOR Eltronus™” (znak ™ przy Eltronus), magnetofon to dodatek, nie główna funkcja.
 - **1.7.3** (18.12.2026) – kostka DISTORTION PLUS: mięsistsze brzmienie do death metalu (więcej ciała w niskim środku, wyraźniejszy „warkot”, spokojniejsza góra).
 - **1.7.2** (18.12.2026) – w oknie „O wtyczce” na pierwszym miejscu podziękowania dla najbliższych.
