@@ -134,6 +134,104 @@ static int filmMain (const String& dir)
     }
     std::printf ("klatki: %d w %s\n", N, dir.toRawUTF8()); return 0;
 }
+
+// --- modul ROOM (2.1.0). Osobno: EltronusTest --room [zrzut okna] [zrzut z gory] [zrzut od srodka]
+static void savePng (const Image& im, const String& path) { File o (path); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); }
+static void roomTests (const StringArray& shots)
+{
+    std::printf ("\n== 28. Modul ROOM 2.1.0 (piec w pomieszczeniu) ==\n");
+    using namespace eltroom; const double sr = 48000.0; const auto in = guitar (sr, 3.0); MidiBuffer mm;
+    auto prep = [&] (EltronusProcessor& p, double rate, int bs) { p.setPlayConfigDetails (2, 2, rate, bs); p.prepareToPlay (rate, bs); };
+    auto play = [&] (EltronusProcessor& p, const AudioBuffer<float>& src, int bs, std::function<void (int)> each = nullptr)
+    {
+        const int n = src.getNumSamples(); AudioBuffer<float> out (2, n);
+        for (int o = 0; o < n; o += bs)
+        {
+            const int m = jmin (bs, n - o); if (each) each (o); AudioBuffer<float> b (2, m); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, src, jmin (c, src.getNumChannels() - 1), o, m);
+            p.processBlock (b, mm); for (int c = 0; c < 2; ++c) out.copyFrom (c, o, b, c, 0, m);
+        }
+        return out;
+    };
+    auto maxDiff = [] (const AudioBuffer<float>& a, const AudioBuffer<float>& b) { float d = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < a.getNumSamples(); ++i) d = jmax (d, std::abs (a.getSample (c, i) - b.getSample (c, i))); return d; };
+    auto finite = [] (const AudioBuffer<float>& a) { for (int c = 0; c < a.getNumChannels(); ++c) for (int i = 0; i < a.getNumSamples(); ++i) if (! std::isfinite (a.getSample (c, i))) return false; return true; };
+    {   // wylaczony = dzwiek jak przed 2.1.0; wlaczony zmienia; po wylaczeniu wraca co do probki
+        EltronusProcessor a, b; prep (a, sr, 512); prep (b, sr, 512); a.applyPreset (0); b.applyPreset (0); Thread::sleep (100);
+        check (! a.room.isOn(), "ROOM po uruchomieniu jest wylaczony");
+        for (int i = 0; i < nr::pCount; ++i) b.room.set (i, nr::kPresets[3].v[i]); b.room.service();
+        check (maxDiff (play (a, in, 512), play (b, in, 512)) == 0.0f, "ROOM wylaczony: dzwiek identyczny co do probki, niezaleznie od ustawien modulu");
+        b.room.applyPreset (0); b.room.service(); const auto w = play (b, in, 512); const auto d = play (a, in, 512);
+        const float df = maxDiff (d, w); check (finite (w) && df > 0.01f, "ROOM wlaczony slychac (roznica " + String (df, 3) + ")");
+        double lr = 0; for (int i = 0; i < w.getNumSamples(); ++i) lr = jmax (lr, (double) std::abs (w.getSample (0, i) - w.getSample (1, i))); check (lr > 0.005, "ROOM daje stereo (L-P " + String (lr, 3) + ")");
+        b.room.setOn (false); play (b, in, 512); play (a, in, 512); play (b, in, 512); play (a, in, 512); check (maxDiff (play (a, in, 512), play (b, in, 512)) < 1.0e-4f, "Po wylaczeniu wraca dzwiek bez poglosu");
+        b.room.service(); b.room.setOn (true); AudioBuffer<float> si (2, 48000); si.clear(); eltroom::Room& q = b.room; (void) q; const auto z = play (b, si, 512); check (z.getMagnitude (20000, 28000) < 0.02f, "Ponowne wlaczenie nie wypluwa starego ogona");
+    }
+    // sam modul (bez wzmacniacza): poziomy, brak trzaskow, filtry, zly sygnal
+    auto runRoom = [] (Room& r, AudioBuffer<float>& b, int bs, std::function<void (int)> each = nullptr) { for (int o = 0; o < b.getNumSamples(); o += bs) { if (each) each (o); const int m = jmin (bs, b.getNumSamples() - o); r.process (b.getWritePointer (0, o), b.getNumChannels() > 1 ? b.getWritePointer (1, o) : nullptr, m, false); } };
+    AudioBuffer<float> gi (2, in.getNumSamples()); for (int c = 0; c < 2; ++c) gi.copyFrom (c, 0, in, 0, 0, in.getNumSamples());
+    {
+        EltronusProcessor p; prep (p, sr, 512); double lo = 99, hi = -99; bool fin = true, mat = true; String wl, wh; const double ref = rmsDb (gi.getReadPointer (0), gi.getNumSamples());
+        for (int k = 0; k < nr::kNumPresets; ++k)
+        {
+            p.room.applyPreset (k); mat = mat && p.room.matchPreset() == k; p.room.prepare (sr); AudioBuffer<float> b (gi); runRoom (p.room, b, 512); fin = fin && finite (b);
+            const double r = 0.5 * (rmsDb (b.getReadPointer (0), b.getNumSamples()) + rmsDb (b.getReadPointer (1), b.getNumSamples())) - ref; if (r < lo) { lo = r; wl = String::fromUTF8 (nr::kPresets[k].name); } if (r > hi) { hi = r; wh = String::fromUTF8 (nr::kPresets[k].name); }
+        }
+        check (fin && lo > -7.0 && hi < 4.0, "Wszystkie " + String (nr::kNumPresets) + " gotowe pomieszczenia: glosnosc podobna do wejscia (" + String (lo, 1) + " dB: " + wl + " / " + String (hi, 1) + " dB: " + wh + ")"); check (mat, "Kazde gotowe pomieszczenie rozpoznane po ustawieniu suwakow");
+        bool okA = true; String bad2;
+        for (double rate : { 44100.0, 88200.0, 96000.0, 192000.0 }) for (int bs : { 1, 37, 1024, 4096 }) { if (bs == 1 && rate > 50000.0) continue; p.room.applyPreset (1); p.room.prepare (rate); AudioBuffer<float> b (2, 24000); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, gi, c, 0, 24000); runRoom (p.room, b, bs); if (! finite (b) || b.getMagnitude (0, 24000) > 4.0f || b.getMagnitude (0, 24000) < 0.01f) { okA = false; bad2 << rate << "/" << bs << " "; } }
+        check (okA, "44,1-192 kHz i bloki 1-4096: dzwiek poprawny " + bad2);
+        p.room.prepare (sr); AudioBuffer<float> mono (1, 48000); mono.copyFrom (0, 0, gi, 0, 0, 48000); runRoom (p.room, mono, 512); check (finite (mono) && mono.getMagnitude (0, 48000) > 0.01f, "Tor mono dziala");
+        AudioBuffer<float> nb2 (gi); nb2.setSample (0, 5000, std::numeric_limits<float>::quiet_NaN()); nb2.setSample (1, 9000, std::numeric_limits<float>::infinity()); p.room.prepare (sr); runRoom (p.room, nb2, 512); check (finite (nb2) && rmsDb (nb2.getReadPointer (0, 96000), 48000) > -60.0, "Zepsute probki (NaN, nieskonczonosc) nie psuja poglosu");
+        // presety: rozmaitosc skrajna
+        Random rnd (11); bool okR = true; for (int t = 0; t < 40; ++t) { for (int i = 0; i < nr::pCount; ++i) { const float u = rnd.nextFloat(); p.room.set (i, kSpecs[i].lo + (kSpecs[i].hi - kSpecs[i].lo) * (rnd.nextInt (4) == 0 ? std::round (u) : u)); } p.room.setOn (true); p.room.prepare (sr); AudioBuffer<float> b (2, 48000); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, gi, c, 0, 48000); runRoom (p.room, b, 512); if (! finite (b) || b.getMagnitude (0, 48000) > 8.0f) okR = false; }
+        check (okR, "40 losowych ustawien (takze skrajnych): dzwiek skonczony i bez rozbiegania sie");
+    }
+    {   // przesuwanie suwakow podczas grania: czysty ton 220 Hz, szukamy skokow (trzask = ostra druga roznica)
+        auto sine = [&] { AudioBuffer<float> b (2, (int) sr * 4); for (int i = 0; i < b.getNumSamples(); ++i) { const float v = 0.3f * std::sin (6.2831853f * 220.0f * (float) (i / sr)); b.setSample (0, i, v); b.setSample (1, i, v); } return b; };
+        auto jag = [] (const AudioBuffer<float>& b, int from) { float m = 0; for (int c = 0; c < 2; ++c) { auto* x = b.getReadPointer (c); for (int i = from + 2; i < b.getNumSamples(); ++i) m = jmax (m, std::abs (x[i] - 2.0f * x[i - 1] + x[i - 2])); } return m; };
+        EltronusProcessor p; prep (p, sr, 512); p.room.applyPreset (0); p.room.prepare (sr); auto s0 = sine(); runRoom (p.room, s0, 480); const float base = jag (s0, 48000);
+        int swaps = 0; bool was = false;
+        auto drag = [&] (std::function<void (float)> f) { p.room.applyPreset (0); p.room.prepare (sr); auto b = sine(); runRoom (p.room, b, 480, [&] (int o) { const float t = (float) o / (float) b.getNumSamples(); if (t > 0.25f) f ((t - 0.25f) / 0.75f); if ((o / 480) % 5 == 0) p.room.service(); if (p.room.busy() && ! was) ++swaps; was = p.room.busy(); }); return finite (b) ? jag (b, 48000) : 99.0f; };
+        const float j1 = drag ([&] (float t) { p.room.set (nr::pW, 5.0f + 25.0f * t); p.room.set (nr::pL, 5.0f + 35.0f * t); }); const int sw1 = swaps;
+        const float j2 = drag ([&] (float t) { p.room.set (nr::pMix, t); p.room.set (nr::pEr, 2.0f * t); p.room.set (nr::pTail, 2.0f - 2.0f * t); p.room.set (nr::pWidth, 2.0f * t); });
+        const float j3 = drag ([&] (float t) { p.room.set (nr::pLow, 20.0f + 900.0f * t); p.room.set (nr::pHigh, 20000.0f - 18000.0f * t); });
+        const float j4 = drag ([&] (float t) { p.room.setOn (((int) (t * 8.0f)) % 2 == 0); });
+        const float j5 = drag ([&] (float t) { p.room.set (nr::pMicA, -180.0f + 360.0f * t); p.room.set (nr::pMicD, 0.5f + 5.0f * t); p.room.set (nr::pSrcX, 0.1f + 0.8f * t); });
+        const float lim = jmax (0.004f, base * 4.0f);
+        check (sw1 >= 3, "Przeliczanie pokoju w trakcie ciagniecia suwaka (" + String (sw1) + " razy)");
+        check (j1 < lim && j2 < lim && j3 < lim && j4 < lim && j5 < lim, "Suwaki w trakcie grania bez trzaskow (spokojnie " + String (base, 5) + "; wymiary " + String (j1, 5) + ", miks " + String (j2, 5) + ", filtry " + String (j3, 5) + ", wlacznik " + String (j4, 5) + ", mikrofony " + String (j5, 5) + ")");
+    }
+    {   // obciecie dolu i gory dziala od razu
+        EltronusProcessor p; prep (p, sr, 512); p.room.applyPreset (0); p.room.set (nr::pMix, 1.0f); p.room.set (nr::pLow, 20.0f); p.room.set (nr::pHigh, 20000.0f); p.room.prepare (sr); Random rnd (3);
+        auto noise = [&] { AudioBuffer<float> b (2, 65536); for (int i = 0; i < b.getNumSamples(); ++i) { const float v = 0.2f * (rnd.nextFloat() - 0.5f); b.setSample (0, i, v); b.setSample (1, i, v); } return b; };
+        auto a = noise(); runRoom (p.room, a, 512); p.room.set (nr::pLow, 800.0f); p.room.set (nr::pHigh, 2000.0f); auto b = noise(); runRoom (p.room, b, 512);
+        const double dl = bandDb (b, sr, 60, 200) - bandDb (a, sr, 60, 200), dh = bandDb (b, sr, 8000, 14000) - bandDb (a, sr, 8000, 14000); check (dl < -12.0 && dh < -12.0, "Obciecie dolu i gory poglosu dziala od razu (dol " + String (dl, 1) + " dB, gora " + String (dh, 1) + " dB)");
+    }
+    {   // zapis i odczyt, stary projekt
+        EltronusProcessor p, p2; prep (p, sr, 512); prep (p2, sr, 512); p.room.applyPreset (5); p.room.set (nr::pMicA, 35.0f); MemoryBlock st; p.getStateInformation (st); p2.setStateInformation (st.getData(), (int) st.getSize());
+        float a[nr::pCount], b[nr::pCount]; p.room.now (a); p2.room.now (b); float d = 0; for (int i = 0; i < nr::pCount; ++i) d = jmax (d, std::abs (a[i] - b[i])); check (p2.room.isOn() && d < 1.0e-3f, "Ustawienia ROOM wracaja po otwarciu projektu");
+        auto x = p.stateXml(); for (int i = x->getNumChildElements(); --i >= 0;) if (x->getChildElement (i)->getStringAttribute ("id").startsWith ("room")) x->removeChildElement (x->getChildElement (i), true);
+        p2.setStateXml (*x); check (! p2.room.isOn(), "Projekt sprzed 2.1.0: ROOM wylaczony"); check (p.getTailLengthSeconds() >= 2.0 && p.getTailLengthSeconds() <= 30.0, "Dlugosc wybrzmiewania dla programu nagrywajacego: " + String (p.getTailLengthSeconds(), 1) + " s");
+    }
+    {   // dwa watki naraz: granie i ruszanie suwakami
+        EltronusProcessor p; prep (p, sr, 128); p.room.applyPreset (0); std::atomic<bool> stop { false }, okT { true };
+        std::thread au ([&] { while (! stop) { AudioBuffer<float> b (2, 128); for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, gi, c, 4000, 128); p.room.process (b.getWritePointer (0), b.getWritePointer (1), 128, false); if (! finite (b)) okT = false; } });
+        Random rnd (5); for (int i = 0; i < 400; ++i) { p.room.set (nr::pW, 3.0f + 40.0f * rnd.nextFloat()); if (i % 7 == 0) p.room.setOn (rnd.nextBool()); if (i % 31 == 0) p.room.applyPreset (rnd.nextInt (nr::kNumPresets)); p.room.service(); Thread::sleep (2); } stop = true; au.join(); check (okT, "Granie i ruszanie suwakami z dwoch watkow bez awarii");
+    }
+    {   // obciazenie
+        EltronusProcessor p; prep (p, sr, 512); double worst = 0; String wn; for (int k = 0; k < nr::kNumPresets; ++k) { p.room.applyPreset (k); p.room.prepare (sr); AudioBuffer<float> b (gi); const double t0 = Time::getMillisecondCounterHiRes(); runRoom (p.room, b, 512); const double c = (Time::getMillisecondCounterHiRes() - t0) / (10.0 * b.getNumSamples() / sr); if (c > worst) { worst = c; wn = String::fromUTF8 (nr::kPresets[k].name); } }
+        check (worst < 25.0, "ROOM obciaza jeden rdzen w najgorszym ustawieniu na " + String (worst, 1) + "% (" + wn + ")");
+    }
+    {   // okno: wszystkie widoki i rodzaje
+        EltronusProcessor p; prep (p, sr, 512); p.room.applyPreset (0); bool drawn = true;
+        for (int m = 0; m < 5; ++m)
+        {
+            if (m >= 3) p.room.set (nr::pType, (float) (m - 2)); eltroomui::RoomPanel pan (p.room, [] { return 4; }); pan.setVisible (true); auto& stg = pan.getStage(); if (m < 3) pan.setView (m == 1 ? 2 : m == 2 ? 1 : 0);
+            for (int i = 0; i < 80; ++i) { stg.update(); Thread::sleep (25); } auto im = pan.createComponentSnapshot (pan.getLocalBounds(), true, 1.0f); drawn = drawn && im.isValid() && stg.gotCurve; if (m < shots.size()) savePng (im, shots[m]);
+        }
+        p.room.setOn (false); eltroomui::RoomPanel off (p.room, [] { return 4; }); (void) off.createComponentSnapshot (off.getLocalBounds(), true, 1.0f);
+        eltroomui::RoomButton rb (p.room); rb.setSize (132, 136); (void) rb.createComponentSnapshot (rb.getLocalBounds(), true, 1.0f); check (drawn, "Okno ROOM rysuje sie: 3D, z gory, od srodka, plyta, sprezyna; wykres odpowiedzi policzony");
+    }
+}
 int main (int argc, char** argv)
 {
     std::printf ("rozmiary: procesor %d kB, silnik %d kB\n", (int) (sizeof (EltronusProcessor) / 1024), (int) (sizeof (elt::Engine) / 1024));
@@ -142,6 +240,7 @@ int main (int argc, char** argv)
     eltsplash::Splash::shownOnce() = true;                                       // w testach ekran powitalny nie zaslania zrzutow okna (osobny test nizej)
     if (argc > 1 && String (argv[1]) == "--perf") return perfMain();
     if (argc > 2 && String (argv[1]) == "--film") return filmMain (argv[2]);
+    if (argc > 1 && String (argv[1]) == "--room") { StringArray sh; for (int i = 2; i < argc; ++i) sh.add (argv[i]); roomTests (sh); if (eltlang::lang() != eltlang::langPl) check (eltlang::misses().isEmpty(), "ROOM: brakujace tlumaczenia: " + eltlang::misses().joinIntoString (" | ")); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     const double sr = 48000.0; const auto in = guitar (sr, 6.0);
     std::printf ("== 1. IR kolumny = zadana charakterystyka (filtry kolumny i mikrofonu) ==\n");
     for (int cab : { 0, 1, 2, 5, 6, 7, 8, 9, 10 })
@@ -1317,6 +1416,7 @@ int main (int argc, char** argv)
           if (argc > 13) { File o (argv[13]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); }
           check (im.isValid(), "okno modelu .nam rysuje sie bez awarii"); pan.setLookAndFeel (nullptr); }
     }
+    { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;
 }

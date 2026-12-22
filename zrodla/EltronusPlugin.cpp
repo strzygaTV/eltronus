@@ -23,13 +23,14 @@
 #include "EltronusSplash.h"
 #include "EltronusUpdate.h"
 #include "EltronusNam.h"
+#include "EltronusRoomUI.h"
 #if JucePlugin_Build_Standalone
  #include <juce_audio_utils/juce_audio_utils.h>
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "2.0.2"
+ #define ELTRONUS_VERSION "2.1.0"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -71,13 +72,14 @@ struct UserPresets
 class EltronusProcessor : public AudioProcessor, private Timer
 {
 public:
-    AudioProcessorValueTreeState apvts; elt::Engine engine; eltdrums::Machine drums; elthost::Rack rack; elttab::Player tab; elttab::TabDoc tabDoc; std::atomic<bool> tabLink { true }; eltmulti::Multitrack multi; std::vector<float> mIL, mIR, mDL, mDR; int multiTick = 0; eltbass::Chain bass; eltnam::Host nam; String irPath; int currentProgram = elt::kNumClassicPresets;
+    AudioProcessorValueTreeState apvts; elt::Engine engine; eltdrums::Machine drums; elthost::Rack rack; elttab::Player tab; elttab::TabDoc tabDoc; std::atomic<bool> tabLink { true }; eltmulti::Multitrack multi; std::vector<float> mIL, mIR, mDL, mDR; int multiTick = 0; eltbass::Chain bass; eltnam::Host nam; eltroom::Room room; String irPath; int currentProgram = elt::kNumClassicPresets;
 
     EltronusProcessor()
         : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::stereo(), true).withOutput ("Out", AudioChannelSet::stereo(), true)),
           apvts (*this, nullptr, "ELTRONUS", layout())
     {
-        engine.extPre = [this] (float* x, int n) { rack.processPre (x, n); }; engine.namStage = [this] (const float* i, float* o, int n) { return nam.process (i, o, n); }; engine.extPost = [this] (float* l, float* r, int n) { rack.processPost (l, r, n); };
+        engine.extPre = [this] (float* x, int n) { rack.processPre (x, n); }; engine.namStage = [this] (const float* i, float* o, int n) { return nam.process (i, o, n); }; engine.extPost = [this] (float* l, float* r, int n) { rack.processPost (l, r, n); room.process (l, r, n, isNonRealtime()); };      // ROOM: za kostkami i wtyczkami, przed korektorem i limiterem
+        room.attach (apvts);
         rack.trust = [] (const String& p) { eltdrums::Trusted::add (p); };
         for (int i = 0; i < 8; ++i) knob[i] = apvts.getRawParameterValue (kKnobIds[i]);
         for (int i = 0; i < 6; ++i) cabKnob[i] = apvts.getRawParameterValue (kCabKnobIds[i]);
@@ -151,11 +153,12 @@ public:
                                                           eqDb ? NormalisableRange<float> (-12.0f, 12.0f, 0.1f) : lvl ? NormalisableRange<float> (-24.0f, 12.0f, 0.1f) : NormalisableRange<float> (0.0f, 10.0f, 0.1f), bdef[i], at));
         }
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { "wahPedal", 1 }, eltlang::tr ("Wah – pedał"), NormalisableRange<float> (0.0f, 10.0f, 0.01f), 5.0f));   // do sterowania pedalem ekspresji / automatyka (na koncu listy: stare projekty bez zmian)
+        eltroom::addParams (l);                                                  // modul ROOM (zawsze na koncu listy)
         return l;
     }
 
     const String getName() const override { return "NAPIERDALATOR"; }
-    double getTailLengthSeconds() const override { return 2.0; }
+    double getTailLengthSeconds() const override { return jmax (2.0, room.tailSeconds()); }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool hasEditor() const override { return true; }
@@ -181,7 +184,7 @@ public:
         const ScopedLock sl (prepLock); const SpinLock::ScopedLockType al (audioLock); prepared = false;
         try
         {
-            engine.prepare (sr, maxBlock); setLatencySamples (engine.latency()); nam.prepare (sr);
+            engine.prepare (sr, maxBlock); setLatencySamples (engine.latency()); nam.prepare (sr); room.prepare (sr);
             engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (engine.latency()); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
         }
         catch (...) { prepared = false; }                                         // np. brak pamieci: cisza zamiast awarii
@@ -307,6 +310,8 @@ public:
         else if (! engine.loadUserIR (File (irPath))) { /* pliku nie ma na tym komputerze - zostaje sama nazwa, kolumna gra bez IR */ }
         for (auto* ap : getParameters()) if (! std::isfinite (ap->getValue())) ap->setValueNotifyingHost (ap->getDefaultValue());      // zepsuta liczba w projekcie = wartosc domyslna
         bool hasBass = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "bassMode") hasBass = true;
+        bool hasRoom = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "roomOn") hasRoom = true;
+        if (! hasRoom) setParam ("roomOn", 0.0f);                                // zapis sprzed 2.1.0 (bez modulu ROOM) brzmi jak dawniej
         if (! hasBass) setParam ("bassMode", 0.0f);                              // stan zapisany starsza wersja (bez trybu BAS) = gitara
         loadNam (x);
         lastWah = -100.0f; forceCab = true; refreshCab();
@@ -336,7 +341,7 @@ public:
         if (++multiTick >= 100) { multiTick = 0; if (multi.dirty.load() && ! multi.isRecording()) { String e; multi.saveProject (e); } }      // samoczynny zapis co ok. 5 s
     }
 private:
-    void timerCallback() override { multiTimer(); refreshCab(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
+    void timerCallback() override { multiTimer(); refreshCab(); room.service(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
 public:
     bool safeStart = false; int armTicks = 0;                                  // tryb bezpieczny po awarii; znacznik "ryzykowna operacja" znika po 10 s spokojnej pracy
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
@@ -507,6 +512,13 @@ public:
             tabWin->setVisible (true); tabWin->toFront (true);
         };
         addAndMakeVisible (tabBtn);
+        roomBtn = std::make_unique<eltroomui::RoomButton> (proc.room); roomBtn->setTooltip (eltlang::tr ("ROOM: ustaw piec w pomieszczeniu – wymiary, materiały, głośniki i mikrofony"));
+        roomBtn->onClick = [this]
+        {
+            if (roomWin == nullptr) { roomWin = std::make_unique<eltroomui::RoomWindow> (proc.room, [this] { return roomSpeakers(); }, &laf); roomWin->centreAroundComponent (this, roomWin->getWidth(), roomWin->getHeight()); }
+            roomWin->setVisible (true); roomWin->toFront (true);
+        };
+        addAndMakeVisible (*roomBtn);
         optBtn.setButtonText (eltlang::tr ("Język / wygląd")); optBtn.setTooltip (eltlang::tr ("Wybór języka i wyglądu wtyczki"));
         optBtn.onClick = [this]
         {
@@ -637,7 +649,7 @@ public:
         aw->enterModalState (true, ModalCallbackFunction::create ([rp, aw, por] (int r)
             { if (r == 1) URL (eltlog::issueUrl (rp)).launchInDefaultBrowser(); else if (r == 2) SystemClipboard::copyTextToClipboard (rp.text); aw->removeCustomComponent (0); delete por; }), true);
     }
-    ~EltronusEditor() override { stopTimer(); updater.cancel(); installer.cancel(); eqWin.reset(); tunerWin.reset(); gateWin.reset(); pedalWin.reset(); drumWin.reset(); tabWin.reset(); multiWin.reset(); namWin.reset(); cassetteBtn.reset(); splash.reset(); setLookAndFeel (nullptr); }
+    ~EltronusEditor() override { stopTimer(); updater.cancel(); installer.cancel(); eqWin.reset(); tunerWin.reset(); gateWin.reset(); pedalWin.reset(); drumWin.reset(); tabWin.reset(); multiWin.reset(); namWin.reset(); roomWin.reset(); roomBtn.reset(); cassetteBtn.reset(); splash.reset(); setLookAndFeel (nullptr); }
 
     void paint (Graphics& g) override
     {
@@ -714,8 +726,15 @@ public:
         mic2Box.setBounds (pr.getX() + 22 + (pr.getWidth() - 36) / 2, pr.getY() + 96, (pr.getWidth() - 36) / 2, 24);
         const int kw = (pr.getWidth() - 20) / 6;
         for (int i = 0; i < 6; ++i) knob[8 + i].setBounds (pr.getX() + 10 + i * kw, pr.getY() + 146, kw, 92);
+        if (roomBtn != nullptr) roomBtn->setBounds (roomRect());
         for (int i = 0; i < 8; ++i) bk[i].setBounds (knob[i].getBounds());
         bCabBox.setBounds (cabBox.getBounds()); bk[8].setBounds (pr.getX() + 14, pr.getY() + 122, 84, 110); bk[9].setBounds (pr.getX() + 104, pr.getY() + 122, 84, 110);
+    }
+public:
+    int roomSpeakers() const                                                     // ile glosnikow ma wybrana paczka (rysunek w oknie ROOM)
+    {
+        if (proc.isBass()) { const int n = eltbass::kCabSpeakers[jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load())]; return n > 0 ? n : 1; }
+        const auto s = proc.cabSettings(); return s.cab == elt::kCabNone || s.cab == elt::kCabIR ? 4 : jmax (1, elt::cabDefs()[(size_t) s.cab].speakers);
     }
 private:
     void openNam()
@@ -726,7 +745,8 @@ private:
     juce::Rectangle<int> headRect() const { return { 20, 104, 760, 228 }; }
     juce::Rectangle<int> cabRect() const { return { 20, 352, 300, 400 }; }
     juce::Rectangle<int> panelRect() const { return { 336, 352, 444, 400 }; }
-    juce::Rectangle<int> curveRect() const { auto pr = panelRect(); return { pr.getX() + 14, pr.getY() + 250, pr.getWidth() - 28, pr.getHeight() - 264 }; }
+    juce::Rectangle<int> curveRect() const { auto pr = panelRect(); return { pr.getX() + 14, pr.getY() + 250, pr.getWidth() - 28 - 138, pr.getHeight() - 264 }; }
+    juce::Rectangle<int> roomRect() const { const auto c = curveRect(); return { c.getRight() + 6, c.getY(), 132, c.getHeight() }; }
 
     void paintCurve (Graphics& g, juce::Rectangle<int> rc)
     {
@@ -835,7 +855,7 @@ private:
     EltronusProcessor& proc; eltskin::KnobLAF laf;
     ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
-    bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; std::unique_ptr<eltnam::Window> namWin; bool standalone = false; float vuShown = 0.0f;
+    bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; std::unique_ptr<eltnam::Window> namWin; std::unique_ptr<eltroomui::RoomWindow> roomWin; std::unique_ptr<eltroomui::RoomButton> roomBtn; bool standalone = false; float vuShown = 0.0f;
     Slider knob[14]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[14];
     std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aModel, aBoost, aCab, aMic1, aMic2;
     std::unique_ptr<FileChooser> chooser; StringArray users;

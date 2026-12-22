@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // NAPIERDALATOR(TM) - Eltronus. Copyright (C) 2026 Ron Cyanide / FEKALIA DIABLA. https://www.facebook.com/share/1BoDjJRAUF/
 // Wolne oprogramowanie na licencji GNU GPL v3 z warunkami dodatkowymi (autorstwo, oznaczanie zmian, nazwa) - pliki LICENSE i LICENCJA_WARUNKI_DODATKOWE.txt.
-// ELTRONUS - poglos pomieszczenia dla automatu perkusyjnego (bez zaleznosci od JUCE; sama biblioteka standardowa).
+// ELTRONUS - modul ROOM: model pomieszczenia (wzmacniacz) i poglos automatu perkusyjnego (bez zaleznosci od JUCE; sama biblioteka standardowa).
 //
 // Trzy typy:
 //  0 POKOJ  - model fizyczny prostopadloscianu: metoda zrodel pozornych (Allen-Berkley) liczy wczesne odbicia z wymiarow, polozenia zrodla i
@@ -20,7 +20,7 @@
 
 namespace nr
 {
-enum { pType, pW, pL, pH, pFloor, pCeil, pWall, pSrcX, pSrcY, pMicD, pMicSp, pSrcW, pPre, pDecay, pEr, pTail, pDamp, pMod, pLow, pHigh, pGate, pHold, pRel, pMix, pWidth, pCount };
+enum { pType, pW, pL, pH, pFloor, pCeil, pWall, pSrcX, pSrcY, pMicD, pMicSp, pSrcW, pPre, pDecay, pEr, pTail, pDamp, pMod, pLow, pHigh, pGate, pHold, pRel, pMix, pWidth, pMicA, pCount };      // pMicA: kat pary mikrofonow wzgledem kierunku do srodka pokoju [stopnie], 0 = jak dawniej
 
 enum { kNumMats = 10 };
 static const char* const kMatNames[kNumMats] = { "Beton / cegła", "Kafelki / marmur", "Szkło", "Parkiet (drewno)", "Boazeria drewniana", "Gips-karton",
@@ -46,6 +46,7 @@ static inline Geo makeGeo (const float* p)
     for (int c = 0; c < 2; ++c) { g.sx[c] = clampf (cxs + (c == 0 ? -half : half), 0.15f, std::max (0.2f, W - 0.15f)); g.sy[c] = clampf (cys, 0.15f, std::max (0.2f, L - 0.15f)); }
     float dx = W * 0.5f - cxs, dy = L * 0.5f - cys; float dl = std::sqrt (dx * dx + dy * dy);
     if (dl < 0.2f) { dx = 0.0f; dy = 1.0f; dl = 1.0f; } dx /= dl; dy /= dl;
+    if (p[pMicA] != 0.0f) { const float a = p[pMicA] * 0.01745329252f, c = std::cos (a), s = std::sin (a), x = dx * c - dy * s, y = dx * s + dy * c; dx = x; dy = y; }
     float mcx = cxs + dx * p[pMicD], mcy = cys + dy * p[pMicD];
     // mikrofony musza zmiescic sie w pokoju: jesli kierunek do srodka jest za krotki, odwracamy kierunek
     if (mcx < 0.2f || mcx > W - 0.2f || mcy < 0.2f || mcy > L - 0.2f) { mcx = clampf (mcx, 0.25f, std::max (0.3f, W - 0.25f)); mcy = clampf (mcy, 0.25f, std::max (0.3f, L - 0.25f)); }
@@ -114,11 +115,14 @@ public:
     }
     void setParams (const float* p)
     {
-        static const int geo[] = { pType, pW, pL, pH, pFloor, pCeil, pWall, pSrcX, pSrcY, pMicD, pMicSp, pSrcW, pPre, pDecay, pEr, pTail, pDamp };
+        static const int geo[] = { pType, pW, pL, pH, pFloor, pCeil, pWall, pSrcX, pSrcY, pMicD, pMicSp, pSrcW, pPre, pDecay, pDamp, pMicA };
+        const bool flt = std::abs (cur[pLow] - p[pLow]) > 1.0e-3f || std::abs (cur[pHigh] - p[pHigh]) > 1.0e-3f;
         bool ch = false; for (int i : geo) if (std::abs (cur[i] - p[i]) > 1.0e-6f) ch = true;
-        std::memcpy (cur, p, sizeof (float) * pCount); if (ch) dirty = true;
+        std::memcpy (cur, p, sizeof (float) * pCount); if (ch) dirty = true; else if (flt) filters();      // filtry dzialaja od razu (wczesniej dopiero po zmianie geometrii)
     }
+    void build() { if (dirty) update(); }                // przeliczenie geometrii poza watkiem dzwieku
     const Info& info() const { return inf; }
+    bool levelComp = false;                              // true: suwaki odbic i ogona nie zmieniaja glosnosci calosci (modul ROOM); automat perkusyjny zostaje przy dawnym wyrownaniu
 
     // wejscie/wyjscie moga byc tymi samymi buforami (przetwarzanie w miejscu)
     void process (float* l, float* r, int n)
@@ -222,8 +226,13 @@ private:
             const float Eir2 = inf.rt[1] * (float) fs / (13.8f * (float) spr[0].len); springGain = std::sqrt (4.5f / std::max (1.0e-9f, Eir2));
         }
         // --- filtry toru mokrego
-        cHp = 1.0f - std::exp (-2.0f * 3.14159265f * clampf (cur[pLow], 20.0f, 1000.0f) / (float) fs); cLp = 1.0f - std::exp (-2.0f * 3.14159265f * clampf (cur[pHigh], 1000.0f, 20000.0f) / (float) fs);
+        filters();
         xo = 1.0f - std::exp (-2.0f * 3.14159265f * 1200.0f / (float) fs);
+    }
+
+    void filters()
+    {
+        cHp = 1.0f - std::exp (-2.0f * 3.14159265f * clampf (cur[pLow], 20.0f, 1000.0f) / (float) fs); cLp = 1.0f - std::exp (-2.0f * 3.14159265f * clampf (cur[pHigh], 1000.0f, 20000.0f) / (float) fs);
     }
 
     void chunk (float* inL, float* inR, int n)
@@ -252,7 +261,8 @@ private:
             erW = (erW + n) & erMask;
         }
         // ---- ogon
-        const float erLvl = cur[pEr], tailLvl = cur[pTail], md = cur[pMod] * 0.0009f * (float) fs;
+        if (erS < 0.0f) { erS = cur[pEr]; tailS = cur[pTail]; }
+        const float erStep = (cur[pEr] - erS) / (float) n, tailStep = (cur[pTail] - tailS) / (float) n, md = cur[pMod] * 0.0009f * (float) fs;
         for (int i = 0; i < n; ++i)
         {
             const float mono = 0.5f * (inL[i] + inR[i]); float yl = 0.0f, yr = 0.0f;
@@ -284,12 +294,15 @@ private:
                 lineW = (lineW + 1) & lineMask;
                 yl = 0.5f * (v[0] - v[2] + v[4] - v[6]) * tailGain; yr = 0.5f * (v[1] + v[3] - v[5] - v[7]) * tailGain;
             }
-            wetL[i] = erL[i] * erLvl + yl * tailLvl; wetR[i] = erR[i] * erLvl + yr * tailLvl;
+            erS += erStep; tailS += tailStep;                                                                    // poziomy bez skokow przy ruszaniu suwakiem
+            wetL[i] = erL[i] * erS + yl * tailS; wetR[i] = erR[i] * erS + yr * tailS;
         }
+        erS = cur[pEr]; tailS = cur[pTail];
         preW = (preW + n) & preMask;
         // ---- brama (gated reverb), filtry, szerokosc, mix
         const bool gateOn = cur[pGate] > 0.5f; const float holdS = cur[pHold] * 0.001f * (float) fs, relC = std::exp (-1.0f / (std::max (1.0f, cur[pRel]) * 0.001f * (float) fs));
         const float mixv = clampf (cur[pMix], 0.0f, 1.0f), dryT = mixv <= 0.5f ? 1.0f : 2.0f * (1.0f - mixv), wetT = mixv <= 0.5f ? 2.0f * mixv : 1.0f, wid = cur[pWidth];
+        const float kE = cur[pEr], kT = cur[pTail], levT = ! levelComp ? 1.0f : std::max (0.05f, type == 0 ? 0.35f * kE * kE + 0.65f * kT * kT : kT * kT); if (widS < 0.0f) { widS = wid; levS = levT; }
         for (int i = 0; i < n; ++i)
         {
             const float dl = inL[i], dr = inR[i];
@@ -302,9 +315,9 @@ private:
             float wl = wetL[i] * gGain, wr = wetR[i] * gGain;
             hpS[0] += cHp * (wl - hpS[0]); wl -= hpS[0]; hpS[1] += cHp * (wr - hpS[1]); wr -= hpS[1];
             lpS2[0] += cLp * (wl - lpS2[0]); wl = lpS2[0]; lpS2[1] += cLp * (wr - lpS2[1]); wr = lpS2[1];
-            const float m = 0.5f * (wl + wr), s = 0.5f * (wl - wr) * wid; wl = m + s; wr = m - s;
-            dG += 0.002f * (dryT - dG); wG += 0.002f * (wetT - wG);
-            const float nrm = 1.0f / std::sqrt (dG * dG + wG * wG * wetPow + 1.0e-6f);                             // stala glosnosc calosci niezaleznie od pokoju i miksu
+            const float m = 0.5f * (wl + wr), s = 0.5f * (wl - wr) * widS; wl = m + s; wr = m - s;
+            widS += 0.002f * (wid - widS); levS += 0.002f * (levT - levS); dG += 0.002f * (dryT - dG); wG += 0.002f * (wetT - wG);
+            const float nrm = 1.0f / std::sqrt (dG * dG + wG * wG * wetPow * levS + 1.0e-6f);                             // stala glosnosc calosci niezaleznie od pokoju i miksu
             inL[i] = (dl * dG + wl * wG) * nrm; inR[i] = (dr * dG + wr * wG) * nrm;
         }
     }
@@ -322,7 +335,7 @@ private:
     std::vector<Tap> taps[4]; std::vector<Tap> cand; int nTaps[4] {};
     AP ap[4]; Spring spr[2]; float springGain = 1.0f;
     int len[8] {}; float gm[8] {}, kls[8] {}, plS[8] {}, pHF[8] {}, lpS[8] {}, lsS[8] {}, ph[8] { 0, 0.8f, 1.6f, 2.4f, 3.2f, 4.0f, 4.8f, 5.6f }, dph[8] {}; float tailGain = 1.0f, tailAtk = 0.0f, wetPow = 1.0f;
-    float xo = 0.1f, xoL[2] {}, cHp = 0.01f, cLp = 0.9f, hpS[2] {}, lpS2[2] {}, env = 0.0f, gGain = 1.0f, dG = 1.0f, wG = 0.0f; int hold = 0;
+    float erS = -1.0f, tailS = 0.0f, widS = -1.0f, levS = 1.0f; float xo = 0.1f, xoL[2] {}, cHp = 0.01f, cLp = 0.9f, hpS[2] {}, lpS2[2] {}, env = 0.0f, gGain = 1.0f, dG = 1.0f, wG = 0.0f; int hold = 0;
 };
 
 // ---- Presety (kolejnosc pol jak w enum). Nazwy opisowe - bez nazw handlowych.
@@ -331,7 +344,7 @@ struct Preset { const char* name; float v[pCount]; };
 static const Preset kPresets[] = {
  { "Studio – pokój nagraniowy (live room)",            { 0, 7.5f, 5.5f, 3.4f, 3, 5, 4, 0.5f, 0.30f, 2.5f, 0.6f, 0.6f,  6, 1.0f, 1.0f, 0.9f, 1.0f, 0.10f,  70, 16000, 0,  200, 60, 0.30f, 1.0f } },
  { "Studio – pokój perkusyjny",                        { 0, 6.5f, 5.0f, 4.2f, 3, 5, 4, 0.5f, 0.35f, 3.0f, 1.2f, 0.8f,  8, 1.0f, 1.0f, 1.0f, 1.0f, 0.10f,  70, 15000, 0,  200, 60, 0.35f, 1.0f } },
- { "Studio – regie (control room, martwa)",            { 0, 5.0f, 4.0f, 2.8f, 6, 7, 5, 0.5f, 0.30f, 1.8f, 0.4f, 0.4f,  3, 1.0f, 0.9f, 0.8f, 1.0f, 0.05f,  80, 14000, 0,  200, 60, 0.25f, 1.0f } },
+ { "Studio – reżyserka (control room, martwa)",            { 0, 5.0f, 4.0f, 2.8f, 6, 7, 5, 0.5f, 0.30f, 1.8f, 0.4f, 0.4f,  3, 1.0f, 0.9f, 0.8f, 1.0f, 0.05f,  80, 14000, 0,  200, 60, 0.25f, 1.0f } },
  { "Kabina wokalna (bardzo sucha)",                    { 0, 2.2f, 1.8f, 2.4f, 6, 7, 7, 0.5f, 0.30f, 0.7f, 0.2f, 0.2f,  0, 1.0f, 0.8f, 0.6f, 1.0f, 0.00f,  90, 14000, 0,  200, 60, 0.18f, 1.0f } },
  { "Studio gitarowe lata 80 (pokój + modulacja)",      { 0, 6.5f, 5.0f, 3.0f, 3, 5, 4, 0.5f, 0.30f, 2.2f, 0.5f, 0.5f, 18, 1.15f,1.0f, 1.2f, 0.9f, 0.35f, 110, 12500, 0,  200, 60, 0.30f, 1.2f } },
  { "Gitara lata 80 – gated room (brama)",              { 0, 8.0f, 6.0f, 4.0f, 3, 5, 4, 0.5f, 0.30f, 2.5f, 0.8f, 0.8f,  0, 2.4f, 1.3f, 1.5f, 0.9f, 0.20f, 120, 13000, 1,  220, 40, 0.40f, 1.2f } },

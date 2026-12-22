@@ -430,7 +430,7 @@ private:
             {
                 const int k = kit.load(); bool need = false;
                 if (on.load()) { const SpinLock::ScopedLockType l (bankLock); need = builtKit.load() != k && pendingKit != k; }
-                if (need) { nd::Synth sy (48000.0); auto b = sy.build (k); if (! flag->load()) break; const SpinLock::ScopedLockType l (bankLock); pending = b; pendingKit = k; }
+                if (need) { nd::Synth sy (48000.0); auto b = sy.build (k, flag.get()); if (! flag->load()) break; const SpinLock::ScopedLockType l (bankLock); pending = b; pendingKit = k; }
                 else wake.wait (100);
             }
         });

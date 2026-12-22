@@ -5,6 +5,7 @@
 // glosy z duszeniem hi-hata, wbudowany poglos pomieszczenia.
 #pragma once
 #include "EltronusRoomDSP.h"
+#include <atomic>
 #include <vector>
 #include <array>
 #include <cstring>
@@ -219,21 +220,23 @@ struct Synth
     Smp ridePieceBell (const KitDef& k, float vel, uint32_t seed) const { return cymbal (2, k, vel, seed); }
 
     // buduje caly zestaw
-    std::shared_ptr<Bank> build (int kitIdx) const
+    std::shared_ptr<Bank> build (int kitIdx, const std::atomic<bool>* alive = nullptr) const      // alive == false przerywa (zamykanie wtyczki nie czeka na caly zestaw)
     {
         const KitDef& k = kKits[std::max (0, std::min (kNumKits - 1, kitIdx))]; auto b = std::make_shared<Bank>(); static const float lv[4] = { 0.18f, 0.42f, 0.70f, 1.0f };
         static const float lg[4] = { 0.40f, 0.62f, 0.82f, 1.0f };
         auto put = [&] (int p, int layer, int rr, Smp&& s) { for (auto& x : s.l) x *= lg[layer]; for (auto& x : s.r) x *= lg[layer]; b->s[p][layer][rr] = std::move (s); b->layers[p] = std::max (b->layers[p], layer + 1); b->rr[p] = std::max (b->rr[p], rr + 1); };
+        auto stop = [alive] { return alive != nullptr && ! alive->load(); };
         for (int L = 0; L < 4; ++L)
         {
             const float v = lv[L]; const uint32_t sd = (uint32_t) (L * 977 + kitIdx * 31);
             for (int r = 0; r < 4; ++r)
             {
+                if (stop()) return b;
                 put (dKick, L, r, kick (k, v, sd + 1 + (uint32_t) r)); put (dSnare, L, r, snare (k, v, sd + 10 + (uint32_t) r)); put (dSide, L, r, snare (k, v, sd + 20 + (uint32_t) r, true)); put (dClap, L, r, clap (v, sd + 30 + (uint32_t) r));
                 put (dHatC, L, r, hat (k, 0, v, sd + 40 + (uint32_t) r)); put (dHatP, L, r, hat (k, 1, v, sd + 50 + (uint32_t) r)); put (dHatO, L, r, hat (k, 2, v, sd + 60 + (uint32_t) r));
             }
-            for (int r = 0; r < 3; ++r) for (int t = 0; t < 4; ++t) put (dTom1 + t, L, r, tom (k, t, v, sd + 70 + (uint32_t) (t * 5 + r)));
-            for (int r = 0; r < 2; ++r) { put (dCrash1, L, r, cymbal (0, k, v, sd + 100 + (uint32_t) r)); put (dCrash2, L, r, cymbal (1, k, v, sd + 110 + (uint32_t) r)); put (dRide, L, r, cymbal (2, k, v, sd + 120 + (uint32_t) r)); put (dChina, L, r, cymbal (3, k, v, sd + 130 + (uint32_t) r)); }
+            for (int r = 0; r < 3; ++r) for (int t = 0; t < 4; ++t) if (! stop()) put (dTom1 + t, L, r, tom (k, t, v, sd + 70 + (uint32_t) (t * 5 + r)));
+            for (int r = 0; r < 2; ++r) { if (stop()) return b; put (dCrash1, L, r, cymbal (0, k, v, sd + 100 + (uint32_t) r)); put (dCrash2, L, r, cymbal (1, k, v, sd + 110 + (uint32_t) r)); put (dRide, L, r, cymbal (2, k, v, sd + 120 + (uint32_t) r)); put (dChina, L, r, cymbal (3, k, v, sd + 130 + (uint32_t) r)); }
         }
         return b;
     }
