@@ -1,21 +1,23 @@
 # NAPIERDALATOR Eltronus™
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v2.0.2/NAPIERDALATOR_Eltronus_2.0.2.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v2.1.0/NAPIERDALATOR_Eltronus_2.1.0.zip)**, unpack it and read `README_EN.txt`.
 
 **Symulator wzmacniacza i paczki gitarowej do death metalu, z pedalboardem i automatem perkusyjnym (dodatek: magnetofon): wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 2.0.2** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 2.1.0** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_2.0.2.zip](https://github.com/strzygaTV/eltronus/releases/download/v2.0.2/NAPIERDALATOR_Eltronus_2.0.2.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_2.1.0.zip](https://github.com/strzygaTV/eltronus/releases/download/v2.1.0/NAPIERDALATOR_Eltronus_2.1.0.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `f66cf352563f33746b3b054f3cced8c26417dfdc77b758200a6efe63f670f8fc`
+Suma kontrolna SHA-256 pliku ZIP: `50dc394e608b56e491416e2142af8cd7d825e7a2aea7d96f8404d2eb2297e75e`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
 ![Ron Cyanide – ekran powitalny](ekran_powitalny.png)
 
 ![NAPIERDALATOR – Eltronus](zrzut_okna.png)
+
+![Moduł ROOM – piec w pomieszczeniu](zrzut_room.png)
 
 ![Automat perkusyjny](zrzut_perkusji.png)
 
@@ -106,6 +108,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **2.1.0** (22.12.2026) – nowy moduł ROOM: piec w prawdziwym pomieszczeniu. Trójwymiarowy pokój z kolumną, głośnikami i mikrofonami, sześć modułów z suwakami, 22 gotowe ustawienia, pogłos płytowy i sprężynowy. Domyślnie wyłączony, dotychczasowe brzmienia bez zmian.
 - **2.0.2** (20.12.2026) – nowa ikona programu: na tabliczce kolumny napis „eltronus”. Brzmienie i reszta bez zmian.
 - **2.0.1** (19.12.2026) – poprawka wczytywania modeli .nam (błąd „No config parser registered") i czytelniejsze komunikaty o nieznanych formatach modeli.
 - **2.0.0** (19.12.2026) – nowa duża wersja: opcjonalna lokalna SI (modele .nam zamiast przedwzmacniacza), domyślnie wyłączona; liczy wszystko na Twoim komputerze i niczego nie wysyła (jedyne połączenie to sprawdzanie aktualizacji, GitHub widzi wtedy adres IP; można je wyłączyć).
