@@ -1449,6 +1449,8 @@ int main (int argc, char** argv)
           if (pq.chainList().size() == 2) { q.fromString (pq.chainList()[0].second); check (q.on[eltfx::pdDelay].load(), "zestaw A wczytuje wlaczone echo"); q.fromString (pq.chainList()[1].second); check (! q.on[eltfx::pdDelay].load(), "zestaw B ma echo wylaczone"); }
           pq.saveChain ("proba A"); check (pq.chainList().size() == 2, "ta sama nazwa nadpisuje zestaw, nie dubluje");
           pq.selectChain (0); pq.deleteChain(); check (pq.chainList().size() == 1, "usuwanie zestawu dziala"); f.deleteFile(); }
+          { eltfx::Settings g; eltpedal::PedalPanel pg (g); int okAll = 0; for (int i = 0; i < eltpedal::PedalPanel::kNumFactory; ++i) { pg.applyFactory (i); if (g.anyOn()) ++okAll; } check (okAll == eltpedal::PedalPanel::kNumFactory, "kazdy gotowy zestaw kostek wlacza jakas kostke");
+            pg.applyFactory (1); check (g.on[eltfx::pdNs].load() && g.on[eltfx::pdDist90].load() && ! g.on[eltfx::pdFuzz].load(), "gotowy zestaw death metal: bramka i Distortion Plus, bez fuzza"); pg.applyFactory (0); check (g.on[eltfx::pdFuzz].load() && ! g.on[eltfx::pdDist90].load(), "kolejny zestaw czysci poprzedni"); }
     }
     {
         std::printf ("\n== 30. Skalowanie okna (np. Windows 150%%) ==\n");

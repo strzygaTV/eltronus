@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 2.3.1 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
+VERSION 2.4.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,7 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 2.4.0: ten ready-made pedal sets (stoner, death metal, Swedish saw, doom, metal, clean solo, blues, ambient, psychedelia, rock crunch) in the "Pedal chains..." list of the pedalboard window, section "Ready-made sets".
 NEW IN 2.3.1: window scaling - the main plugin window fits your screen (e.g. Windows 150% scaling) and can be resized with the mouse (bottom-right corner, fixed proportions); the smaller windows (gate, Room, tuner, .nam model, tab, drums) also fit the screen.
 NEW IN 2.3.0: A/B button in the header (compare two settings with one click) and saved pedal sets in the pedalboard ("Pedal chains..." list: save and load your own chains).
 NEW IN 2.2.0: GATE PRO - a second, advanced noise gate (button "Gate PRO..." in the Gate window): 0-10 ms look-ahead (does not clip the attack), expander mode, detector filters, detector monitor, threshold learning from noise, 11 presets. Off by default.

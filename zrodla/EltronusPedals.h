@@ -61,7 +61,7 @@ public:
         resetBtn.setButtonText (eltlang::tr ("Wyłącz wszystkie")); resetBtn.onClick = [this] { for (int p = 0; p < eltfx::pdCount; ++p) s.setOn (p, false); repaint(); }; addAndMakeVisible (resetBtn);
         skinBtn.setButtonText (eltlang::tr (eltlang::pedSkinRef() ? "Kostki: butikowe" : "Kostki: normalne")); skinBtn.onClick = [this] { eltlang::pedSkinRef() = 1 - eltlang::pedSkinRef(); eltlang::save(); skinBtn.setButtonText (eltlang::tr (eltlang::pedSkinRef() ? "Kostki: butikowe" : "Kostki: normalne")); applyKnobSkin(); repaint(); }; addAndMakeVisible (skinBtn); applyKnobSkin();
         chainBox.setTextWhenNothingSelected (eltlang::tr ("Łańcuchy kostek…")); chainBox.setTooltip (eltlang::tr ("Twoje zapisane zestawy kostek (włączone kostki, ich ustawienia i kolejność). Wybierz, żeby wczytać."));
-        chainBox.onChange = [this] { const int i = chainBox.getSelectedId() - 1; if (i >= 0 && i < (int) chains.size()) s.fromString (chains[(size_t) i].second); }; addAndMakeVisible (chainBox);
+        chainBox.onChange = [this] { const int id = chainBox.getSelectedId(); if (id >= 1001) { applyFactory (id - 1001); return; } const int i = id - 1; if (i >= 0 && i < (int) chains.size()) s.fromString (chains[(size_t) i].second); }; addAndMakeVisible (chainBox);
         chainSave.setButtonText (eltlang::tr ("Zapisz")); chainSave.setTooltip (eltlang::tr ("Zapisuje obecny zestaw kostek pod Twoją nazwą (ta sama nazwa nadpisuje zapis).")); chainSave.onClick = [this] { askChainName(); }; addAndMakeVisible (chainSave);
         chainDel.setButtonText (eltlang::tr ("Usuń")); chainDel.setTooltip (eltlang::tr ("Usuwa wybrany zestaw kostek z listy.")); chainDel.onClick = [this] { deleteChain(); }; addAndMakeVisible (chainDel);
         loadChains();
@@ -171,7 +171,36 @@ public:
     void loadChains()
     {
         chains.clear(); if (auto x = XmlDocument::parse (chainsFile())) for (auto* c : x->getChildIterator()) if (c->hasTagName ("c") && c->getStringAttribute ("n").isNotEmpty()) chains.push_back ({ c->getStringAttribute ("n"), c->getStringAttribute ("d") });
-        chainBox.clear (dontSendNotification); for (size_t i = 0; i < chains.size(); ++i) chainBox.addItem (chains[i].first, (int) i + 1); chainBox.setSelectedId (0, dontSendNotification);
+        chainBox.clear (dontSendNotification); for (size_t i = 0; i < chains.size(); ++i) chainBox.addItem (chains[i].first, (int) i + 1);
+        if (! chains.empty()) chainBox.addSeparator(); chainBox.addSectionHeading (eltlang::tr ("Gotowe zestawy"));
+        for (int i = 0; i < kNumFactory; ++i) chainBox.addItem (eltlang::tr (kFactoryNames[i]), 1001 + i);
+        chainBox.setSelectedId (0, dontSendNotification);
+    }
+    // ---- gotowe zestawy na start (nie da sie ich usunac ani nadpisac); wybor zastepuje obecne ustawienie kostek
+    static constexpr int kNumFactory = 10;
+    static constexpr const char* kFactoryNames[kNumFactory] = {
+        "Stoner: fuzz, echo, pogłos", "Death metal: bramka + Distortion Plus", "Szwedzka piła z bramką", "Doom: fuzz, oktawa, echo taśmowe", "Metal: Strefa Metalu z bramką",
+        "Czysta solówka: kompresor, delay, pogłos", "Blues: Blues Drive + pogłos", "Ambient: chorus, echo, pogłos", "Psychodelia: phaser, fuzz, flanger", "Rockowy crunch: overdrive + echo" };
+    void applyFactory (int i)
+    {
+        using namespace eltfx;
+        auto on = [this] (int p, std::initializer_list<float> k) { int n = 0; for (float f : k) s.set (p, n++, f); s.setOn (p, true); };
+        s.resetAll();
+        switch (i)
+        {
+            case 0: on (pdFuzz, { 7, 4, 6 }); on (pdDelay, { 5, 4, 3 }); on (pdReverb, { 6, 5, 3 }); break;
+            case 1: on (pdNs, { 5, 3 }); on (pdDist90, { 6, 5, 8 }); on (pdEq7, { 5, 5, 6, 4, 5, 6, 6, 5 }); break;
+            case 2: on (pdNs, { 5, 3 }); on (pdSaw, { 10, 10, 10, 4 }); break;
+            case 3: on (pdFuzz, { 8, 3, 5 }); on (pdOct, { 5, 3, 8 }); on (pdSpace, { 4, 4, 4, 2.5f }); break;
+            case 4: on (pdNs, { 5, 3 }); on (pdMetal, { 7, 6.5f, 3.5f, 5, 6, 5 }); break;
+            case 5: on (pdComp, { 5, 5, 5 }); on (pdDelay, { 4.5f, 3, 2.5f }); on (pdReverb, { 5, 5, 2.5f }); break;
+            case 6: on (pdBlues, { 5, 5, 5 }); on (pdReverb, { 4, 5, 2 }); break;
+            case 7: on (pdChorus, { 3, 5, 4 }); on (pdDelay, { 6, 5, 4 }); on (pdReverb, { 8, 4, 5 }); break;
+            case 8: on (pdPhaser, { 3, 7, 4 }); on (pdFuzz, { 6, 4, 5 }); on (pdFlanger, { 4, 6, 3, 5 }); break;
+            case 9: on (pdOd, { 5, 5, 6 }); on (pdDelay, { 3.5f, 2.5f, 2 }); break;
+            default: break;
+        }
+        repaint();
     }
     void storeChains() const
     {

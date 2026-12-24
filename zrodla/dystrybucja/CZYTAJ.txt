@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 2.3.1 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 2.4.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -144,6 +144,7 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  2.4.0 (24.12.2026) – dziesięć gotowych zestawów kostek na start (stoner, death metal, szwedzka piła, doom, metal, czysta solówka, blues, ambient, psychodelia, rockowy crunch): lista „Łańcuchy kostek…” w oknie kostek, sekcja „Gotowe zestawy”.
   2.3.1 (24.12.2026) – skalowanie okien: główne okno wtyczki dopasowuje się do ekranu (np. Windows 150%) i można je zmieniać myszką za prawy dolny róg (stałe proporcje); mniejsze okna (bramka, Room, stroik, model .nam, tabulatura, perkusja) też mieszczą się na ekranie.
   2.3.0 (24.12.2026) – dwie wygody: przycisk A/B w belce (porównanie dwóch ustawień jednym kliknięciem) oraz zestawy kostek w pedalboardzie (zapis i wczytanie własnych łańcuchów, lista „Łańcuchy kostek…”).
   2.2.0 (24.12.2026) – BRAMKA PRO: druga, zaawansowana bramka szumów (przycisk „Bramka PRO…” w oknie „Bramka”): wyprzedzenie 0–10 ms (nie obcina ataku), tryb ekspandera, filtr detektora od dołu i od góry, odsłuch detektora, nauka progu z szumu, 11 gotowych ustawień (gitara, bas, wokal, perkusja). Domyślnie wyłączona. Silnik wspólny z innymi programami autora.
