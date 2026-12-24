@@ -30,7 +30,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "2.2.0"
+ #define ELTRONUS_VERSION "2.3.0"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -258,6 +258,13 @@ public:
         for (int c = 2; c < outCh; ++c) b.clear (c, 0, n);
     }
 
+    // Porownanie A/B: dwie migawki calego ustawienia; kliknieciem przelaczasz miedzy nimi (nie zapisywane w projekcie)
+    std::unique_ptr<XmlElement> abSlot[2]; int abActive = 0; bool abInit = false;
+    void abToggle()
+    {
+        if (! abInit) { abSlot[0] = stateXml(); abSlot[1] = stateXml(); abInit = true; abActive = 0; }
+        abSlot[abActive] = stateXml(); abActive ^= 1; if (abSlot[abActive] != nullptr) setStateXml (*abSlot[abActive]);
+    }
     int lastLatencyReported = -1;                                                  // opoznienie zgloszone hostowi (oversampling + wyprzedzenie bramki PRO)
     std::atomic<bool> muted { false }; float muteG = 1.0f;                       // przycisk MUTE (wyciszenie wyjscia)
     std::atomic<int> micMask { 1 };                                              // ktore mikrofony stoja przy paczce (bity jak w elt::CabSettings::mics); zapis w stanie wtyczki
@@ -476,6 +483,9 @@ public:
         muteBtn.setClickingTogglesState (true); muteBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e)); muteBtn.setColour (TextButton::buttonOnColourId, Colour (0xff3d8bff)); muteBtn.setColour (TextButton::textColourOnId, Colours::white);
         muteBtn.setToggleState (proc.muted.load(), dontSendNotification); muteBtn.onClick = [this] { proc.muted = muteBtn.getToggleState(); };
         addAndMakeVisible (muteBtn);
+        abBtn.setButtonText ("A/B"); abBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e)); abBtn.setColour (TextButton::textColourOffId, Colours::white);
+        abBtn.setTooltip (eltlang::tr ("Porównanie A/B: pierwsze kliknięcie zapamiętuje obecne ustawienia jako A i B. Zmieniaj ustawienia i klikaj, żeby przeskakiwać między A i B (litera na przycisku pokazuje, które jest teraz)."));
+        abBtn.onClick = [this] { proc.abToggle(); abBtn.setButtonText (proc.abActive == 0 ? "A" : "B"); }; addAndMakeVisible (abBtn);
         gateBtn.setButtonText (eltlang::tr ("Bramka")); gateBtn.setTooltip (eltlang::tr ("Bramka szumów z pełnymi ustawieniami: próg, redukcja, atak, podtrzymanie, zanikanie, filtr przydźwięku 50 Hz, odszumianie, nauka szumu"));
         gateBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
         gateBtn.onClick = [this]
@@ -719,9 +729,9 @@ public:
         menuBtn.setBounds (18, 9, 76, 26); if (cassetteBtn != nullptr) cassetteBtn->setBounds (98, 7, 150, 30);
         presetBox.setBounds (254, 9, 212, 26); prevBtn.setBounds (470, 9, 28, 26); nextBtn.setBounds (500, 9, 28, 26);
         saveBtn.setBounds (534, 9, 60, 26); delBtn.setBounds (598, 9, 54, 26); irBtn.setBounds (656, 9, 126, 26);
-        if (standalone) { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 200, 26); boostBox.setBounds (322, 49, 152, 26); audioBtn.setBounds (478, 49, 212, 26); }
-        else { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 290, 26); boostBox.setBounds (412, 49, 278, 26); }
-        muteBtn.setBounds (696, 49, 86, 26);
+        if (standalone) { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 200, 26); boostBox.setBounds (322, 49, 152, 26); audioBtn.setBounds (478, 49, 170, 26); }
+        else { bassBtn.setBounds (18, 49, 96, 26); modelBox.setBounds (118, 49, 290, 26); boostBox.setBounds (412, 49, 232, 26); }
+        muteBtn.setBounds (696, 49, 86, 26); abBtn.setBounds (standalone ? 652 : 648, 49, 44, 26);
         bHeadBox.setBounds (modelBox.getBounds().withRight (boostBox.getRight())); aboutBtn.setBounds (menuBtn.getBounds()); optBtn.setBounds (menuBtn.getBounds());
         coffeeBtn.setBounds (36, 773, 206, 44); fbBtn.setBounds (252, 773, 206, 44);
         const auto h = headRect(); const int w = (h.getWidth() - 36) / 8;
@@ -860,7 +870,7 @@ private:
     }
 
     EltronusProcessor& proc; eltskin::KnobLAF laf;
-    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltgate::GateProWindow> gateProWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
+    ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton abBtn, muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltgate::GateProWindow> gateProWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
     bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; std::unique_ptr<eltnam::Window> namWin; std::unique_ptr<eltroomui::RoomWindow> roomWin; std::unique_ptr<eltroomui::RoomButton> roomBtn; bool standalone = false; float vuShown = 0.0f;
     Slider knob[14]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[14];

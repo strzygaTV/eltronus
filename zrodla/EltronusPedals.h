@@ -60,6 +60,11 @@ public:
         }
         resetBtn.setButtonText (eltlang::tr ("Wyłącz wszystkie")); resetBtn.onClick = [this] { for (int p = 0; p < eltfx::pdCount; ++p) s.setOn (p, false); repaint(); }; addAndMakeVisible (resetBtn);
         skinBtn.setButtonText (eltlang::tr (eltlang::pedSkinRef() ? "Kostki: butikowe" : "Kostki: normalne")); skinBtn.onClick = [this] { eltlang::pedSkinRef() = 1 - eltlang::pedSkinRef(); eltlang::save(); skinBtn.setButtonText (eltlang::tr (eltlang::pedSkinRef() ? "Kostki: butikowe" : "Kostki: normalne")); applyKnobSkin(); repaint(); }; addAndMakeVisible (skinBtn); applyKnobSkin();
+        chainBox.setTextWhenNothingSelected (eltlang::tr ("Łańcuchy kostek…")); chainBox.setTooltip (eltlang::tr ("Twoje zapisane zestawy kostek (włączone kostki, ich ustawienia i kolejność). Wybierz, żeby wczytać."));
+        chainBox.onChange = [this] { const int i = chainBox.getSelectedId() - 1; if (i >= 0 && i < (int) chains.size()) s.fromString (chains[(size_t) i].second); }; addAndMakeVisible (chainBox);
+        chainSave.setButtonText (eltlang::tr ("Zapisz")); chainSave.setTooltip (eltlang::tr ("Zapisuje obecny zestaw kostek pod Twoją nazwą (ta sama nazwa nadpisuje zapis).")); chainSave.onClick = [this] { askChainName(); }; addAndMakeVisible (chainSave);
+        chainDel.setButtonText (eltlang::tr ("Usuń")); chainDel.setTooltip (eltlang::tr ("Usuwa wybrany zestaw kostek z listy.")); chainDel.onClick = [this] { deleteChain(); }; addAndMakeVisible (chainDel);
+        loadChains();
         pull(); relayout(); startTimerHz (20);
     }
     static constexpr int W = 128, H = 240, GAP = 10, X0 = 16, COLS = 6, TOP = 72, SEC = 26;
@@ -158,7 +163,40 @@ public:
             if (e.pedal == eltfx::pdLimiter && on) { const float gr = shownGr; g.setColour (Colours::white); g.setFont (Font (FontOptions (10.5f, Font::bold))); g.drawText (gr < -0.3f ? eltlang::tr ("tłumi ") + String (gr, 1) + " dB" : eltlang::tr ("nie tłumi"), e.r.withTrimmedTop (H - 14).withHeight (12), Justification::centred); }
         }
     }
-    void resized() override { resetBtn.setBounds (getWidth() - 176, 8, 160, 24); skinBtn.setBounds (getWidth() - 352, 8, 168, 24); }
+    void resized() override { resetBtn.setBounds (getWidth() - 176, 8, 160, 24); skinBtn.setBounds (getWidth() - 352, 8, 168, 24); chainBox.setBounds (150, 8, 190, 24); chainSave.setBounds (344, 8, 64, 24); chainDel.setBounds (412, 8, 56, 24); }
+    // ---- zestawy (lancuchy) kostek zapisane przez uzytkownika: AppData/NAPIERDALATOR Eltronus/lancuchy.xml
+    const std::vector<std::pair<String, String>>& chainList() const { return chains; }
+    void selectChain (int i) { chainBox.setSelectedId (i + 1, dontSendNotification); }
+    static juce::File chainsFile() { return eltlang::dataDir().getChildFile ("lancuchy.xml"); }
+    void loadChains()
+    {
+        chains.clear(); if (auto x = XmlDocument::parse (chainsFile())) for (auto* c : x->getChildIterator()) if (c->hasTagName ("c") && c->getStringAttribute ("n").isNotEmpty()) chains.push_back ({ c->getStringAttribute ("n"), c->getStringAttribute ("d") });
+        chainBox.clear (dontSendNotification); for (size_t i = 0; i < chains.size(); ++i) chainBox.addItem (chains[i].first, (int) i + 1); chainBox.setSelectedId (0, dontSendNotification);
+    }
+    void storeChains() const
+    {
+        XmlElement x ("chains"); for (auto& c : chains) { auto* e = x.createNewChildElement ("c"); e->setAttribute ("n", c.first); e->setAttribute ("d", c.second); }
+        chainsFile().getParentDirectory().createDirectory(); x.writeTo (chainsFile());
+    }
+    void saveChain (const String& name)
+    {
+        const String d = s.toString(); bool found = false; for (auto& c : chains) if (c.first == name) { c.second = d; found = true; }
+        if (! found) chains.push_back ({ name, d }); storeChains(); loadChains(); for (size_t i = 0; i < chains.size(); ++i) if (chains[i].first == name) chainBox.setSelectedId ((int) i + 1, dontSendNotification);
+    }
+    void deleteChain()
+    {
+        const int i = chainBox.getSelectedId() - 1; if (i < 0 || i >= (int) chains.size()) return; chains.erase (chains.begin() + i); storeChains(); loadChains();
+    }
+    void askChainName()
+    {
+        auto* aw = new AlertWindow (eltlang::tr ("Zapisz zestaw kostek"), eltlang::tr ("Nazwa zestawu (istniejąca nazwa zostanie nadpisana):"), MessageBoxIconType::NoIcon, this);
+        aw->addTextEditor ("n", ""); aw->addButton (eltlang::tr ("Zapisz"), 1, KeyPress (KeyPress::returnKey)); aw->addButton (eltlang::tr ("Anuluj"), 0, KeyPress (KeyPress::escapeKey));
+        Component::SafePointer<PedalPanel> safe (this);
+        aw->enterModalState (true, ModalCallbackFunction::create ([safe, aw] (int r)
+        {
+            if (r != 1 || safe == nullptr) return; const auto nm = aw->getTextEditorContents ("n").trim(); if (nm.isEmpty()) return; safe->saveChain (nm);
+        }), true);
+    }
     void applyKnobSkin() { for (int p = 0; p < eltfx::pdCount; ++p) for (int k = 0; k < eltfx::kPedals[p].nKnobs; ++k) { if (eltfx::isRetro90 (p)) continue; knob[p][k].setLookAndFeel (eltlang::pedSkinRef() == 1 ? &capCream : nullptr); knob[p][k].repaint(); } }
     void mouseDown (const MouseEvent& ev) override
     {
@@ -283,7 +321,7 @@ private:
     }
     HostRackUI* host = nullptr; int hostSeen = -1; std::unique_ptr<FileChooser> chooser;
     CapKnobLAF capBlue { Colour (0xffa9b5e2) }, capMint { Colour (0xff80d8b4) }, capCream { Colour (0xffe9dcb4) };
-    eltfx::Settings& s; Slider knob[eltfx::pdCount][eltfx::kMaxKnobs]; ComboBox typeBox[eltfx::pdCount]; TextButton resetBtn, skinBtn; bool loading = false; int seen = -1, secY[2] { 0, 0 }; float shownGr = 0.0f; std::vector<Slot> sl;
+    eltfx::Settings& s; Slider knob[eltfx::pdCount][eltfx::kMaxKnobs]; ComboBox typeBox[eltfx::pdCount]; TextButton resetBtn, skinBtn, chainSave, chainDel; ComboBox chainBox; std::vector<std::pair<String, String>> chains; bool loading = false; int seen = -1, secY[2] { 0, 0 }; float shownGr = 0.0f; std::vector<Slot> sl;
 };
 
 class PedalWindow : public DocumentWindow

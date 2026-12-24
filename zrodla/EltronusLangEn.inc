@@ -712,3 +712,11 @@
 { "Werbel", "Snare" },
 { "Tomy", "Toms" },
 { "Mikrofon paczki – przydźwięk i szum", "Cabinet mic – hum and noise" },
+// --- A/B i zestawy kostek
+{ "Porównanie A/B: pierwsze kliknięcie zapamiętuje obecne ustawienia jako A i B. Zmieniaj ustawienia i klikaj, żeby przeskakiwać między A i B (litera na przycisku pokazuje, które jest teraz).", "A/B comparison: the first click stores the current settings as both A and B. Change settings and click to jump between A and B (the letter on the button shows which one is active)." },
+{ "Łańcuchy kostek…", "Pedal chains…" },
+{ "Twoje zapisane zestawy kostek (włączone kostki, ich ustawienia i kolejność). Wybierz, żeby wczytać.", "Your saved pedal sets (which pedals are on, their settings and order). Pick one to load it." },
+{ "Zapisuje obecny zestaw kostek pod Twoją nazwą (ta sama nazwa nadpisuje zapis).", "Saves the current pedal set under your name (the same name overwrites the save)." },
+{ "Usuwa wybrany zestaw kostek z listy.", "Removes the selected pedal set from the list." },
+{ "Zapisz zestaw kostek", "Save pedal set" },
+{ "Nazwa zestawu (istniejąca nazwa zostanie nadpisana):", "Set name (an existing name will be overwritten):" },

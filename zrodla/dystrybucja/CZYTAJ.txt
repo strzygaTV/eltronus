@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 2.2.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 2.3.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -144,6 +144,7 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  2.3.0 (24.12.2026) – dwie wygody: przycisk A/B w belce (porównanie dwóch ustawień jednym kliknięciem) oraz zestawy kostek w pedalboardzie (zapis i wczytanie własnych łańcuchów, lista „Łańcuchy kostek…”).
   2.2.0 (24.12.2026) – BRAMKA PRO: druga, zaawansowana bramka szumów (przycisk „Bramka PRO…” w oknie „Bramka”): wyprzedzenie 0–10 ms (nie obcina ataku), tryb ekspandera, filtr detektora od dołu i od góry, odsłuch detektora, nauka progu z szumu, 11 gotowych ustawień (gitara, bas, wokal, perkusja). Domyślnie wyłączona. Silnik wspólny z innymi programami autora.
   2.1.1 (24.12.2026) – poprawka niezawodności: bezpieczniejsze wybieranie zestawu perkusji, pogłosu i paczki (omija błąd kompilatora na Windows), zapora na błędne próbki dźwięku na wyjściu, okienka komunikatów nie wstrzymują już programu.
   2.1.0 (22.12.2026) – NOWY MODUŁ ROOM: piec w prawdziwym pomieszczeniu. Kafel „ROOM” obok wykresu w głównym oknie otwiera duże okno: trójwymiarowy pokój z kolumną, głośnikami i parą mikrofonów (kolumnę i mikrofony można przeciągać myszką), trzy widoki (3D, wnętrze, z góry), wykres odpowiedzi i czas wybrzmiewania. Sześć modułów z suwakami: pomieszczenie (wymiary, materiał ścian, podłogi i sufitu), ustawienie, pogłos, barwa, brama, wyjście. 22 gotowe ustawienia, od kabiny i garażu po katedrę, do tego pogłos płytowy i sprężynowy. Domyślnie WYŁĄCZONY: dotychczasowe brzmienia i projekty grają jak wcześniej. Wszystkie ustawienia zapisują się w projekcie i w Twoich presetach.

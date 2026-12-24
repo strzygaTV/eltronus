@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 2.2.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
+VERSION 2.3.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,7 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 2.3.0: A/B button in the header (compare two settings with one click) and saved pedal sets in the pedalboard ("Pedal chains..." list: save and load your own chains).
 NEW IN 2.2.0: GATE PRO - a second, advanced noise gate (button "Gate PRO..." in the Gate window): 0-10 ms look-ahead (does not clip the attack), expander mode, detector filters, detector monitor, threshold learning from noise, 11 presets. Off by default.
 NEW IN 2.1.1: reliability fix - safer selection of drum kit, room and cabinet (avoids a Windows compiler bug), guard against invalid audio samples on the output, message boxes no longer block the program.
 NEW IN 2.1.0: ROOM module – your amp in a real room. The "ROOM" tile next to the curve in the main window opens a large window: a 3D room with the cabinet, its speakers and a pair of mics (drag the cabinet and mics with the mouse), three views (3D, inside, top), response graph and decay times. Six modules with faders: room (dimensions, wall, floor and ceiling materials), placement, reverb, tone, gate, output. 22 presets from a vocal booth and a garage to a cathedral, plus plate and spring reverb. OFF by default: existing sounds and projects play as before. All settings are saved in the project and in your presets.

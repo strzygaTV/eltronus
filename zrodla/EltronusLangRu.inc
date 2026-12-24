@@ -924,3 +924,11 @@
 { "Werbel", "Малый барабан" },
 { "Tomy", "Томы" },
 { "Mikrofon paczki – przydźwięk i szum", "Микрофон кабинета – гул и шум" },
+// --- A/B i zestawy kostek
+{ "Porównanie A/B: pierwsze kliknięcie zapamiętuje obecne ustawienia jako A i B. Zmieniaj ustawienia i klikaj, żeby przeskakiwać między A i B (litera na przycisku pokazuje, które jest teraz).", "Сравнение A/B: первый щелчок запоминает текущие настройки как A и B. Меняйте настройки и щёлкайте, чтобы переключаться между A и B (буква на кнопке показывает текущий вариант)." },
+{ "Łańcuchy kostek…", "Цепочки педалей…" },
+{ "Twoje zapisane zestawy kostek (włączone kostki, ich ustawienia i kolejność). Wybierz, żeby wczytać.", "Ваши сохранённые наборы педалей (включённые педали, их настройки и порядок). Выберите, чтобы загрузить." },
+{ "Zapisuje obecny zestaw kostek pod Twoją nazwą (ta sama nazwa nadpisuje zapis).", "Сохраняет текущий набор педалей под вашим именем (то же имя перезаписывает сохранение)." },
+{ "Usuwa wybrany zestaw kostek z listy.", "Удаляет выбранный набор педалей из списка." },
+{ "Zapisz zestaw kostek", "Сохранить набор педалей" },
+{ "Nazwa zestawu (istniejąca nazwa zostanie nadpisana):", "Название набора (существующее название будет перезаписано):" },

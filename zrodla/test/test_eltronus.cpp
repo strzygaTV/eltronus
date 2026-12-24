@@ -1433,6 +1433,23 @@ int main (int argc, char** argv)
           x->removeAttribute ("gatePro"); p2.setStateXml (*x); check (p2.engine.gateProP[ngt::pOn].load() < 0.5f, "projekt sprzed bramki PRO: bramka PRO wylaczona"); }
         { eltskin::KnobLAF lf; eltgate::GateProPanel pan (p.engine); pan.setLookAndFeel (&lf); auto im = pan.createComponentSnapshot (pan.getLocalBounds(), true, 1.0f); check (im.isValid(), "okno bramki PRO rysuje sie bez awarii"); pan.setLookAndFeel (nullptr); }
     }
+    {
+        std::printf ("\n== 29. Porownanie A/B i zestawy kostek ==\n");
+        EltronusProcessor p; const double sr = 48000.0; p.setPlayConfigDetails (2, 2, sr, 512); p.prepareToPlay (sr, 512);
+        auto gainOf = [&] { return p.apvts.getRawParameterValue ("gain")->load(); };
+        p.setParam ("gain", 3.0f); p.abToggle();                                   // pierwsze klikniecie: A = B = obecne, przechodzimy na B
+        check (p.abActive == 1 && std::abs (gainOf() - 3.0f) < 0.01f, "A/B: pierwsze klikniecie zapamietuje obecne ustawienie w obu miejscach");
+        p.setParam ("gain", 8.0f); p.abToggle();                                   // zmiana w B, wracamy do A
+        check (p.abActive == 0 && std::abs (gainOf() - 3.0f) < 0.01f, "A/B: wrocenie do A przywraca ustawienie A (3)");
+        p.abToggle(); check (p.abActive == 1 && std::abs (gainOf() - 8.0f) < 0.01f, "A/B: przejscie do B przywraca ustawienie B (8)");
+        { eltfx::Settings ps; ps.setOn (eltfx::pdDelay, true); eltgate::GateProPanel* dummy = nullptr; (void) dummy;
+          eltpedal::PedalPanel pan (ps); const File f = eltpedal::PedalPanel::chainsFile(); f.deleteFile(); pan.loadChains();
+          pan.saveChain ("proba A"); ps.setOn (eltfx::pdDelay, false); pan.saveChain ("proba B");
+          eltfx::Settings q; eltpedal::PedalPanel pq (q); check (pq.chainList().size() == 2 && f.existsAsFile(), "zestawy kostek zapisuja sie w pliku i wracaja po ponownym otwarciu okna");
+          if (pq.chainList().size() == 2) { q.fromString (pq.chainList()[0].second); check (q.on[eltfx::pdDelay].load(), "zestaw A wczytuje wlaczone echo"); q.fromString (pq.chainList()[1].second); check (! q.on[eltfx::pdDelay].load(), "zestaw B ma echo wylaczone"); }
+          pq.saveChain ("proba A"); check (pq.chainList().size() == 2, "ta sama nazwa nadpisuje zestaw, nie dubluje");
+          pq.selectChain (0); pq.deleteChain(); check (pq.chainList().size() == 1, "usuwanie zestawu dziala"); f.deleteFile(); }
+    }
     { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;

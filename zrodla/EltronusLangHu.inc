@@ -924,3 +924,11 @@
 { "Werbel", "Pergő" },
 { "Tomy", "Tamok" },
 { "Mikrofon paczki – przydźwięk i szum", "Hangfal mikrofon – brumm és zaj" },
+// --- A/B i zestawy kostek
+{ "Porównanie A/B: pierwsze kliknięcie zapamiętuje obecne ustawienia jako A i B. Zmieniaj ustawienia i klikaj, żeby przeskakiwać między A i B (litera na przycisku pokazuje, które jest teraz).", "A/B összehasonlítás: az első kattintás az aktuális beállítást A-ként és B-ként is eltárolja. Módosíts és kattints az A és B közötti váltáshoz (a gombon lévő betű mutatja az aktuálisat)." },
+{ "Łańcuchy kostek…", "Pedállánc-mentések…" },
+{ "Twoje zapisane zestawy kostek (włączone kostki, ich ustawienia i kolejność). Wybierz, żeby wczytać.", "A mentett pedálkészleteid (bekapcsolt pedálok, beállításaik és sorrendjük). Válassz egyet a betöltéshez." },
+{ "Zapisuje obecny zestaw kostek pod Twoją nazwą (ta sama nazwa nadpisuje zapis).", "Elmenti az aktuális pedálkészletet a megadott néven (azonos név felülírja a mentést)." },
+{ "Usuwa wybrany zestaw kostek z listy.", "Törli a kiválasztott pedálkészletet a listából." },
+{ "Zapisz zestaw kostek", "Pedálkészlet mentése" },
+{ "Nazwa zestawu (istniejąca nazwa zostanie nadpisana):", "A készlet neve (a meglévő név felülíródik):" },
