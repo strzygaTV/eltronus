@@ -30,7 +30,7 @@ static const BCab kCabs[kNumCabs] = {
     { "Zestaw hi-fi z głośnikiem wysokotonowym",45,  10000, { 100, 3500, 800 },    { 1.5f, 3.0f, -1.0f }, { 1.0f, 1.0f, 1.0f } } };
 static inline void designBassCab (BQ* f, int& n, double fs, int cab, float mic)
 {
-    n = 0; const auto& c = kCabs[std::max (0, std::min (kNumCabs - 1, cab))];
+    n = 0; int cabSafe = cab; if (cabSafe < 0) cabSafe = 0; if (cabSafe > kNumCabs - 1) cabSafe = kNumCabs - 1; const auto& c = kCabs[cabSafe];
     f[n++].hp (fs, c.hp); f[n++].hp (fs, c.hp, 0.9f);
     for (int i = 0; i < 3; ++i) if (std::abs (c.pg[i]) > 0.01f) f[n++].peak (fs, c.pf[i], c.pg[i], c.pq[i]);
     const float lpf = c.lp * (0.65f + 0.7f * clampf (mic, 0.0f, 1.0f)); f[n++].lp (fs, lpf); f[n++].lp (fs, lpf, 0.6f);

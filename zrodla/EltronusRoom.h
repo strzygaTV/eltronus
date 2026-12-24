@@ -78,14 +78,18 @@ class Room
 public:
     std::atomic<float> level { 0.0f };                                              // szczyt wejscia modulu (dla animacji w oknie)
 
-    void attach (AudioProcessorValueTreeState& s) { st = &s; on = s.getRawParameterValue ("roomOn"); for (int i = 0; i < nr::pCount; ++i) raw[i] = s.getRawParameterValue (kSpecs[i].id); }
-    bool isOn() const { return on != nullptr && on->load() > 0.5f; }
+    // ids: identyfikatory parametrow (domyslnie roomType, roomW...); onId = nullptr: modul bez wlacznika (zawsze gra, np. jako samodzielny efekt)
+    void attach (AudioProcessorValueTreeState& s, const char* const* ids = nullptr, const char* onId = "roomOn")
+    { st = &s; on = onId != nullptr ? s.getRawParameterValue (onId) : nullptr; for (int i = 0; i < nr::pCount; ++i) { id[i] = ids != nullptr ? ids[i] : kSpecs[i].id; raw[i] = s.getRawParameterValue (id[i]); } }
+    bool hasSwitch() const { return on != nullptr; }
+    bool isOn() const { return on == nullptr || on->load() > 0.5f; }
+    bool levelComp = true;                                                          // patrz nr::RoomDSP::levelComp (ustawiac przed prepare)
     void now (float* p) const
     {
         for (int i = 0; i < nr::pCount; ++i) { const float v = raw[i]->load (std::memory_order_relaxed); p[i] = std::isfinite (v) ? jlimit (kSpecs[i].lo, kSpecs[i].hi, v) : nr::kPresets[0].v[i]; }
     }
-    void set (int i, float v) { if (auto* p = st->getParameter (kSpecs[i].id)) { const float n = p->convertTo0to1 (jlimit (kSpecs[i].lo, kSpecs[i].hi, v)); if (std::abs (n - p->getValue()) > 1.0e-7f) p->setValueNotifyingHost (n); } }
-    void setOn (bool b) { if (auto* p = st->getParameter ("roomOn")) p->setValueNotifyingHost (b ? 1.0f : 0.0f); }
+    void set (int i, float v) { if (auto* p = st->getParameter (id[i])) { const float n = p->convertTo0to1 (jlimit (kSpecs[i].lo, kSpecs[i].hi, v)); if (std::abs (n - p->getValue()) > 1.0e-7f) p->setValueNotifyingHost (n); } }
+    void setOn (bool b) { if (on == nullptr) return; if (auto* p = st->getParameter ("roomOn")) p->setValueNotifyingHost (b ? 1.0f : 0.0f); }
     void applyPreset (int k) { if (k < 0 || k >= nr::kNumPresets) return; for (int i = 0; i < nr::pCount; ++i) set (i, nr::kPresets[k].v[i]); setOn (true); }
     int matchPreset() const                                                        // ktory gotowy pokoj jest ustawiony (-1 = wlasne ustawienia)
     {
@@ -97,9 +101,10 @@ public:
 
     void prepare (double sr)                                                       // wywolywane, gdy dzwiek stoi
     {
-        const SpinLock::ScopedLockType sl (lock); fs = sr; for (auto& e : d) { e.levelComp = true; e.prepare (sr); }
-        active = 0; stage = 0; running = false; stale = false; g = 0.0f; primeN = 0; fadeN = 0; rebuildActive(); ready = true;
+        const SpinLock::ScopedLockType sl (lock); fs = sr; for (auto& e : d) { e.levelComp = levelComp; e.prepare (sr); }
+        active = 0; stage = 0; running = false; stale = false; g = 0.0f; primeN = 0; fadeN = 0; instant = on == nullptr; rebuildActive(); ready = true;
     }
+    void reset() { const SpinLock::ScopedLockType sl (lock); if (! ready) return; for (auto& e : d) e.reset(); stage = 0; primeN = fadeN = 0; running = false; stale = false; instant = on == nullptr; }      // czysci ogon
     // Watek okna (ok. 20 razy na sekunde): przelicza geometrie po zmianie suwakow.
     void service()
     {
@@ -120,7 +125,7 @@ public:
         if (offline) service();                                                    // eksport do pliku: zmiany (automatyka) od razu, bez czekania na zegar okna
         if (! running.load (std::memory_order_relaxed))
         {
-            if (! want) return; const SpinLock::ScopedTryLockType tl (lock); if (! tl.isLocked() || stale.load()) return; running = true; g = 0.0f;
+            if (! want) return; const SpinLock::ScopedTryLockType tl (lock); if (! tl.isLocked() || stale.load()) return; running = true; g = instant ? 1.0f : 0.0f; instant = false;
         }
         for (int o = 0; o < n; o += kMax) if (running.load (std::memory_order_relaxed)) part (l + o, r != nullptr ? r + o : nullptr, jmin (kMax, n - o), want);
     }
@@ -172,7 +177,7 @@ private:
         if (g <= 0.0f && (! want || ! std::isfinite (chk))) { primeN = fadeN = 0; stage = 0; stale = true; running = false; }      // wylaczony: ogon zostanie wyczyszczony przed nastepnym wlaczeniem
     }
 
-    AudioProcessorValueTreeState* st = nullptr; std::atomic<float>* raw[nr::pCount] {}; std::atomic<float>* on = nullptr;
+    AudioProcessorValueTreeState* st = nullptr; const char* id[nr::pCount] {}; bool instant = false; std::atomic<float>* raw[nr::pCount] {}; std::atomic<float>* on = nullptr;
     nr::RoomDSP d[2]; float built[2][nr::pCount] {}; std::atomic<int> active { 0 }, stage { 0 }; std::atomic<bool> running { false }, stale { false }, ready { false };
     SpinLock lock; CriticalSection svc; double fs = 48000.0; float g = 0.0f; int primeN = 0, fadeN = 0, fadeLen = 1;
 };

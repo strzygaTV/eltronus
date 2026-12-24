@@ -83,4 +83,9 @@ inline void load()
     langRef() = sys.startsWithIgnoreCase ("pl") ? langPl : sys.startsWithIgnoreCase ("hu") ? langHu : sys.startsWithIgnoreCase ("ru") ? langRu : langEn;
 }
 inline void save() { juce::XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", lang()); x.setAttribute ("skin", skin()); x.setAttribute ("pedskin", pedSkinRef()); x.writeTo (settingsFile()); }
+// Okienko z komunikatem BEZ zagniezdzonej petli modalnej (showMessageBoxAsync bez callbacka jest w JUCE synchroniczne i potrafi wstrzymac program)
+inline void alertBox (juce::MessageBoxIconType icon, const juce::String& title, const juce::String& msg)
+{
+    juce::AlertWindow::showMessageBoxAsync (icon, title, msg, "OK", nullptr, juce::ModalCallbackFunction::create ([] (int) {}));
+}
 } // namespace eltlang

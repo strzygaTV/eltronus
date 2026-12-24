@@ -30,7 +30,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "2.1.0"
+ #define ELTRONUS_VERSION "2.1.1"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -249,6 +249,11 @@ public:
                 for (int i = 0; i < n; ++i) { if (muteG < tg) muteG = jmin (tg, muteG + step); else if (muteG > tg) muteG = jmax (tg, muteG - step); for (int c = 0; c < jmin (2, outCh); ++c) b.getWritePointer (c)[i] *= muteG; }
             }
         }
+        for (int c = 0; c < jmin (2, outCh); ++c)                                  // zapora: NaN/nieskonczonosc na wyjsciu -> cisza (hosta i glosniki nie dostaja zepsutych probek)
+        {
+            auto* d = b.getWritePointer (c);
+            for (int i = 0; i < n; ++i) if (! (std::abs (d[i]) < 64.0f)) d[i] = 0.0f;
+        }
         { const float pk = b.getMagnitude (0, 0, n); if (pk > outPeak.load (std::memory_order_relaxed)) outPeak.store (pk, std::memory_order_relaxed); }
         for (int c = 2; c < outCh; ++c) b.clear (c, 0, n);
     }
@@ -412,7 +417,7 @@ public:
         {
             chooser = std::make_unique<FileChooser> (eltlang::tr ("Wybierz plik odpowiedzi impulsowej (WAV)"), File(), "*.wav;*.aif;*.aiff;*.flac");
             chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
-            { auto f = fc.getResult(); if (f.existsAsFile() && ! proc.loadIR (f)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "NAPIERDALATOR", eltlang::tr ("Nie udało się wczytać pliku IR.")); });
+            { auto f = fc.getResult(); if (f.existsAsFile() && ! proc.loadIR (f)) eltlang::alertBox (MessageBoxIconType::WarningIcon, "NAPIERDALATOR", eltlang::tr ("Nie udało się wczytać pliku IR.")); });
         };
         fbBtn.setButtonText (eltlang::tr ("Zaobserwuj na Facebooku")); fbBtn.onClick = [] { URL (eltskin::kFacebookUrl).launchInDefaultBrowser(); };
         fbBtn.setTooltip (eltlang::tr ("Podoba się? Zaobserwuj FEKALIA DIABŁA na Facebooku – to najlepsze podziękowanie!"));
@@ -536,7 +541,7 @@ public:
                 if (r == 3 || r == 4) { eltlang::skinRef() = r == 4 ? eltlang::skinModern : eltlang::skinEltronus; eltlang::save(); safe->repaint(); return; }
                 const int nl = r == 2 ? eltlang::langEn : r == 8 ? eltlang::langHu : r == 9 ? eltlang::langRu : eltlang::langPl; if (nl == safe->chosenLang) return;
                 safe->chosenLang = nl; { XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", nl); x.setAttribute ("skin", eltlang::skin()); x.setAttribute ("pedskin", eltlang::pedSkinRef()); x.writeTo (eltlang::settingsFile()); }      // obowiazuje od nastepnego otwarcia
-                AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "NAPIERDALATOR",
+                eltlang::alertBox (MessageBoxIconType::InfoIcon, "NAPIERDALATOR",
                     String::fromUTF8 ("Język zmieni się po ponownym otwarciu okna wtyczki (w osobnym programie: po ponownym uruchomieniu).\n\nThe language will change after you reopen the plugin window (in the standalone program: after restarting it).\n\nA nyelv a bővítmény ablakának újranyitása után változik meg (önálló programban: újraindítás után).\n\nЯзык сменится после повторного открытия окна плагина (в отдельной программе: после перезапуска)."));
             });
         };
@@ -556,7 +561,7 @@ public:
                     auto* h = StandalonePluginHolder::getInstance(); if (h == nullptr || safe == nullptr) return;
                     if (r == 2) { eltlog::add ("uzytkownik otwiera okno ustawien dzwieku"); safe->proc.armRisk ("okno ustawien dzwieku", 3600); h->showAudioSettingsDialog(); }
                     if (r == 1) { eltlog::add ("uzytkownik: ustaw karte automatycznie"); safe->proc.armRisk ("automatyczne ustawianie karty"); const auto o = eltaudio::openInterfaceFirst (h->deviceManager);
-                                  AlertWindow::showMessageBoxAsync (o.ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, eltlang::tr ("Karta dźwiękowa"), eltaudio::describe (o, o.tries > 0)); }
+                                  eltlang::alertBox (o.ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, eltlang::tr ("Karta dźwiękowa"), eltaudio::describe (o, o.tries > 0)); }
                     if (r == 3) eltlog::file().revealToUser();
                     if (r == 4) showReport (eltlog::makeReport ("zgloszenie reczne", eltlog::logTail()), eltlang::tr ("Zgłoszenie błędu"), safe.getComponent());
                 });
@@ -564,7 +569,7 @@ public:
             if (proc.safeStart)
             {
                 proc.safeStart = false;
-                MessageManager::callAsync ([] { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, eltlang::tr ("Karta dźwiękowa"),
+                MessageManager::callAsync ([] { eltlang::alertBox (MessageBoxIconType::WarningIcon, eltlang::tr ("Karta dźwiękowa"),
                     eltlang::tr ("Poprzednim razem program zamknął się podczas otwierania karty dźwiękowej.\n\nUruchomiłem go teraz w trybie bezpiecznym: ze zwykłym dźwiękiem Windows zamiast zapamiętanej karty.\nKliknij „Ustawienia dźwięku”, żeby wybrać kartę. Jeśli znowu się zamknie, wyślij autorowi plik dziennika (Ustawienia dźwięku > Pokaż dziennik błędów).")); });
             }
             else if (holder->deviceManager.getCurrentAudioDevice() == nullptr)            // karta nie otworzyla sie przy starcie: sprobuj sam innych ustawien (najpierw bezpieczne tryby)
@@ -593,8 +598,8 @@ public:
         updater.start ([safe, manual] (String v)
         {
             if (safe == nullptr) return;
-            if (v.isEmpty()) { if (manual) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "NAPIERDALATOR", eltlang::tr ("Nie udało się połączyć ze stroną programu. Sprawdź internet i spróbuj później.")); return; }
-            if (! eltupd::isNewer (v, ELTRONUS_VERSION)) { if (manual) AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "NAPIERDALATOR", eltlang::tr ("Masz najnowszą wersję: ") + ELTRONUS_VERSION); return; }
+            if (v.isEmpty()) { if (manual) eltlang::alertBox (MessageBoxIconType::WarningIcon, "NAPIERDALATOR", eltlang::tr ("Nie udało się połączyć ze stroną programu. Sprawdź internet i spróbuj później.")); return; }
+            if (! eltupd::isNewer (v, ELTRONUS_VERSION)) { if (manual) eltlang::alertBox (MessageBoxIconType::InfoIcon, "NAPIERDALATOR", eltlang::tr ("Masz najnowszą wersję: ") + ELTRONUS_VERSION); return; }
             if (eltupd::consent() == 2) safe->installUpdate (v); else safe->offerUpdate (v);
         });
     }
@@ -613,7 +618,7 @@ public:
         installer.start (v, File::getSpecialLocation (File::currentExecutableFile), [safe, v] (eltupd::Installer::Result r, File dir)
         {
             if (safe == nullptr) return;
-            if (r == eltupd::Installer::installed) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "NAPIERDALATOR", eltlang::tr ("Zainstalowano nową wersję: ") + v + eltlang::tr (".\n\nZacznie działać po ponownym uruchomieniu programu (wtyczka: po ponownym uruchomieniu programu muzycznego).")); return; }
+            if (r == eltupd::Installer::installed) { eltlang::alertBox (MessageBoxIconType::InfoIcon, "NAPIERDALATOR", eltlang::tr ("Zainstalowano nową wersję: ") + v + eltlang::tr (".\n\nZacznie działać po ponownym uruchomieniu programu (wtyczka: po ponownym uruchomieniu programu muzycznego).")); return; }
             if (r == eltupd::Installer::needAdmin)
             {
                 const File bat = dir.getChildFile (eltupd::kTop()).getChildFile ("ZAINSTALUJ_WTYCZKE.bat");

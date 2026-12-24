@@ -159,7 +159,7 @@ private:
         {
             if (sp == nullptr) return; const File f = fc.getResult(); if (f == File()) return;
             String err;
-            if (! sp->host.load (f, err)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "NAPIERDALATOR", eltlang::tr ("Nie udało się wczytać modelu: ") + err);
+            if (! sp->host.load (f, err)) eltlang::alertBox (MessageBoxIconType::WarningIcon, "NAPIERDALATOR", eltlang::tr ("Nie udało się wczytać modelu: ") + err);
             else if (sp->mode.load() == off) sp->mode = ampOnly;                                // wczytanie modelu od razu go wlacza
             sp->refresh();
         });

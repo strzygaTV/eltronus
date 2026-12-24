@@ -462,7 +462,7 @@ public:
     }
     void loadForTest (const File& f) { String err; if (doc.loadFile (f, err)) afterLoad(); }           // (testy)
 private:
-    void note (const String& t) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, eltlang::tr ("Tabulatura"), t); }
+    void note (const String& t) { eltlang::alertBox (MessageBoxIconType::InfoIcon, eltlang::tr ("Tabulatura"), t); }
     void chooseFile()
     {
         chooser = std::make_unique<FileChooser> (eltlang::tr ("Wybierz tabulaturę (.txt, .gp3, .gp4, .gp5, .gpx, .gp)"), File(), "*.txt;*.tab;*.gp3;*.gp4;*.gp5;*.gpx;*.gp");

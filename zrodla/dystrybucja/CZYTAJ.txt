@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 2.1.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 2.1.1 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -144,6 +144,7 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  2.1.1 (24.12.2026) – poprawka niezawodności: bezpieczniejsze wybieranie zestawu perkusji, pogłosu i paczki (omija błąd kompilatora na Windows), zapora na błędne próbki dźwięku na wyjściu, okienka komunikatów nie wstrzymują już programu.
   2.1.0 (22.12.2026) – NOWY MODUŁ ROOM: piec w prawdziwym pomieszczeniu. Kafel „ROOM” obok wykresu w głównym oknie otwiera duże okno: trójwymiarowy pokój z kolumną, głośnikami i parą mikrofonów (kolumnę i mikrofony można przeciągać myszką), trzy widoki (3D, wnętrze, z góry), wykres odpowiedzi i czas wybrzmiewania. Sześć modułów z suwakami: pomieszczenie (wymiary, materiał ścian, podłogi i sufitu), ustawienie, pogłos, barwa, brama, wyjście. 22 gotowe ustawienia, od kabiny i garażu po katedrę, do tego pogłos płytowy i sprężynowy. Domyślnie WYŁĄCZONY: dotychczasowe brzmienia i projekty grają jak wcześniej. Wszystkie ustawienia zapisują się w projekcie i w Twoich presetach.
   2.0.2 (20.12.2026) – nowa ikona programu: na tabliczce kolumny napis „eltronus” (zamiast starego). Brzmienie i reszta bez zmian.
   2.0.1 (19.12.2026) – poprawka: modele .nam w formacie SlimmableContainer (i LSTM, ConvNet, Linear, Sequential) nie dawały się wczytać („No config parser registered”). Teraz wczytują się wszystkie rodzaje modeli; przy nieznanym formacie albo uszkodzonym pliku pojawia się zrozumiały komunikat.

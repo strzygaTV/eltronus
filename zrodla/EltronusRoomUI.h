@@ -235,12 +235,12 @@ private:
 class RoomPanel : public Component, private Timer
 {
 public:
-    RoomPanel (Room& r, std::function<int()> sp) : room (r), stage (r, std::move (sp))
+    RoomPanel (Room& r, std::function<int()> sp, const String& brandText = String::fromUTF8 ("NAPIERDALATOR Eltronus™")) : brand (brandText), room (r), stage (r, std::move (sp))
     {
         setLookAndFeel (&laf); addAndMakeVisible (stage); for (int k = 0; k < nr::kNumPresets; ++k) presets.addItem (T (nr::kPresets[k].name), k + 1); presets.setTextWhenNothingSelected (T ("Własne ustawienia")); presets.onChange = [this] { if (presets.getSelectedId() > 0) room.applyPreset (presets.getSelectedId() - 1); }; addAndMakeVisible (presets);
         prev.setButtonText ("<"); next.setButtonText (">"); prev.onClick = [this] { step (-1); }; next.onClick = [this] { step (1); }; power.setClickingTogglesState (true); power.onClick = [this] { room.setOn (power.getToggleState()); }; power.setTooltip (T ("Włącza i wyłącza cały moduł. Wyłączony nie zmienia dźwięku i nie obciąża komputera."));
         gate.setClickingTogglesState (true); gate.onClick = [this] { room.set (nr::pGate, gate.getToggleState() ? 1.0f : 0.0f); }; gate.setTooltip (T ("Brama ucina pogłos po uderzeniu, jak na płytach z lat 80."));
-        for (auto* b : { &prev, &next, &power, &gate }) addAndMakeVisible (b);
+        for (auto* b : { &prev, &next, &power, &gate }) addAndMakeVisible (b); power.setVisible (room.hasSwitch());
         const char* tn[3] = { "POKÓJ", "PŁYTA", "SPRĘŻYNA" }; for (int i = 0; i < 3; ++i) { auto& b = type[i]; b.setButtonText (T (tn[i])); b.onClick = [this, i] { room.set (nr::pType, (float) i); }; b.setConnectedEdges ((i > 0 ? Button::ConnectedOnLeft : 0) | (i < 2 ? Button::ConnectedOnRight : 0)); addAndMakeVisible (b); }
         const char* vn[3] = { "3D", "WNĘTRZE", "Z GÓRY" }; for (int i = 0; i < 3; ++i) { auto& b = vb[i]; b.setButtonText (T (vn[i])); b.onClick = [this, i] { setView (i); }; addAndMakeVisible (b); }
         const int ms[3] = { nr::pWall, nr::pFloor, nr::pCeil }; for (int k = 0; k < 3; ++k) { auto& c = mat[k]; for (int m = 0; m < nr::kNumMats; ++m) c.addItem (T (nr::kMatNames[m]), m + 1); const int id = ms[k]; c.onChange = [this, k, id] { room.set (id, (float) (mat[k].getSelectedId() - 1)); }; addAndMakeVisible (c); }
@@ -262,7 +262,7 @@ public:
     {
         g.setGradientFill (ColourGradient (Colour (0xff10182c), 0, 0, cBg, 0, 420.0f, false)); g.fillAll();
         g.setGradientFill (ColourGradient (Colour (0xff16213e), 0, 0, Colour (0xff0a1020), 0, 50.0f, false)); g.fillRect (0, 0, getWidth(), 50); g.setColour (cAcc.withAlpha (0.7f)); g.fillRect (0, 50, getWidth(), 1);
-        g.setColour (Colours::white); g.setFont (fnt (27.0f)); g.drawText ("ROOM", 16, 8, 100, 34, Justification::centredLeft); g.setColour (cDim); g.setFont (fnt (11.0f, false)); g.drawFittedText (String::fromUTF8 ("NAPIERDALATOR Eltronus™\n") + T ("piec w prawdziwym pomieszczeniu"), 104, 9, 200, 32, Justification::centredLeft, 2);
+        g.setColour (Colours::white); g.setFont (fnt (27.0f)); g.drawText ("ROOM", 16, 8, 100, 34, Justification::centredLeft); g.setColour (cDim); g.setFont (fnt (11.0f, false)); g.drawFittedText (brand + "\n" + T ("piec w prawdziwym pomieszczeniu"), 104, 9, 200, 32, Justification::centredLeft, 2);
         float p[nr::pCount]; room.now (p); nr::Info in; nr::roomInfo (p, in); const bool rm = (int) (p[nr::pType] + 0.5f) == 0; paintCurve (g, curveR, p, in, rm); paintRt (g, rtR, in, rm);
         static const char* names[6] = { "POMIESZCZENIE", "USTAWIENIE", "POGŁOS", "BARWA", "BRAMA", "WYJŚCIE" };
         for (int k = 0; k < 6; ++k)
@@ -314,7 +314,7 @@ private:
         if (! rm) { row (T ("pogłos średnich tonów"), String (in.rt[1], 2) + " s"); return; }
         row (T ("objętość pomieszczenia"), String (in.V, in.V < 100 ? 1 : 0) + String::fromUTF8 (" m\xc2\xb3")); row (T ("mikrofony od głośnika"), String (in.r0, 2) + " m"); row (T ("równowaga gitara/pokój"), String (in.crit, 2) + " m"); const float r = 10.0f * std::log10 (jmax (1e-6f, in.ratio)); row (T ("pokój względem gitary"), (r > 0 ? "+" : "") + String (r, 1) + " dB");
     }
-    RoomLAF laf; Room& room; RoomStage stage; ComboBox presets, mat[3]; TextButton prev, next, power, gate, type[3], vb[3]; Slider fader[nr::pCount]; Rectangle<int> mod[6], curveR, rtR; Image sw[3][nr::kNumMats]; int tickN = 0;
+    const String brand; RoomLAF laf; Room& room; RoomStage stage; ComboBox presets, mat[3]; TextButton prev, next, power, gate, type[3], vb[3]; Slider fader[nr::pCount]; Rectangle<int> mod[6], curveR, rtR; Image sw[3][nr::kNumMats]; int tickN = 0;
 };
 
 class RoomWindow : public DocumentWindow

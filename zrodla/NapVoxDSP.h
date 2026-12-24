@@ -57,7 +57,7 @@ static const CabDef kCabs[kNumCabs] = {
 
 static inline void designCab (BQ* f, int& n, double fs, int cab, float mic)
 {
-    n = 0; const auto& c = kCabs[std::max (0, std::min (kNumCabs - 1, cab))]; if (cab <= 0) return;
+    n = 0; int cabSafe = cab; if (cabSafe < 0) cabSafe = 0; if (cabSafe > kNumCabs - 1) cabSafe = kNumCabs - 1; const auto& c = kCabs[cabSafe]; if (cab <= 0) return;
     f[n++].hp (fs, c.hp); f[n++].hp (fs, c.hp, 0.9f);
     for (int i = 0; i < 3; ++i) if (std::abs (c.pg[i]) > 0.01f) f[n++].peak (fs, c.pf[i], c.pg[i], c.pq[i]);
     const float lpf = c.lp * (0.6f + 0.8f * clampf (mic, 0.0f, 1.0f)); f[n++].lp (fs, lpf); f[n++].lp (fs, lpf, 0.6f);

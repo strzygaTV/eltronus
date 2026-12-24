@@ -116,6 +116,15 @@ int main (int argc, char** argv)
         }
         std::printf ("NAJWIEKSZA ROZNICA (bas): %.2f dB\n", worst); SR = 48000.0; return 0;
     }
+    if (argc >= 2 && String (argv[1]) == "--poziomy")                                  // --poziomy: glosnosc (RMS) wszystkich presetow gitarowych na tym samym riffie; odchylenie od mediany
+    {
+        std::vector<double> v; std::vector<int> id;
+        for (int i = 0; i < elt::kNumPresets; ++i) { elt::Engine e; setup (e, elt::kPresets[i]); auto y = run (e, riff (false)); const int a = (int) (SR * 0.2), n = (int) (SR * 4.5); v.push_back (rmsDb (y.data() + a, n)); id.push_back (i); }
+        auto w = v; std::sort (w.begin(), w.end()); const double med = w[w.size() / 2];
+        for (size_t i = 0; i < v.size(); ++i) std::printf ("%2d %-46.46s rms %6.1f dB  (%+5.1f)\n", id[i], elt::kPresets[id[i]].name, v[i], v[i] - med);
+        std::printf ("mediana %.1f dB\n", med);
+        return 0;
+    }
     if (argc >= 2 && String (argv[1]) == "--stoner")                                   // --stoner: poziom i pasma presetow STONER na tle presetow referencyjnych (riff, 48 kHz)
     {
         const double lo[7] = { 80, 160, 320, 640, 1280, 2560, 5120 };

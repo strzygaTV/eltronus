@@ -40,7 +40,7 @@ struct Bank
 {
     Smp s[dCount][kLayers][kRR]; int layers[dCount] {}, rr[dCount] {};
     bool has (int p) const { return layers[p] > 0; }
-    const Smp* pickRR (int p, int vel, int ri) const { if (layers[p] <= 0) return nullptr; const int L = layers[p]; return &s[p][std::min (L - 1, vel * L / 128)][rr[p] > 1 ? ri % rr[p] : 0]; }
+    const Smp* pickRR (int p, int vel, int ri) const { if (layers[p] <= 0) return nullptr; const int L = layers[p]; int li = vel * L / 128; if (li > L - 1) li = L - 1; if (li < 0) li = 0; return &s[p][li][rr[p] > 1 ? ri % rr[p] : 0]; }
     const Smp* pick (int p, int vel, int counter) const
     {
         if (layers[p] <= 0) return nullptr;
@@ -222,7 +222,7 @@ struct Synth
     // buduje caly zestaw
     std::shared_ptr<Bank> build (int kitIdx, const std::atomic<bool>* alive = nullptr) const      // alive == false przerywa (zamykanie wtyczki nie czeka na caly zestaw)
     {
-        const KitDef& k = kKits[std::max (0, std::min (kNumKits - 1, kitIdx))]; auto b = std::make_shared<Bank>(); static const float lv[4] = { 0.18f, 0.42f, 0.70f, 1.0f };
+        int kitSafe = kitIdx; if (kitSafe < 0) kitSafe = 0; if (kitSafe > kNumKits - 1) kitSafe = kNumKits - 1; const KitDef& k = kKits[kitSafe]; auto b = std::make_shared<Bank>(); static const float lv[4] = { 0.18f, 0.42f, 0.70f, 1.0f };
         static const float lg[4] = { 0.40f, 0.62f, 0.82f, 1.0f };
         auto put = [&] (int p, int layer, int rr, Smp&& s) { for (auto& x : s.l) x *= lg[layer]; for (auto& x : s.r) x *= lg[layer]; b->s[p][layer][rr] = std::move (s); b->layers[p] = std::max (b->layers[p], layer + 1); b->rr[p] = std::max (b->rr[p], rr + 1); };
         auto stop = [alive] { return alive != nullptr && ! alive->load(); };
@@ -342,7 +342,7 @@ public:
         }
         if (roomOn)
         {
-            float p[nr::pCount]; std::memcpy (p, nr::kPresets[std::max (0, std::min (nr::kNumPresets - 1, roomPreset))].v, sizeof (p));
+            int roomSafe = roomPreset; if (roomSafe < 0) roomSafe = 0; if (roomSafe > nr::kNumPresets - 1) roomSafe = nr::kNumPresets - 1; float p[nr::pCount]; std::memcpy (p, nr::kPresets[roomSafe].v, sizeof (p));
             if (roomMixOverride >= 0.0f) { p[nr::pMix] = roomMixOverride; }
             p[nr::pDecay] = std::max (0.2f, std::min (4.0f, p[nr::pDecay] * roomTime)); room.setParams (p); room.process (L, R, n);
         }

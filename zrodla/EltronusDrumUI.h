@@ -127,7 +127,7 @@ public:
     }
     std::function<void (const String&)> onPluginChosen;
 private:
-    void note (const String& t) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, eltlang::tr ("Automat perkusyjny"), t); }
+    void note (const String& t) { eltlang::alertBox (MessageBoxIconType::InfoIcon, eltlang::tr ("Automat perkusyjny"), t); }
     void chooseMidi()
     {
         chooser = std::make_unique<FileChooser> (eltlang::tr ("Wybierz plik MIDI albo tabulaturę perkusji (.txt)"), File(), "*.mid;*.midi;*.txt");
