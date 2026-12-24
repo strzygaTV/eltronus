@@ -83,6 +83,41 @@ inline void load()
     langRef() = sys.startsWithIgnoreCase ("pl") ? langPl : sys.startsWithIgnoreCase ("hu") ? langHu : sys.startsWithIgnoreCase ("ru") ? langRu : langEn;
 }
 inline void save() { juce::XmlElement x ("USTAWIENIA"); x.setAttribute ("lang", lang()); x.setAttribute ("skin", skin()); x.setAttribute ("pedskin", pedSkinRef()); x.writeTo (settingsFile()); }
+// Dopasowanie okien do ekranu (np. Windows 150% na ekranie 1080p: dostepne tylko ok. 1280x680 punktow). Zawartosc zostaje w swoim rozmiarze,
+// a okno dostaje tylko skale (transformacje), wiec nic sie nie rozjezdza ani nie wychodzi poza ekran.
+namespace eltfit
+{
+inline juce::Rectangle<int> area()
+{
+    const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay(); return d != nullptr ? d->userArea : juce::Rectangle<int> (0, 0, 1280, 720);
+}
+inline float scaleFor (int w, int h, int extraH)                                   // extraH: pasek tytulowy okna
+{
+    const auto a = area(); if (w <= 0 || h <= 0) return 1.0f;
+    const float s = juce::jmin ((float) (a.getWidth() - 12) / (float) w, (float) (a.getHeight() - extraH - 12) / (float) h);
+    return juce::jlimit (0.4f, 1.0f, s);
+}
+struct Box : public juce::Component
+{
+    Box (juce::Component* in, bool own) : inner (in)
+    {
+        if (own) owned.reset (in);
+        addAndMakeVisible (inner); bw = juce::jmax (1, inner->getWidth()); bh = juce::jmax (1, inner->getHeight()); setSize (bw, bh);
+    }
+    void resized() override
+    {
+        const float s = juce::jmin ((float) getWidth() / (float) bw, (float) getHeight() / (float) bh);
+        inner->setTransform (juce::AffineTransform::scale (s)); inner->setBounds (0, 0, bw, bh);
+    }
+    juce::Component* inner; std::unique_ptr<juce::Component> owned; int bw = 1, bh = 1;
+};
+inline void setContent (juce::DocumentWindow& w, juce::Component* inner, bool own)
+{
+    auto* b = new Box (inner, own); const float s = scaleFor (b->bw, b->bh, 40);
+    if (s < 0.999f) b->setSize (juce::roundToInt ((float) b->bw * s), juce::roundToInt ((float) b->bh * s));
+    w.setContentOwned (b, true);
+}
+} // namespace eltfit
 // Okienko z komunikatem BEZ zagniezdzonej petli modalnej (showMessageBoxAsync bez callbacka jest w JUCE synchroniczne i potrafi wstrzymac program)
 inline void alertBox (juce::MessageBoxIconType icon, const juce::String& title, const juce::String& msg)
 {

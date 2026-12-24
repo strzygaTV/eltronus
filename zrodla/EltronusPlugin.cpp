@@ -30,7 +30,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "2.3.0"
+ #define ELTRONUS_VERSION "2.3.1"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -367,10 +367,10 @@ private:
 //==============================================================================
 struct FnCb : ModalComponentManager::Callback { std::function<void (int)> fn; explicit FnCb (std::function<void (int)> f) : fn (std::move (f)) {} void modalStateFinished (int r) override { if (fn) fn (r); } };
 
-class EltronusEditor : public AudioProcessorEditor, private Timer
+class EltronusUI : public Component, private Timer
 {
 public:
-    explicit EltronusEditor (EltronusProcessor& p) : AudioProcessorEditor (p), proc (p)
+    explicit EltronusUI (EltronusProcessor& p) : proc (p)
     {
         eltlang::loadedRef() = false; eltlang::load(); chosenLang = eltlang::lang();        // jezyk wybrany w menu obowiazuje od otwarcia okna
         setLookAndFeel (&laf);
@@ -443,7 +443,7 @@ public:
             PopupMenu m; m.addItem (1, aboutBtn.getButtonText()); m.addItem (2, optBtn.getButtonText() + String::fromUTF8 ("…")); if (standalone) m.addItem (3, audioBtn.getButtonText());
             m.addItem (6, eltlang::tr ("Model .nam (sieć neuronowa)…"), true, proc.engine.namMode.load() != eltnam::off);
             m.addSeparator(); m.addItem (4, coffeeBtn.getButtonText()); m.addItem (5, fbBtn.getButtonText());
-            Component::SafePointer<EltronusEditor> safe (this);
+            Component::SafePointer<EltronusUI> safe (this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&menuBtn), [safe] (int r)
             {
                 if (safe == nullptr || r == 0) return;
@@ -543,7 +543,7 @@ public:
             m.addItem (1, String::fromUTF8 ("Polski"), true, chosenLang == eltlang::langPl); m.addItem (2, "English", true, chosenLang == eltlang::langEn); m.addItem (8, "Magyar", true, chosenLang == eltlang::langHu); m.addItem (9, String::fromUTF8 ("Русский"), true, chosenLang == eltlang::langRu); m.addSeparator();
             m.addItem (3, eltlang::tr ("Wygląd: Eltronus (jak prawdziwy)"), true, eltlang::skin() == eltlang::skinEltronus); m.addItem (4, eltlang::tr ("Wygląd: nowoczesny"), true, eltlang::skin() == eltlang::skinModern);
             m.addSeparator(); m.addItem (5, eltlang::tr ("Sprawdzaj przy starcie, czy jest nowa wersja (internet)"), true, eltupd::consent() >= 1); m.addItem (7, eltlang::tr ("Instaluj nowe wersje automatycznie"), true, eltupd::consent() == 2); m.addItem (6, eltlang::tr ("Sprawdź teraz, czy jest nowa wersja"));
-            Component::SafePointer<EltronusEditor> safe (this);
+            Component::SafePointer<EltronusUI> safe (this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&optBtn), [safe] (int r)
             {
                 if (safe == nullptr || r == 0) return;
@@ -567,7 +567,7 @@ public:
             audioBtn.onClick = [this]
             {
                 PopupMenu m; m.addItem (1, eltlang::tr ("Ustaw kartę automatycznie (najmniejsze opóźnienie)")); m.addItem (2, eltlang::tr ("Ustawienia dźwięku ręcznie…")); m.addSeparator(); m.addItem (3, eltlang::tr ("Pokaż dziennik błędów (plik)")); m.addItem (4, eltlang::tr ("Zgłoś błąd autorowi…"));
-                Component::SafePointer<EltronusEditor> safe (this);
+                Component::SafePointer<EltronusUI> safe (this);
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (&audioBtn), [safe] (int r)
                 {
                     auto* h = StandalonePluginHolder::getInstance(); if (h == nullptr || safe == nullptr) return;
@@ -589,7 +589,7 @@ public:
             if (eltlog::crashFile().existsAsFile())                                   // poprzednim razem program zamknal sie z bledem: zaproponuj zgloszenie (nic nie idzie bez klikniecia)
             {
                 const String det = eltlog::crashFile().loadFileAsString(); eltlog::crashFile().deleteFile();
-                const auto rp = eltlog::makeReport ("awaria programu", det); Component::SafePointer<EltronusEditor> safe (this);
+                const auto rp = eltlog::makeReport ("awaria programu", det); Component::SafePointer<EltronusUI> safe (this);
                 MessageManager::callAsync ([safe, rp] { if (safe != nullptr) showReport (rp, eltlang::tr ("Poprzednim razem program zamknął się z błędem"), safe.getComponent()); });
             }
             addAndMakeVisible (audioBtn); standalone = true;
@@ -601,12 +601,12 @@ public:
         setSize (800, 836); bassShown = ! proc.isBass(); timerCallback(); startTimerHz (30);
         if (! eltsplash::Splash::shownOnce())                                      // ekran powitalny: raz po uruchomieniu, 5 sekund albo do klikniecia
         { eltsplash::Splash::shownOnce() = true; splash = std::make_unique<eltsplash::Splash> ("v " ELTRONUS_VERSION); addAndMakeVisible (*splash); splash->setBounds (getLocalBounds()); splash->toFront (false); }
-        { Component::SafePointer<EltronusEditor> safe (this); Timer::callAfterDelay (7000, [safe] { if (safe != nullptr) safe->startupUpdate(); }); }
+        { Component::SafePointer<EltronusUI> safe (this); Timer::callAfterDelay (7000, [safe] { if (safe != nullptr) safe->startupUpdate(); }); }
     }
     // Nowa wersja: tylko informacja i przycisk otwierajacy strone pobierania. Program sam niczego nie pobiera ani nie instaluje.
     void checkUpdate (bool manual)
     {
-        Component::SafePointer<EltronusEditor> safe (this);
+        Component::SafePointer<EltronusUI> safe (this);
         updater.start ([safe, manual] (String v)
         {
             if (safe == nullptr) return;
@@ -617,7 +617,7 @@ public:
     }
     void offerUpdate (const String& v)
     {
-        Component::SafePointer<EltronusEditor> safe (this);                       // (MSVC: SafePointer jako zmienna przed lambda, nie w init-capture)
+        Component::SafePointer<EltronusUI> safe (this);                       // (MSVC: SafePointer jako zmienna przed lambda, nie w init-capture)
         AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::InfoIcon).withTitle ("NAPIERDALATOR")
                                     .withMessage (eltlang::tr ("Jest nowa wersja: ") + v + eltlang::tr (". Masz: ") + ELTRONUS_VERSION + eltlang::tr (".\n\n„Zainstaluj teraz” pobierze ją ze strony programu, sprawdzi sumę kontrolną i podmieni plik. „Otwórz stronę” pokaże stronę pobierania w przeglądarce."))
                                     .withButton (eltlang::tr ("Zainstaluj teraz")).withButton (eltlang::tr ("Otwórz stronę")).withButton (eltlang::tr ("Później")).withAssociatedComponent (this),
@@ -626,7 +626,7 @@ public:
     // Samodzielna instalacja (zgoda poziomu 2): pobranie paczki ze strony programu, sprawdzenie sumy SHA-256, podmiana pliku. Kazdy blad = zwykla informacja.
     void installUpdate (const String& v)
     {
-        if (installer.busy()) return; Component::SafePointer<EltronusEditor> safe (this);
+        if (installer.busy()) return; Component::SafePointer<EltronusUI> safe (this);
         installer.start (v, File::getSpecialLocation (File::currentExecutableFile), [safe, v] (eltupd::Installer::Result r, File dir)
         {
             if (safe == nullptr) return;
@@ -648,7 +648,7 @@ public:
         if (eltupd::startupDone()) return; eltupd::startupDone() = true;
         eltupd::cleanOld (File::getSpecialLocation (File::currentExecutableFile));         // sprzatanie po poprzedniej aktualizacji
         const int c = eltupd::consent(); if (c >= 1) { checkUpdate (false); return; } if (c == 0) return;
-        Component::SafePointer<EltronusEditor> safe (this);
+        Component::SafePointer<EltronusUI> safe (this);
         AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::QuestionIcon).withTitle (eltlang::tr ("Nowe wersje"))
                                     .withMessage (eltlang::tr ("Czy program może sam pobierać i instalować nowe wersje?\n\nPrzy uruchomieniu sprawdza wtedy na stronie programu na GitHubie, czy jest nowa wersja, pobiera ją stamtąd i instaluje. Niczego o Tobie nie wysyła. GitHub, jak każda strona w internecie, widzi przy tym adres IP komputera.\n\n„Tylko powiadamiaj” = program tylko powie, że jest nowa wersja. „Nie” = program w ogóle nie łączy się z internetem.\n\nMożna to zmienić w każdej chwili pod przyciskiem „Język / wygląd”."))
                                     .withButton (eltlang::tr ("Tak, aktualizuj")).withButton (eltlang::tr ("Tylko powiadamiaj")).withButton (eltlang::tr ("Nie")).withAssociatedComponent (this),
@@ -666,7 +666,7 @@ public:
         aw->enterModalState (true, ModalCallbackFunction::create ([rp, aw, por] (int r)
             { if (r == 1) URL (eltlog::issueUrl (rp)).launchInDefaultBrowser(); else if (r == 2) SystemClipboard::copyTextToClipboard (rp.text); aw->removeCustomComponent (0); delete por; }), true);
     }
-    ~EltronusEditor() override { stopTimer(); updater.cancel(); installer.cancel(); eqWin.reset(); tunerWin.reset(); gateWin.reset(); gateProWin.reset(); pedalWin.reset(); drumWin.reset(); tabWin.reset(); multiWin.reset(); namWin.reset(); roomWin.reset(); roomBtn.reset(); cassetteBtn.reset(); splash.reset(); setLookAndFeel (nullptr); }
+    ~EltronusUI() override { stopTimer(); updater.cancel(); installer.cancel(); eqWin.reset(); tunerWin.reset(); gateWin.reset(); gateProWin.reset(); pedalWin.reset(); drumWin.reset(); tabWin.reset(); multiWin.reset(); namWin.reset(); roomWin.reset(); roomBtn.reset(); cassetteBtn.reset(); splash.reset(); setLookAndFeel (nullptr); }
 
     void paint (Graphics& g) override
     {
@@ -859,7 +859,7 @@ private:
     {
         auto* aw = new AlertWindow (eltlang::tr ("Zapisz preset"), eltlang::tr ("Nazwa presetu (istniejąca nazwa zostanie nadpisana):"), MessageBoxIconType::NoIcon, this);
         aw->addTextEditor ("n", ""); aw->addButton (eltlang::tr ("Zapisz"), 1, KeyPress (KeyPress::returnKey)); aw->addButton (eltlang::tr ("Anuluj"), 0, KeyPress (KeyPress::escapeKey));
-        Component::SafePointer<EltronusEditor> safe (this);
+        Component::SafePointer<EltronusUI> safe (this);
         aw->enterModalState (true, new FnCb ([safe, aw] (int r)
         {
             if (r != 1 || safe == nullptr) return;
@@ -879,6 +879,26 @@ private:
     elt::CabSettings shown; float shownLc = -1, shownHc = -1; bool curveValid = false; Array<float> curve; String curveNote;
 };
 
+// Okno wtyczki: zawartosc (EltronusUI) ma staly uklad 800x836; okno tylko ja skaluje. Dzieki temu mozna je zmieniac myszka (rog okna, stale proporcje),
+// a przy duzym powiekszeniu ekranu (np. Windows 150%) okno od razu miesci sie na ekranie, zamiast wychodzic poza niego.
+class EltronusEditor : public AudioProcessorEditor
+{
+public:
+    explicit EltronusEditor (EltronusProcessor& p) : AudioProcessorEditor (p), ui (p)
+    {
+        addAndMakeVisible (ui); bw = ui.getWidth(); bh = ui.getHeight();
+        const float s0 = eltlang::eltfit::scaleFor (bw, bh, 40);
+        setResizable (true, true); setResizeLimits (jmax (320, bw / 2), jmax (330, bh / 2), bw * 2, bh * 2); if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) bw / (double) bh);
+        setSize (roundToInt ((float) bw * s0), roundToInt ((float) bh * s0));
+    }
+    void resized() override
+    {
+        const float s = jmin ((float) getWidth() / (float) bw, (float) getHeight() / (float) bh);
+        ui.setTransform (AffineTransform::scale (s)); ui.setBounds (0, 0, bw, bh);
+    }
+private:
+    EltronusUI ui; int bw = 800, bh = 836;
+};
 AudioProcessorEditor* EltronusProcessor::createEditor() { return new EltronusEditor (*this); }
 
 #ifndef ELTRONUS_NO_ENTRY

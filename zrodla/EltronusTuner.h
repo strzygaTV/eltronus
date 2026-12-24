@@ -159,7 +159,7 @@ public:
         : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Stroik"), Colour (0xff121214), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); auto* p = new TunerPanel (in, muteFlag); if (lf != nullptr) p->setLookAndFeel (lf);
-        setContentOwned (p, true); setResizable (false, false); setAlwaysOnTop (true);
+        eltlang::eltfit::setContent (*this, p, true); setResizable (false, false); setAlwaysOnTop (true);
     }
     ~TunerWindow() override { if (auto* c = getContentComponent()) c->setLookAndFeel (nullptr); }
     void closeButtonPressed() override { setVisible (false); }

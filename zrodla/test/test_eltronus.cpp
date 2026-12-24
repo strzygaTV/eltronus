@@ -1450,6 +1450,18 @@ int main (int argc, char** argv)
           pq.saveChain ("proba A"); check (pq.chainList().size() == 2, "ta sama nazwa nadpisuje zestaw, nie dubluje");
           pq.selectChain (0); pq.deleteChain(); check (pq.chainList().size() == 1, "usuwanie zestawu dziala"); f.deleteFile(); }
     }
+    {
+        std::printf ("\n== 30. Skalowanie okna (np. Windows 150%%) ==\n");
+        EltronusProcessor p; const double sr = 48000.0; p.setPlayConfigDetails (2, 2, sr, 512); p.prepareToPlay (sr, 512);
+        std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); ed->setVisible (true);
+        check (ed->isResizable() && ed->getWidth() >= 300, "okno wtyczki mozna zmieniac myszka (" + String (ed->getWidth()) + "x" + String (ed->getHeight()) + ")");
+        const int w0 = ed->getWidth(), h0 = ed->getHeight(); ed->setSize (w0 * 3 / 4, h0 * 3 / 4);
+        auto im = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); check (im.isValid() && im.getWidth() == w0 * 3 / 4, "okno 75%%: obraz wypelnia okno bez rozjechania (" + String (im.getWidth()) + "x" + String (im.getHeight()) + ")");
+        if (argc > 15) { File o (argv[15]); o.deleteFile(); PNGImageFormat pg; if (auto so = o.createOutputStream()) pg.writeImageToStream (im, *so); }
+        ed->setSize (w0 * 3 / 2, h0 * 3 / 2); check (ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f).isValid(), "okno 150%%: rysuje sie bez awarii");
+        check (eltlang::eltfit::scaleFor (800, 836, 40) <= 1.0f && eltlang::eltfit::scaleFor (800, 836, 40) >= 0.4f, "dopasowanie do ekranu daje skale od 0,4 do 1");
+        { eltgate::GateWindow gw (p.engine.gateSet, [] { return -50.0f; }, [] (float) {}, nullptr); check (gw.getWidth() > 300 && gw.getHeight() > 300, "okno bramki w opakowaniu skalujacym ma rozmiar (" + String (gw.getWidth()) + "x" + String (gw.getHeight()) + ")"); }
+    }
     { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;

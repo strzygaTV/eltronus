@@ -321,7 +321,7 @@ class RoomWindow : public DocumentWindow
 {
 public:
     RoomWindow (Room& r, std::function<int()> sp, LookAndFeel*) : DocumentWindow (String::fromUTF8 ("NAPIERDALATOR – ROOM"), cBg, DocumentWindow::closeButton)
-    { setUsingNativeTitleBar (true); setContentOwned (new RoomPanel (r, std::move (sp)), true); setResizable (false, false); setAlwaysOnTop (true); }
+    { setUsingNativeTitleBar (true); eltlang::eltfit::setContent (*this, new RoomPanel (r, std::move (sp)), true); setResizable (false, false); setAlwaysOnTop (true); }
     void closeButtonPressed() override { setVisible (false); }
 };
 

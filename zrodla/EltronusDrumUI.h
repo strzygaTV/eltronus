@@ -180,7 +180,7 @@ public:
         : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 (" \xe2\x80\x93 ") + eltlang::tr ("Automat perkusyjny"), cBg, DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); panel = std::make_unique<DrumPanel> (m, standalone); if (lf != nullptr) panel->setLookAndFeel (lf);
-        setContentNonOwned (panel.get(), true); setResizable (false, false); setAlwaysOnTop (true);
+        eltlang::eltfit::setContent (*this, panel.get(), false); setResizable (false, false); setAlwaysOnTop (true);
     }
     ~DrumWindow() override { panel->setLookAndFeel (nullptr); clearContentComponent(); }
     void closeButtonPressed() override { setVisible (false); }

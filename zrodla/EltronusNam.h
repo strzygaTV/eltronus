@@ -176,7 +176,7 @@ public:
         : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Model .nam"), Colour (0xff121214), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); auto* p = new Panel (h, modeRef); if (lf != nullptr) p->setLookAndFeel (lf);
-        setContentOwned (p, true); setResizable (false, false);
+        eltlang::eltfit::setContent (*this, p, true); setResizable (false, false);
     }
     ~Window() override { if (auto* c = getContentComponent()) c->setLookAndFeel (nullptr); }
     void closeButtonPressed() override { setVisible (false); }

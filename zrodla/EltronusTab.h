@@ -519,7 +519,7 @@ public:
         : DocumentWindow (String ("NAPIERDALATOR") + String::fromUTF8 (" \xe2\x80\x93 ") + eltlang::tr ("Tabulatura"), Colour (0xff070a14), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); panel = std::make_unique<TabPanel> (pl, d, dm, link, standalone); if (lf != nullptr) panel->setLookAndFeel (lf);
-        setContentNonOwned (panel.get(), true); setResizable (false, false); setAlwaysOnTop (true);
+        eltlang::eltfit::setContent (*this, panel.get(), false); setResizable (false, false); setAlwaysOnTop (true);
     }
     ~TabWindow() override { panel->setLookAndFeel (nullptr); clearContentComponent(); }
     void closeButtonPressed() override { setVisible (false); }

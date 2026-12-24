@@ -128,7 +128,7 @@ public:
         : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Bramka szumów"), Colour (0xff121214), DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true); auto* p = new GatePanel (gs, std::move (getThrDb), std::move (setThrDb), std::move (openPro)); if (lf != nullptr) p->setLookAndFeel (lf);
-        setContentOwned (p, true); setResizable (false, false); setAlwaysOnTop (true);
+        eltlang::eltfit::setContent (*this, p, true); setResizable (false, false); setAlwaysOnTop (true);
     }
     ~GateWindow() override { if (auto* c = getContentComponent()) c->setLookAndFeel (nullptr); }
     void closeButtonPressed() override { setVisible (false); }
@@ -208,7 +208,7 @@ class GateProWindow : public DocumentWindow
 public:
     GateProWindow (elt::Engine& e, LookAndFeel* lf) : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Bramka PRO"), Colour (0xff121214), DocumentWindow::closeButton)
     {
-        setUsingNativeTitleBar (true); auto* p = new GateProPanel (e); if (lf != nullptr) p->setLookAndFeel (lf); setContentOwned (p, true); setResizable (false, false); setAlwaysOnTop (true);
+        setUsingNativeTitleBar (true); auto* p = new GateProPanel (e); if (lf != nullptr) p->setLookAndFeel (lf); eltlang::eltfit::setContent (*this, p, true); setResizable (false, false); setAlwaysOnTop (true);
     }
     ~GateProWindow() override { if (auto* c = getContentComponent()) c->setLookAndFeel (nullptr); }
     void closeButtonPressed() override { setVisible (false); }
