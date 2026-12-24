@@ -1416,6 +1416,23 @@ int main (int argc, char** argv)
           if (argc > 13) { File o (argv[13]); o.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> so (o.createOutputStream().release()); if (so != nullptr) pg.writeImageToStream (im, *so); }
           check (im.isValid(), "okno modelu .nam rysuje sie bez awarii"); pan.setLookAndFeel (nullptr); }
     }
+    {
+        std::printf ("\n== 28. Bramka PRO (wyprzedzenie, ekspander) ==\n");
+        EltronusProcessor p; const double sr = 48000.0; p.setPlayConfigDetails (2, 2, sr, 512); p.prepareToPlay (sr, 512);
+        auto runG = [&] (float amp, int blocks, double* rmsOut) { AudioBuffer<float> b (2, 512); double e = 0; int cnt = 0; Random rnd (7);
+            for (int k = 0; k < blocks; ++k) { for (int i = 0; i < 512; ++i) { const float v = amp * (rnd.nextFloat() * 2.0f - 1.0f); b.setSample (0, i, v); b.setSample (1, i, v); } MidiBuffer m; p.processBlock (b, m);
+                if (k >= blocks / 2) for (int i = 0; i < 512; ++i) { const float v = b.getSample (0, i); e += v * v; ++cnt; } }
+            if (rmsOut != nullptr) *rmsOut = std::sqrt (e / jmax (1, cnt)); };
+        check (p.engine.gateProP[ngt::pOn].load() < 0.5f && p.engine.gateProLatency() == 0, "bramka PRO jest domyslnie wylaczona i nie dodaje opoznienia");
+        double offR = 0, onR = 0; p.engine.gateProP[ngt::pThr] = -30.0f; p.engine.gateProP[ngt::pRange] = -80.0f; runG (0.0005f, 40, &offR);
+        p.engine.gateProP[ngt::pOn] = 1.0f; check (p.engine.gateProLatency() > 0, "z wyprzedzeniem bramka zglasza opoznienie (" + String (p.engine.gateProLatency()) + " probek)");
+        runG (0.0005f, 60, &onR); check (onR < offR * 0.2 || onR < 1.0e-6, "cichy szum pod progiem zostaje wyciszony (rms " + String (offR, 6) + " -> " + String (onR, 6) + ")");
+        double loudR = 0; p.engine.gateProP[ngt::pThr] = -60.0f; runG (0.5f, 60, &loudR); check (loudR > 1.0e-3 && std::isfinite (loudR), "glosny dzwiek przechodzi (rms " + String (loudR, 4) + ")");
+        { auto x = p.stateXml(); const String st = x->getStringAttribute ("gatePro"); EltronusProcessor p2; p2.setPlayConfigDetails (2, 2, sr, 512); p2.prepareToPlay (sr, 512); p2.setStateXml (*x);
+          check (st.isNotEmpty() && p2.engine.gateProP[ngt::pOn].load() >= 0.5f && std::abs (p2.engine.gateProP[ngt::pThr].load() + 60.0f) < 0.01f, "ustawienia bramki PRO wracaja z projektu");
+          x->removeAttribute ("gatePro"); p2.setStateXml (*x); check (p2.engine.gateProP[ngt::pOn].load() < 0.5f, "projekt sprzed bramki PRO: bramka PRO wylaczona"); }
+        { eltskin::KnobLAF lf; eltgate::GateProPanel pan (p.engine); pan.setLookAndFeel (&lf); auto im = pan.createComponentSnapshot (pan.getLocalBounds(), true, 1.0f); check (im.isValid(), "okno bramki PRO rysuje sie bez awarii"); pan.setLookAndFeel (nullptr); }
+    }
     { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;

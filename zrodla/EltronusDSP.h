@@ -5,6 +5,7 @@
 // Przedwzmacniacz, stos tonow i stopien mocy ; kolumna jest liczona jako odpowiedz impulsowa
 // (IR) z modelu: glosniki + obudowa + mikrofon (typ, pozycja, odleglosc), mieszanie dwoch mikrofonow, rezonans, low/high cut.
 #pragma once
+#include "EltronusGatePro.h"
 #include <string>
 #include <functional>
 #include <juce_dsp/juce_dsp.h>
@@ -510,16 +511,22 @@ static double highCutHz (float v) { return 20000.0 * std::pow (0.15, (10.0 - v) 
 class Engine
 {
 public:
+    // Bramka PRO (wyprzedzenie, ekspander, filtr detektora): domyslnie wylaczona; gdy wlaczona, pracuje zaraz za zwykla bramka
+    ngt::Dsp gatePro; std::atomic<float> gateProP[ngt::pCount];
+    int gateProLatency() const { return gateProP[ngt::pOn].load() >= 0.5f ? gatePro.latencyFor (gateProP[ngt::pLook].load()) : 0; }
+    void gateProDefaults() { for (int i = 0; i < ngt::pCount; ++i) gateProP[i] = ngt::kSpecs[i].def; gateProP[ngt::pOn] = 0.0f; }
+    String gateProToString() const { String s; for (int i = 0; i < ngt::pCount; ++i) s << (i ? "," : "") << String (gateProP[i].load(), 3); return s; }
+    void gateProFromString (const String& s) { gateProDefaults(); StringArray a = StringArray::fromTokens (s, ",", ""); for (int i = 0; i < ngt::pCount && i < a.size(); ++i) { const float v = a[i].getFloatValue(); if (std::isfinite (v)) gateProP[i] = jlimit (ngt::kSpecs[i].lo, ngt::kSpecs[i].hi, v); } gateProP[ngt::pListen] = 0.0f; }
     AmpParams p; CabSettings cabNow; PostEq eq; GateSettings gateSet; NoiseGate gate; eltfx::Settings pedals; eltfx::Board board; SpectrumTap tapPre, tapPost, tapIn; std::atomic<bool> tunerMute { false };   // tapIn = czysta gitara dla stroika
     // Przedwzmacniacz liczony gesciej (mniej aliasingu): 8x przy 44,1/48 kHz, 4x przy 88,2/96 kHz, 2x przy 176/192 kHz
     // - zawsze co najmniej ~350 kHz w srodku, a przy wysokich czestotliwosciach projektu bez marnowania procesora.
     Engine() : os8 (1, 3, dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false), os4 (1, 2, dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false),
-               os2 (1, 1, dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false) {}
+               os2 (1, 1, dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false) { gateProDefaults(); }
     int oversampling() const { return osFactor; }
     int latency() const { return (int) os->getLatencyInSamples(); }
     void prepare (double sr, int maxBlock)
     {
-        sampleRate = sr; blockMax = jmax (64, maxBlock);
+        sampleRate = sr; blockMax = jmax (64, maxBlock); gatePro.prepare (sr);
         eq.prepare (sr); tapPre.sampleRate = sr; tapPost.sampleRate = sr; tapIn.sampleRate = sr;
         if (sr <= 50000.0) { os = &os8; osFactor = 8; } else if (sr <= 100000.0) { os = &os4; osFactor = 4; } else { os = &os2; osFactor = 2; }
         os->initProcessing ((size_t) blockMax); os->reset();
@@ -615,6 +622,12 @@ private:
         }
         tapIn.push (mono2.data(), n);                                                         // czysta gitara dla stroika
         gate.process (mono2.data(), n, GateSettings::knobToDb (p.gate), gateSet);             // bramka szumow (okno "Bramka szumow")
+        if (gateProP[ngt::pOn].load (std::memory_order_relaxed) >= 0.5f || gatePro.learning.load())
+        {   // bramka PRO: ten sam sygnal na oba wejscia silnika (mono), wynik z jednego kanalu
+            float gp[ngt::pCount]; for (int i = 0; i < ngt::pCount; ++i) gp[i] = gateProP[i].load (std::memory_order_relaxed);
+            gp[ngt::pOn] = gp[ngt::pOn];                                                       // przy samej nauce progu bramka nie tnie (wlacznik 0), tylko mierzy
+            gatePro.process (mono2.data(), mono2.data(), n, gp);
+        }
         board.processPre (mono2.data(), n, pedals);                                           // kostki przed wzmacniaczem (kompresor, overdrive, pila)
         if (extPre) extPre (mono2.data(), n);                                                 // wtyczki VST3 przed wzmacniaczem
         const int nm = namMode.load (std::memory_order_relaxed);

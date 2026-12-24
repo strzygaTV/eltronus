@@ -24,8 +24,9 @@ class GatePanel : public Component, private Timer
 {
 public:
     // getThr / setThr: prog w dB (polaczony z galka BRAMKA na wzmacniaczu)
-    GatePanel (elt::GateSettings& gs, std::function<float()> getThrDb, std::function<void (float)> setThrDb) : s (gs), getThr (std::move (getThrDb)), setThr (std::move (setThrDb))
+    GatePanel (elt::GateSettings& gs, std::function<float()> getThrDb, std::function<void (float)> setThrDb, std::function<void()> openPro = {}) : s (gs), getThr (std::move (getThrDb)), setThr (std::move (setThrDb))
     {
+        if (openPro) { proBtn.setButtonText (eltlang::tr ("Bramka PRO…")); proBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e)); proBtn.setTooltip (eltlang::tr ("Druga, zaawansowana bramka: wyprzedzenie (nie obcina ataku), tryb ekspandera, filtr detektora, odsłuch detektora, nauka progu. Domyślnie wyłączona.")); proBtn.onClick = std::move (openPro); addAndMakeVisible (proBtn); }
         struct Def { const char* name; const char* tip; double lo, hi, step, skewMid; const char* suffix; };
         static const Def defs[kN] = {
             { "Próg",               "Poniżej tego poziomu bramka się zamyka. To samo co gałka BRAMKA na wzmacniaczu. Ustaw tuż nad szumem.", -80.0, -30.0, 0.5, 0, " dB" },
@@ -86,7 +87,7 @@ public:
         quickBox.setBounds (16, 44, getWidth() - 32, 26);
         int y = 118; for (int i = 0; i < kN; ++i) { slider[i].setBounds (160, y, getWidth() - 176, 26); y += 32; }
         humBox.setBounds (16, y + 4, getWidth() - 32, 26); y += 40;
-        learnBtn.setBounds (16, y, 220, 28); resetBtn.setBounds (getWidth() - 196, y, 180, 28);
+        learnBtn.setBounds (16, y, 220, 28); proBtn.setBounds (244, y, 112, 28); resetBtn.setBounds (getWidth() - 196, y, 180, 28);
     }
     void refresh() { pull(); }
 private:
@@ -116,20 +117,100 @@ private:
         repaint (0, 0, getWidth(), 116);
     }
     static constexpr int kN = 8;
-    elt::GateSettings& s; std::function<float()> getThr; std::function<void (float)> setThr; Slider slider[kN]; StringArray names; ComboBox humBox, quickBox; TextButton learnBtn, resetBtn;
+    elt::GateSettings& s; std::function<float()> getThr; std::function<void (float)> setThr; Slider slider[kN]; StringArray names; ComboBox humBox, quickBox; TextButton learnBtn, resetBtn, proBtn;
     bool loading = false, learning = false; int seen = -1; float shownIn = -100.0f, shownGr = 0.0f;
 };
 
 class GateWindow : public DocumentWindow
 {
 public:
-    GateWindow (elt::GateSettings& gs, std::function<float()> getThrDb, std::function<void (float)> setThrDb, LookAndFeel* lf)
+    GateWindow (elt::GateSettings& gs, std::function<float()> getThrDb, std::function<void (float)> setThrDb, LookAndFeel* lf, std::function<void()> openPro = {})
         : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Bramka szumów"), Colour (0xff121214), DocumentWindow::closeButton)
     {
-        setUsingNativeTitleBar (true); auto* p = new GatePanel (gs, std::move (getThrDb), std::move (setThrDb)); if (lf != nullptr) p->setLookAndFeel (lf);
+        setUsingNativeTitleBar (true); auto* p = new GatePanel (gs, std::move (getThrDb), std::move (setThrDb), std::move (openPro)); if (lf != nullptr) p->setLookAndFeel (lf);
         setContentOwned (p, true); setResizable (false, false); setAlwaysOnTop (true);
     }
     ~GateWindow() override { if (auto* c = getContentComponent()) c->setLookAndFeel (nullptr); }
+    void closeButtonPressed() override { setVisible (false); }
+};
+
+// ---- Bramka PRO: okno generowane z opisu parametrow silnika (ngt::kSpecs) ----
+class GateProPanel : public Component, private Timer
+{
+public:
+    GateProPanel (elt::Engine& e) : eng (e)
+    {
+        for (int i = 0; i < ngt::pCount; ++i)
+        {
+            const auto& sp = ngt::kSpecs[i];
+            if (sp.kind == 0)
+            {
+                auto& sl = slider[i]; sl.setSliderStyle (Slider::LinearHorizontal); sl.setTextBoxStyle (Slider::TextBoxRight, false, 84, 20); sl.setRange (sp.lo, sp.hi, sp.step);
+                sl.setColour (Slider::trackColourId, Colour (0xff2f7cf0)); sl.setColour (Slider::thumbColourId, Colour (0xfff2efe6)); sl.setColour (Slider::backgroundColourId, Colour (0xff2a2a2e));
+                sl.setColour (Slider::textBoxTextColourId, Colour (0xfff2efe6)); sl.setColour (Slider::textBoxOutlineColourId, Colour (0xff3a3a40)); sl.setColour (Slider::textBoxBackgroundColourId, Colour (0xff181820));
+                const String id (sp.id); sl.setTextValueSuffix (id == "attack" || id == "hold" || id == "release" || id == "look" ? " ms" : (id == "hp" || id == "lp" ? " Hz" : (id == "ratio" ? " : 1" : " dB")));
+                if (id == "attack" || id == "release" || id == "hold") sl.setSkewFactorFromMidPoint (id == "attack" ? 3.0 : (id == "hold" ? 80.0 : 150.0));
+                if (id == "hp") sl.setSkewFactorFromMidPoint (200.0); if (id == "lp") sl.setSkewFactorFromMidPoint (3000.0);
+                sl.onValueChange = [this, i] { if (! loading) eng.gateProP[i] = (float) slider[i].getValue(); }; addAndMakeVisible (sl);
+            }
+        }
+        onBtn.setButtonText (eltlang::tr ("Bramka PRO włączona")); onBtn.setClickingTogglesState (true); onBtn.setColour (TextButton::buttonOnColourId, Colour (0xff3d8bff)); onBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
+        onBtn.setTooltip (eltlang::tr ("Włącza zaawansowaną bramkę. Z wyprzedzeniem wtyczka zgłasza hostowi opóźnienie (kilka ms)."));
+        onBtn.onClick = [this] { if (! loading) eng.gateProP[ngt::pOn] = onBtn.getToggleState() ? 1.0f : 0.0f; }; addAndMakeVisible (onBtn);
+        listenBtn.setButtonText (eltlang::tr ("Odsłuch detektora")); listenBtn.setClickingTogglesState (true); listenBtn.setColour (TextButton::buttonOnColourId, Colour (0xff3d8bff)); listenBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
+        listenBtn.setTooltip (eltlang::tr ("Pokazuje, co słyszy bramka po filtrach detektora (do ustawienia zakresu). Tylko do ustawiania, potem wyłącz."));
+        listenBtn.onClick = [this] { if (! loading) eng.gateProP[ngt::pListen] = listenBtn.getToggleState() ? 1.0f : 0.0f; }; addAndMakeVisible (listenBtn);
+        modeBox.addItem (eltlang::tr (ngt::kModeNames[0]), 1); modeBox.addItem (eltlang::tr (ngt::kModeNames[1]), 2);
+        modeBox.onChange = [this] { if (! loading) eng.gateProP[ngt::pMode] = (float) (modeBox.getSelectedId() - 1); }; addAndMakeVisible (modeBox);
+        presetBox.setTextWhenNothingSelected (eltlang::tr ("Gotowe ustawienia bramki PRO…")); for (int i = 0; i < ngt::kNumPresets; ++i) presetBox.addItem (eltlang::tr (ngt::kPresets[i].name), i + 1);
+        presetBox.onChange = [this] { const int i = presetBox.getSelectedId() - 1; if (i < 0) return; float p[ngt::pCount]; for (int k = 0; k < ngt::pCount; ++k) p[k] = eng.gateProP[k].load(); ngt::presetToParams (i, p); for (int k = 0; k < ngt::pCount; ++k) eng.gateProP[k] = p[k]; pull(); }; addAndMakeVisible (presetBox);
+        learnBtn.setButtonText (eltlang::tr ("Naucz się szumu")); learnBtn.setColour (TextButton::buttonColourId, Colour (0xff14306e));
+        learnBtn.setTooltip (eltlang::tr ("Podłącz gitarę, przytłum struny i NIE GRAJ. Przez 2 sekundy bramka zmierzy szum i ustawi próg tuż nad nim."));
+        learnBtn.onClick = [this] { eng.gatePro.startLearn (2.0); learnBtn.setButtonText (eltlang::tr ("Słucham… nie graj")); }; addAndMakeVisible (learnBtn);
+        setSize (560, 560); pull(); startTimerHz (20);
+    }
+    void paint (Graphics& g) override
+    {
+        g.fillAll (Colour (0xff121214)); g.setColour (Colour (0xfff2efe6)); g.setFont (Font (FontOptions (17.0f, Font::bold))); g.drawText (eltlang::tr ("BRAMKA PRO"), 16, 10, 300, 24, Justification::centredLeft);
+        g.setFont (Font (FontOptions (13.0f, Font::bold)));
+        for (int i = 0; i < ngt::pCount; ++i) if (ngt::kSpecs[i].kind == 0) g.drawText (eltlang::tr (ngt::kSpecs[i].name), 16, slider[i].getY(), 140, slider[i].getHeight(), Justification::centredLeft);
+        g.drawText (eltlang::tr ("Tryb"), 16, modeBox.getY(), 140, modeBox.getHeight(), Justification::centredLeft);
+        const bool op = eng.gatePro.isOpen.load(); const auto lamp = juce::Rectangle<float> ((float) getWidth() - 166.0f, 12.0f, 150.0f, 22.0f);
+        g.setColour (op ? Colour (0xff1f6e33) : Colour (0xff14306e)); g.fillRoundedRectangle (lamp, 5.0f); g.setColour (Colours::white); g.setFont (Font (FontOptions (12.5f, Font::bold)));
+        g.drawText (op ? eltlang::tr ("OTWARTA") : eltlang::tr ("ZAMKNIĘTA"), lamp, Justification::centred);
+        g.setColour (Colour (0xffa8a49a)); g.setFont (Font (FontOptions (11.5f)));
+        g.drawFittedText (eltlang::tr ("Bramka PRO działa zaraz za zwykłą bramką. Wyprzedzenie sprawia, że bramka otwiera się przed atakiem dźwięku, więc nie obcina początku nuty (kosztem kilku ms opóźnienia)."), 16, getHeight() - 44, getWidth() - 32, 36, Justification::centredLeft, 3);
+    }
+    void resized() override
+    {
+        onBtn.setBounds (16, 44, 220, 28); listenBtn.setBounds (244, 44, 160, 28); presetBox.setBounds (16, 80, getWidth() - 32, 26); int y = 118;
+        for (int i = 0; i < ngt::pCount; ++i) { if (ngt::kSpecs[i].kind == 0) { slider[i].setBounds (160, y, getWidth() - 176, 26); y += 30; } else if (i == ngt::pMode) { modeBox.setBounds (160, y, 200, 26); y += 30; } }
+        learnBtn.setBounds (16, y + 6, 220, 28);
+    }
+private:
+    void pull()
+    {
+        loading = true; for (int i = 0; i < ngt::pCount; ++i) if (ngt::kSpecs[i].kind == 0) slider[i].setValue (eng.gateProP[i].load(), dontSendNotification);
+        onBtn.setToggleState (eng.gateProP[ngt::pOn].load() >= 0.5f, dontSendNotification); listenBtn.setToggleState (eng.gateProP[ngt::pListen].load() >= 0.5f, dontSendNotification);
+        modeBox.setSelectedId (1 + (int) (eng.gateProP[ngt::pMode].load() >= 0.5f), dontSendNotification); loading = false;
+    }
+    void timerCallback() override
+    {
+        if (eng.gatePro.learnDone.exchange (false))
+        {   const float t = eng.gatePro.learnedThr.load(); eng.gateProP[ngt::pThr] = t; learnBtn.setButtonText (eltlang::tr ("Naucz się szumu  (szum: ") + String (roundToInt (t - 6.0f)) + " dB)"); pull(); }
+        if (isShowing()) repaint (getWidth() - 170, 8, 170, 30);
+    }
+    elt::Engine& eng; Slider slider[ngt::pCount]; ToggleButton dummy; TextButton onBtn, listenBtn, learnBtn; ComboBox modeBox, presetBox; bool loading = false;
+};
+
+class GateProWindow : public DocumentWindow
+{
+public:
+    GateProWindow (elt::Engine& e, LookAndFeel* lf) : DocumentWindow (eltlang::tr ("NAPIERDALATOR – Bramka PRO"), Colour (0xff121214), DocumentWindow::closeButton)
+    {
+        setUsingNativeTitleBar (true); auto* p = new GateProPanel (e); if (lf != nullptr) p->setLookAndFeel (lf); setContentOwned (p, true); setResizable (false, false); setAlwaysOnTop (true);
+    }
+    ~GateProWindow() override { if (auto* c = getContentComponent()) c->setLookAndFeel (nullptr); }
     void closeButtonPressed() override { setVisible (false); }
 };
 } // namespace eltgate
