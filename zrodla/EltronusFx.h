@@ -89,7 +89,7 @@ static const char* typeName (int pedal, int t)
 class Settings
 {
 public:
-    std::atomic<bool> on[pdCount], placed[pdCount]; std::atomic<float> v[pdCount][kMaxKnobs]; std::atomic<int> orderPre[kNumPre], orderPost[kNumPost], type[pdCount], version { 1 }; std::atomic<float> limGr { 0.0f };
+    std::atomic<bool> on[pdCount], placed[pdCount]; std::atomic<float> v[pdCount][kMaxKnobs]; std::atomic<int> orderPre[kNumPre], orderPost[kNumPost], type[pdCount], version { 1 }, gen { 1 }; std::atomic<float> limGr { 0.0f };
     Settings() { resetAll(); }
     void resetAll()
     {
@@ -105,6 +105,7 @@ public:
     void setType (int pedal, int t) { type[pedal] = jlimit (0, jmax (0, numTypes (pedal) - 1), t); ++version; }
     void setOn (int pedal, bool b) { on[pedal] = b; if (b) placed[pedal] = true; ++version; }
     void setPlaced (int pedal, bool b) { if (pedal == pdLimiter) return; placed[pedal] = b; if (! b) on[pedal] = false; ++version; }      // kostka na desce albo w szufladzie
+    void setGen (int g) { if (gen.exchange (g) != g) ++version; }        // modelowanie kostek przesterowych: 0 = klasyczne (do 2.4.0), 1 = nowe (OVERDRIVE, DISTORTION, SZWEDZKA PILA)
     bool anyOn() const { for (auto& o : on) if (o.load()) return true; return false; }
     void move (int pedal, int dir)                                   // zmiana kolejnosci w swojej grupie: zamiana z najblizsza kostka lezaca na desce
     {
@@ -163,7 +164,7 @@ public:
     void reset()
     {
         for (auto& o : osD) if (o != nullptr) o->reset();
-        cEnv = 0; odHp = odHpX = odLp = 0; sawSat = {}; for (auto& b : sawF) b = {}; for (auto& c : chor) c.clear(); for (auto& d : dly) d.clear();
+        cEnv = 0; odHp = odHpX = odLp = odLp2 = dsCx = dsCy = 0; odDc.x1 = odDc.y1 = 0; sawSat = {}; for (auto& b : sawF) b = {}; for (auto& c : chor) c.clear(); for (auto& d : dly) d.clear();
         lfo = 0; dlp[0] = dlp[1] = 0; limEnv = 0; reverb.reset(); spring.reset(); for (auto& b : rvPre) std::fill (b.begin(), b.end(), 0.0f); for (auto& b : rvF) b = {}; rvW = 0; wow = 0; seen = -1; sawDc = {};
         for (auto& b : mzF) b = {}; mzS1 = mzS2 = {}; mzDc = {}; dsHp = {}; dsS = {}; dsDc = {}; dsLp = dsLp2 = 0; for (auto& b : geF) b = {}; nsEnv = 0; nsG = 1; nsOpen = true;
         for (auto& b : ocF) b = {}; ocEnv = 0; ocPos = false; ocFf1 = ocFf2 = false; bdHp = {}; bdS = {}; bdLp = 0; fzHp = {}; fzS1 = fzS2 = {}; fzDc = {}; fzLp = fzLp2 = 0;
@@ -185,11 +186,15 @@ public:
             case pdOd: osRun (0, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // styl "zielonej kostki": przester tylko na pasmie powyzej ~720 Hz, czysty sygnal dodany z powrotem, potem filtr tonu
                     const float in = x[i], hp = in - odHpX + odHpR * odHp; odHpX = in; odHp = hp;
+                    if (gen2)
+                    {   // nowe: diody obcinaja obie polowki troche inaczej (harmoniczne parzyste), mniej czystego dolu pod spodem, drugi stopien filtru gory
+                        const float y2 = odDc.run (0.6f * in + (std::tanh (hp * odGain + 0.22f) - 0.21651f) * 0.74f); odLp += odLpA * (y2 - odLp); odLp2 += odLpB * (odLp - odLp2); x[i] = odLp2 * odLevel; continue;
+                    }
                     const float y = in + std::tanh (hp * odGain) * 0.7f; odLp += odLpA * (y - odLp); x[i] = odLp * odLevel;
                 } }); break;
             case pdSaw: osRun (1, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // szwedzka pila: mocne obciecie, potem charakterystyczny korektor (dol ~90 Hz, gorny srodek ~1 kHz i 1,3 kHz)
-                    float y = sawDc.run (sawSat.run (x[i] * sawGain)); for (auto& b : sawF) y = b.run (y); x[i] = y * sawLevel;
+                    float y = sawDc.run (sawSat.run (x[i] * sawGain + (gen2 ? 0.2f : 0.0f))); for (auto& b : sawF) y = b.run (y); x[i] = y * sawLevel;
                 } }); break;
             case pdMetal: osRun (2, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // styl MT-2: filtr przed przesterem (bez dolu, garb ~900 Hz), dwa stopnie obciecia, potem korektor: dol, przestrajany srodek, gora
@@ -198,7 +203,8 @@ public:
                 } }); break;
             case pdDist: osRun (3, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
                 {   // styl DS-1: twarde, lekko niesymetryczne obciecie, galka tonu miesza ciemny i jasny tor
-                    float y = dsDc.run (dsS.run (dsHp.run (x[i]) * dsGain + 0.12f)); dsLp += dsLpA * (y - dsLp); dsLp2 += dsLpB * (y - dsLp2);
+                    float in = dsHp.run (x[i]); if (gen2) { const float h = in - dsCx + dsCr * dsCy; dsCx = in; dsCy = h; in = h * 3.2f; }        // nowe: dol odchudzony przed obcieciem, za to mocniejsze wysterowanie
+                    float y = dsDc.run (dsS.run (in * dsGain + (gen2 ? 0.25f : 0.12f))); dsLp += dsLpA * (y - dsLp); dsLp2 += dsLpB * (y - dsLp2);
                     x[i] = (dsLp * (1.0f - dsTone) + (y - dsLp2) * dsTone * 1.3f) * dsLevel;
                 } }); break;
             case pdDist90: osRun (4, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
@@ -424,6 +430,7 @@ private:
         // kompresor: sustain = nizszy prog + wiecej makijazu; atak 1..30 ms
         cThr = -12.0f - 3.2f * V (pdComp, 0); cMake = dB (V (pdComp, 0) * 1.6f + (V (pdComp, 2) - 5.0f) * 2.4f);
         cAtk = std::exp (-1.0f / ((0.001f + 0.003f * V (pdComp, 1)) * sr)); cRel = std::exp (-1.0f / (0.15f * sr));
+        gen2 = s.gen.load() != 0; odLpB = lpA (6500.0f, srD); dsCr = 1.0f - 6.2831853f * 420.0f / srD;
         // overdrive
         odGain = 2.0f + 7.0f * V (pdOd, 0); odHpR = 1.0f - 6.2831853f * 720.0f / srD; odLpA = lpA (900.0f + 520.0f * V (pdOd, 1), srD); odLevel = dB ((V (pdOd, 2) - 5.0f) * 3.0f - 3.0f);
         // pila
@@ -437,7 +444,7 @@ private:
         dsHp.highPass (fsD, 70.0); dsGain = 3.0f * std::pow (30.0f, V (pdDist, 0) * 0.1f); dsLpA = lpA (900.0f, srD); dsLpB = lpA (1500.0f, srD); dsTone = 0.1f * V (pdDist, 1); dsLevel = dB ((V (pdDist, 2) - 5.0f) * 3.0f - 9.0f);
         bdHp.highPass (fs, 40.0); bdGain = std::pow (25.0f, V (pdBlues, 0) * 0.1f); bdLpA = lpA (1200.0f * std::pow (6.0f, V (pdBlues, 1) * 0.1f), sr); bdLevel = dB ((V (pdBlues, 2) - 5.0f) * 3.0f - 3.0f);
         fzHp.highPass (fsD, 35.0); fzGain = 20.0f * std::pow (20.0f, V (pdFuzz, 0) * 0.1f); fzLpA = lpA (420.0f, srD); fzLpB = lpA (1800.0f, srD); fzTone = 0.1f * V (pdFuzz, 1); fzLevel = dB ((V (pdFuzz, 2) - 5.0f) * 3.0f - 17.0f);
-        { const float r = std::exp (-0.000500125f * 48000.0f / srD); for (auto* d : { &sawDc, &mzDc, &dsDc, &fzDc, &d9Dc }) d->r = r; }
+        { const float r = std::exp (-0.000500125f * 48000.0f / srD); for (auto* d : { &odDc, &sawDc, &mzDc, &dsDc, &fzDc, &d9Dc }) d->r = r; }
         // korektor 7 pasm
         { const double f[7] = { 100, 200, 400, 800, 1600, 3200, 6400 }; for (int i = 0; i < 7; ++i) geF[i].peak (fs, f[i], (V (pdEq7, i) - 5.0f) * 3.0, 1.4); geLevel = dB ((V (pdEq7, 7) - 5.0f) * 3.0f); }
         // tlumik szumow
@@ -492,6 +499,7 @@ private:
     BQ d9F[7]; Sat d9S1, d9S2; Dc d9Dc; DL f9[2]; float d9Gain = 50, d9Lp = 0, d9Lp2 = 0, d9LpA = 0.1f, d9LpB = 0.2f, d9Tone = 0.5f, d9Level = 0.3f, f9Lfo = 0, f9Base = 0.002f, f9Depth = 0.002f, f9Rate = 0.3f, f9Res = 0.5f, f9LpA = 0.5f, f9Lp[2] {};
     float flLfo = 0, flBase = 0.002f, flDepth = 0.002f, flRate = 0.3f, flRes = 0.5f, flFb[2] {}, phLfo = 0, phRate = 0.5f, phSpan = 10, phMix = 1, phRes = 0.3f, phZ[2][4] {}, phFb[2] {};
     float trLfo = 0, trRate = 5, trDepth = 0.6f, trK = 1, trKn = 1.3f, scLfo = 0, scRate = 0.6f, scDepth = 0.002f, scLp[2] {}, scLpA = 0.5f, scMix = 0.5f, vbLfo = 0, vbRate = 5, vbDepth = 0.001f;
+    Dc odDc; bool gen2 = false; float odLp2 = 0, odLpB = 0.1f, dsCx = 0, dsCy = 0, dsCr = 0.99f;
     float tpWow = 0, tpTime = 0.17f, tpFb = 0.4f, tpMix = 0.3f, tpRev = 0.07f, tpLp[2] {}, tpLpA = 0.3f;
 };
 } // namespace eltfx

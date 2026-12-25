@@ -48,7 +48,7 @@
 { "HIGH CUT", "СРЕЗ ВЧ" },
 { "Model", "Модель" },
 { "Boost", "Буст" },
-{ "Kolumna", "Кабинет" },
+{ "Kolumna", "Кабинет" }, { "Modelowanie", "Моделирование" }, { "Klasyczne (do 2.4)", "Классическое (до 2.4)" }, { "Nowe", "Новое" }, { "Nowe modelowanie wzmacniacza i kolumn", "Новое моделирование усилителя и кабинетов" },
 { "Mikrofon 1", "Микрофон 1" },
 { "Mikrofon 2", "Микрофон 2" },
 { "KOLUMNA", "КАБИНЕТ" },

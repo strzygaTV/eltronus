@@ -9,7 +9,7 @@
 #include "EltronusBass.h"
 #include <cstdio>
 using namespace juce;
-static double SR = 48000.0;
+static double SR = 48000.0; static int GEN = 1;                               // modelowanie w pomiarach; ostatni argument "--klasyczne" = 0
 // syntetyczna gitara DI (Karplus-Strong z tlumieniem dloni), strój B
 static void pluck (std::vector<float>& out, int start, double f, double dur, float amp, float damp, Random& rnd)
 {
@@ -32,11 +32,12 @@ static std::vector<float> riff (bool withTail)
     Random hum (3); for (size_t i = 0; i < x.size(); ++i) x[i] += 0.0004f * std::sin (2.0 * MathConstants<double>::pi * 50.0 * (double) i / SR) + 0.00025f * (hum.nextFloat() * 2 - 1);  // przydzwiek i szum
     (void) withTail; return x;                                                                                                                           // od ~5.2 s: cisza (test bramki)
 }
-static void setup (elt::Engine& e, const elt::Preset& p)
+static void setup (elt::Engine& e, const elt::Preset& p, int gen = -1)
 {
-    e.prepare (SR, 512); auto& a = e.p; a.gain = p.gain; a.bass = p.bass; a.mid = p.mid; a.treble = p.treble; a.presence = p.presence; a.level = p.level; a.gate = p.gate; a.tight = p.tight;
+    if (gen < 0) gen = GEN;
+    e.gen = gen; e.prepare (SR, 512); auto& a = e.p; a.gain = p.gain; a.bass = p.bass; a.mid = p.mid; a.treble = p.treble; a.presence = p.presence; a.level = p.level; for (int i = 0; i < elt::kNumPresets; ++i) if (p.name == elt::kPresets[i].name) a.level = elt::presetLevel (i, gen); a.gate = p.gate; a.tight = p.tight;
     a.lowCut = p.lowCut; a.highCut = p.highCut; a.model = p.model; a.boost = p.boost;
-    elt::CabSettings c; c.cab = p.cab; c.mic1 = p.mic1; c.mic2 = p.mic2; c.mix = p.mix; c.pos = p.pos; c.dist = p.dist; c.thump = p.thump; e.setCab (c);
+    elt::CabSettings c; c.cab = p.cab; c.mic1 = p.mic1; c.mic2 = p.mic2; c.mix = p.mix; c.pos = p.pos; c.dist = p.dist; c.thump = p.thump; c.gen = gen; e.setCab (c);
 }
 static std::vector<float> run (elt::Engine& e, std::vector<float> x) { for (size_t o = 0; o < x.size(); o += 512) e.process (x.data() + o, nullptr, (int) jmin ((size_t) 512, x.size() - o)); return x; }
 static double rmsDb (const float* d, int n) { double s = 0; for (int i = 0; i < n; ++i) s += (double) d[i] * d[i]; return 10.0 * std::log10 (s / n + 1e-20); }
@@ -48,6 +49,7 @@ static std::vector<double> spectrum (const float* d, int order)
 }
 int main (int argc, char** argv)
 {
+    if (argc >= 2 && String (argv[argc - 1]) == "--klasyczne") { GEN = 0; --argc; }
     if (argc == 5 && String (argv[1]) == "--plik")                                    // --plik wejscie.f32 wyjscie.f32 nr_presetu: przepusc wlasne nagranie (mono, float 32, 48 kHz) przez wybrane brzmienie
     {
         MemoryBlock mb; if (! File (argv[2]).loadFileAsData (mb)) { std::printf ("brak pliku\n"); return 1; }
@@ -115,6 +117,24 @@ int main (int argc, char** argv)
             std::printf ("%s\n%s", eltbass::kPresets[pi].name, line.toRawUTF8());
         }
         std::printf ("NAJWIEKSZA ROZNICA (bas): %.2f dB\n", worst); SR = 48000.0; return 0;
+    }
+    if (argc >= 2 && String (argv[1]) == "--modelowanie")                              // --modelowanie: nowe modelowanie wzgledem klasycznego: glosnosc (wazona jak BS.1770) i pasma kazdego presetu
+    {
+        const double lo[9] = { 40, 80, 160, 320, 640, 1280, 2560, 5120, 10240 }; const auto x = riff (false); const int a = (int) (SR * 0.2), n = (int) (SR * 4.5); std::vector<double> diffs[7];
+        std::printf ("%-40s %6s | roznica pasm od 40, 80, 160 ... 5120 Hz (po wyrownaniu glosnosci)\n", "preset", "glosn.");
+        const int step = argc >= 4 ? jmax (1, String (argv[3]).getIntValue()) : 1, first = argc >= 4 ? jlimit (0, step - 1, String (argv[2]).getIntValue()) : 0;   // --modelowanie nr ile: czesc presetow (kilka procesow naraz)
+        for (int i = first; i < elt::kNumPresets; i += step)
+        {
+            double loud[2], pk[2] {}, b[2][8] {};
+            for (int g = 0; g < 2; ++g)
+            {
+                elt::Engine e; setup (e, elt::kPresets[i], g); auto y = run (e, x); for (int q = a; q < a + n; ++q) pk[g] = jmax (pk[g], (double) std::abs (y[(size_t) q])); const auto sp = spectrum (y.data() + a, 17); for (size_t q = 0; q < sp.size(); ++q) { const double f = (double) q * SR / (double) (1 << 17); for (int k = 0; k < 8; ++k) if (f >= lo[k] && f < lo[k + 1]) b[g][k] += sp[q]; }
+                elt::Biquad s1, s2; s1.highShelf (SR, 1500.0, 4.0); s2.highPass (SR, 38.0, 0.5); for (auto& v : y) v = s2.process (0, s1.process (0, v)); loud[g] = rmsDb (y.data() + a, n);
+            }
+            const double d = loud[1] - loud[0]; diffs[elt::kPresets[i].model].push_back (d); std::printf ("%2d m%d %-34.34s %+6.2f |", i, elt::kPresets[i].model, elt::kPresets[i].name, d); for (int k = 0; k < 8; ++k) std::printf (" %+5.1f", 10.0 * std::log10 (b[1][k] / b[0][k] + 1e-20) - d); std::printf (" | szczyt %+.1f -> %+.1f dB\n", 20.0 * std::log10 (pk[0]), 20.0 * std::log10 (pk[1]));
+        }
+        for (int m = 0; m < 7; ++m) { auto& v = diffs[m]; if (v.empty()) continue; std::sort (v.begin(), v.end()); std::printf ("model %d: mediana %+.2f dB (od %+.2f do %+.2f)\n", m, v[v.size() / 2], v.front(), v.back()); }
+        return 0;
     }
     if (argc >= 2 && String (argv[1]) == "--poziomy")                                  // --poziomy: glosnosc (RMS) wszystkich presetow gitarowych na tym samym riffie; odchylenie od mediany
     {
@@ -285,9 +305,9 @@ int main (int argc, char** argv)
         const int N = 1 << 16; const double bw = SR / N; const double f = std::round (f0 / bw) * bw;       // dokladnie na prazku
         std::vector<float> s ((size_t) (N * 2)); for (size_t i = 0; i < s.size(); ++i) s[i] = 0.2f * (float) std::sin (2.0 * MathConstants<double>::pi * f * (double) i / SR);
         auto y = run (e, s); auto sp = spectrum (y.data() + N, 16);
-        double harm = 0, other = 0; const int k0 = (int) std::lround (f / bw);
-        for (int i = 20; i < (int) sp.size(); ++i) { const int r = i % k0; const bool h = r <= 3 || r >= k0 - 3; (h ? harm : other) += sp[(size_t) i]; }
-        std::printf ("  model %d  %6.0f Hz: smieci %6.1f dB wzgledem sygnalu\n", model, f, 10 * std::log10 (other / harm + 1e-20));
+        double harm = 0, other = 0, low = 0; const int k0 = (int) std::lround (f / bw);
+        for (int i = 20; i < (int) sp.size(); ++i) { const int r = i % k0; const bool h = r <= 3 || r >= k0 - 3; (h ? harm : other) += sp[(size_t) i]; if (! h && i * bw < 16000.0) low += sp[(size_t) i]; }
+        std::printf ("  model %d  %6.0f Hz: smieci %6.1f dB wzgledem sygnalu (ponizej 16 kHz %6.1f dB)\n", model, f, 10 * std::log10 (other / harm + 1e-20), 10 * std::log10 (low / harm + 1e-20));
     }
     return 0;
 }

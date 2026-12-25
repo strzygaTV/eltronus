@@ -58,7 +58,7 @@ struct OldAmp
     elt::Engine e; elt::Biquad cabF[6]; int cab = 0;
     void prepare (double sr, int bs, const elt::Preset& p)
     {
-        e.prepare (sr, bs); e.p.gain = p.gain; e.p.bass = p.bass; e.p.mid = p.mid; e.p.treble = p.treble; e.p.presence = p.presence; e.p.level = 5.0f; e.p.gate = p.gate; e.p.tight = p.tight; e.p.model = p.model; (void) p.level;
+        e.gen = 0; e.prepare (sr, bs); e.p.gain = p.gain; e.p.bass = p.bass; e.p.mid = p.mid; e.p.treble = p.treble; e.p.presence = p.presence; e.p.level = 5.0f; e.p.gate = p.gate; e.p.tight = p.tight; e.p.model = p.model; (void) p.level;
         e.p.lowCut = 0; e.p.highCut = 10; e.p.boost = 0; cab = p.cab;
         elt::CabSettings none; none.cab = elt::kCabNone; e.setCab (none);
         for (auto& f : cabF) f.identity();
@@ -232,6 +232,71 @@ static void roomTests (const StringArray& shots)
         eltroomui::RoomButton rb (p.room); rb.setSize (132, 136); (void) rb.createComponentSnapshot (rb.getLocalBounds(), true, 1.0f); check (drawn, "Okno ROOM rysuje sie: 3D, z gory, od srodka, plyta, sprezyna; wykres odpowiedzi policzony");
     }
 }
+// --- nowe modelowanie wzmacniacza i kolumn (2.5.0). Osobno: EltronusTest --modelowanie
+static void genTests()
+{
+    std::printf ("\n== 31. Nowe modelowanie wzmacniacza, kolumn i przesterow ==\n");
+    const double sr = 48000.0; const auto in = guitar (sr, 3.0);
+    auto maxDiff = [] (const AudioBuffer<float>& a, const AudioBuffer<float>& b) { float d = 0; for (int i = 0; i < a.getNumSamples(); ++i) d = jmax (d, std::abs (a.getSample (0, i) - b.getSample (0, i))); return d; };
+    auto finite = [] (const AudioBuffer<float>& a) { for (int c = 0; c < a.getNumChannels(); ++c) for (int i = 0; i < a.getNumSamples(); ++i) if (! std::isfinite (a.getSample (c, i))) return false; return true; };
+    auto make = [&] (EltronusProcessor& p, int preset, int gen) { p.prefGen = gen; p.prepareToPlay (sr, 512); p.applyPreset (preset); p.refreshCab(); };
+    {   // stary projekt, przelacznik, zapis
+        EltronusProcessor c, n, o; make (c, 19, 0); make (n, 19, 1); check (n.isNewGen() && ! c.isNewGen(), "nowe modelowanie jest domyslne, klasyczne do wyboru");
+        for (int pd : { (int) eltfx::pdOd, (int) eltfx::pdDist, (int) eltfx::pdSaw }) { c.engine.pedals.setOn (pd, true); }
+        auto x = c.stateXml(); for (int i = x->getNumChildElements(); --i >= 0;) if (x->getChildElement (i)->getStringAttribute ("id") == "modelGen") x->removeChildElement (x->getChildElement (i), true);
+        o.setStateXml (*x); check (! o.isNewGen() && o.cabSettings().gen == 0, "projekt sprzed 2.5.0 otwiera sie z modelowaniem klasycznym");
+        const auto a = runProc (c, in, sr, 512), b = runProc (o, in, sr, 512); check (maxDiff (a, b) == 0.0f, "projekt sprzed 2.5.0 (z kostkami przesterowymi) brzmi co do probki jak dawniej");
+        o.applyPreset (19); check (o.isNewGen(), "gotowe brzmienie po starym projekcie wraca do nowego modelowania"); o.chooseGen (0); o.applyPreset (3); check (! o.isNewGen(), "wybor klasycznego w menu obowiazuje tez dla kolejnych brzmien");
+        MemoryBlock mb; n.getStateInformation (mb); EltronusProcessor q; q.prefGen = 0; q.setStateInformation (mb.getData(), (int) mb.getSize()); check (q.isNewGen(), "nowe modelowanie zapisuje sie w projekcie");
+        const auto d = runProc (n, in, sr, 512); check (maxDiff (a, d) > 0.05f, "nowe modelowanie slychac");
+    }
+    {   // glosnosc kazdego gotowego brzmienia taka jak przy klasycznym
+        double lo = 99, hi = -99; int wl = 0, wh = 0; bool okF = true;
+        for (int i = 0; i < elt::kNumPresets; ++i)
+        {
+            double v[2]; for (int g = 0; g < 2; ++g) { EltronusProcessor p; make (p, i, g); auto y = runProc (p, in, sr, 512); okF = okF && finite (y); elt::Biquad s1, s2; s1.highShelf (sr, 1500.0, 4.0); s2.highPass (sr, 38.0, 0.5); auto* w = y.getWritePointer (0); for (int k = 0; k < y.getNumSamples(); ++k) w[k] = s2.process (0, s1.process (0, w[k])); v[g] = rmsDb (w, y.getNumSamples()); }
+            const double d = v[1] - v[0]; if (d < lo) { lo = d; wl = i; } if (d > hi) { hi = d; wh = i; }
+        }
+        check (okF && lo > -2.5 && hi < 2.5, "glosnosc gotowych brzmien: nowe wzgledem klasycznego od " + String (lo, 1) + " (nr " + String (wl) + ") do " + String (hi, 1) + " dB (nr " + String (wh) + ")");
+    }
+    {   // sam wzmacniacz, ton 220 Hz: harmoniczne parzyste przy cichym graniu, dynamika, dol przed przesterem
+        auto tone = [&] (int gen, int model, float gain, double f, float amp) { elt::Engine e; e.gen = gen; e.prepare (sr, 512); e.p.model = model; e.p.gain = gain; e.p.gate = 0; e.p.tight = 2; e.p.boost = 1; elt::CabSettings s; s.cab = elt::kCabNone; e.setCab (s);
+            std::vector<float> y (48000); for (size_t i = 0; i < y.size(); ++i) y[i] = amp * (float) std::sin (2.0 * MathConstants<double>::pi * f * (double) i / sr); for (int o = 0; o < 48000; o += 480) e.process (y.data() + o, nullptr, 480); return y; };
+        auto harm = [&] (const std::vector<float>& y, double f) { double a = 0, b = 0; for (int i = 24000; i < 48000; ++i) { const double w = 2.0 * MathConstants<double>::pi * f * i / sr; a += y[(size_t) i] * std::sin (w); b += y[(size_t) i] * std::cos (w); } return 20.0 * std::log10 (std::sqrt (a * a + b * b) / 12000.0 + 1e-12); };
+        const auto c0 = tone (0, 0, 5, 220, 0.1f), c1 = tone (1, 0, 5, 220, 0.1f); const double h0 = harm (c0, 440) - harm (c0, 220), h1 = harm (c1, 440) - harm (c1, 220);
+        check (h0 < -80.0 && h1 > -60.0 && h1 < -20.0, "czysty kanal ma druga harmoniczna jak lampa (" + String (h1, 1) + " dB; klasyczny " + String (h0, 1) + " dB)");
+        const auto q1 = tone (1, 1, 2, 220, 0.01f), q2 = tone (1, 1, 2, 220, 0.02f); check (std::abs (harm (q2, 220) - harm (q1, 220) - 6.0) < 1.0, "galka GAIN nisko: wzmacniacz reaguje na sile uderzenia (podwojenie sygnalu = +" + String (harm (q2, 220) - harm (q1, 220), 1) + " dB)");
+        const double b1 = harm (tone (1, 3, 8, 82.5, 0.0002f), 82.5) - harm (tone (1, 3, 8, 1000, 0.0002f), 1000), b0 = harm (tone (0, 3, 8, 82.5, 0.0002f), 82.5) - harm (tone (0, 3, 8, 1000, 0.0002f), 1000);
+        check (b1 < b0 - 8.0, "dol odchudzony przed przesterem (82 Hz wzgledem 1 kHz: " + String (b1, 1) + " dB, klasyczne " + String (b0, 1) + " dB)");
+    }
+    {   // kolumny: rezonans, urwisko, drobna struktura, pozycja mikrofonu
+        std::vector<double> fr; for (double f = 60.0; f < 12000.0; f *= 1.01) fr.push_back (f); bool okC = true, okP = true; String bad2;
+        auto mean = [&] (const std::vector<double>& c, double a, double b) { double e = 0; int k = 0; for (size_t i = 0; i < fr.size(); ++i) if (fr[i] >= a && fr[i] < b) { e += c[i]; ++k; } return e / jmax (1, k); };
+        for (int cab : { 0, 1, 2, 5, 6, 7, 8, 9, 10, 11 })
+        {
+            elt::CabSettings s; s.gen = 1; s.cab = cab; s.mic1 = 1; s.mix = 0; const auto c = elt::cabCurveDb (s, fr); s.gen = 0; const auto o = elt::cabCurveDb (s, fr); s.gen = 1; s.pos = 1.0f; const auto c2 = elt::cabCurveDb (s, fr);
+            double wig = 0, wigO = 0; int k = 0; for (size_t i = 8; i + 8 < fr.size(); ++i) if (fr[i] > 700 && fr[i] < 4500) { wig += std::abs (c[i] - 0.5 * (c[i - 8] + c[i + 8])); wigO += std::abs (o[i] - 0.5 * (o[i - 8] + o[i + 8])); ++k; }
+            const double edge = mean (c, 2500, 4500) - mean (c, cab == 5 ? 11000 : 8500, 12000); if (edge < 10.0 || wig < 2.0 * wigO) { okC = false; bad2 << " " << cab; }
+            double mv = 0; for (size_t i = 0; i < fr.size(); ++i) mv = jmax (mv, std::abs (c[i] - c2[i])); okP = okP && mv > 3.0;
+        }
+        check (okC, "kazda kolumna ma strome opadanie gory i drobna strukture membrany" + bad2); check (okP, "przesuniecie mikrofonu zmienia barwe kazdej kolumny");
+    }
+    {   // rozne czestotliwosci, przelaczanie w trakcie, losowe i skrajne ustawienia, zepsuty sygnal
+        double ref = 0, worst = 0; for (double rate : { 48000.0, 44100.0, 88200.0, 96000.0, 192000.0 }) { const auto g = guitar (rate, 2.0); (void) g; elt::Engine e; e.gen = 1; e.prepare (rate, 512); e.p.gate = 0; elt::CabSettings s; e.setCab (s); const int n = (int) rate; std::vector<float> y ((size_t) n);
+            for (int i = 0; i < n; ++i) { const double t = i / rate; double v = 0; for (int h = 1; h < 30; ++h) v += std::sin (2.0 * MathConstants<double>::pi * 82.41 * h * t) / h; y[(size_t) i] = (float) (0.1 * v); } for (int o = 0; o < n; o += 512) e.process (y.data() + o, nullptr, jmin (512, n - o));
+            const double r = rmsDb (y.data() + n / 2, n / 2); if (rate == 48000.0) ref = r; worst = jmax (worst, std::abs (r - ref)); }
+        check (worst < 0.3, "ta sama glosnosc od 44,1 do 192 kHz (roznica " + String (worst, 2) + " dB)");
+        EltronusProcessor p; make (p, 19, 1); Random rnd (21); bool okS = true; AudioBuffer<float> b (2, 256); MidiBuffer mm; float top = 0;
+        for (int k = 0; k < 1500; ++k)
+        {
+            if (k % 7 == 0) p.chooseGen (rnd.nextInt (2)); if (k % 5 == 0) { p.setParam ("model", (float) rnd.nextInt (7)); for (auto* id : { "gain", "bass", "mid", "treble", "presence", "tight" }) p.setParam (id, rnd.nextInt (3) == 0 ? 10.0f * (float) rnd.nextInt (2) : 10.0f * rnd.nextFloat()); }
+            for (int i = 0; i < 256; ++i) { float v = in.getSample (0, (k * 256 + i) % in.getNumSamples()) * (k % 11 == 0 ? 20.0f : 1.0f); if (k % 97 == 0 && i == 10) v = std::numeric_limits<float>::quiet_NaN(); b.setSample (0, i, v); b.setSample (1, i, v); }
+            p.processBlock (b, mm); okS = okS && finite (b); top = jmax (top, b.getMagnitude (0, 256));
+        }
+        check (okS && top <= 1.5f && p.engine.recoveries == 0, "przelaczanie modelowania, skrajne galki i zepsuty sygnal w trakcie grania: dzwiek skonczony (szczyt " + String (top, 2) + ")");
+        make (p, 19, 1); AudioBuffer<float> z (2, 48000); z.clear(); const auto q = runProc (p, z, sr, 512); check (q.getMagnitude (24000, 24000) < 1.0e-4f, "cisza na wejsciu = cisza na wyjsciu");
+    }
+}
 int main (int argc, char** argv)
 {
     std::printf ("rozmiary: procesor %d kB, silnik %d kB\n", (int) (sizeof (EltronusProcessor) / 1024), (int) (sizeof (elt::Engine) / 1024));
@@ -239,21 +304,22 @@ int main (int argc, char** argv)
     eltupd::startupDone() = true;                                                // testy nigdy nie lacza sie z internetem i nie pokazuja pytania o zgode
     eltsplash::Splash::shownOnce() = true;                                       // w testach ekran powitalny nie zaslania zrzutow okna (osobny test nizej)
     if (argc > 1 && String (argv[1]) == "--perf") return perfMain();
+    if (argc > 1 && String (argv[1]) == "--modelowanie") { genTests(); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 2 && String (argv[1]) == "--film") return filmMain (argv[2]);
     if (argc > 1 && String (argv[1]) == "--room") { StringArray sh; for (int i = 2; i < argc; ++i) sh.add (argv[i]); roomTests (sh); if (eltlang::lang() != eltlang::langPl) check (eltlang::misses().isEmpty(), "ROOM: brakujace tlumaczenia: " + eltlang::misses().joinIntoString (" | ")); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     const double sr = 48000.0; const auto in = guitar (sr, 6.0);
     std::printf ("== 1. IR kolumny = zadana charakterystyka (filtry kolumny i mikrofonu) ==\n");
-    for (int cab : { 0, 1, 2, 5, 6, 7, 8, 9, 10 })
+    for (int gen : { 0, 1 }) for (int cab : { 0, 1, 2, 5, 6, 7, 8, 9, 10, 11 })
         for (double rate : { 44100.0, 48000.0, 96000.0 })
         {
-            elt::CabSettings s; s.cab = cab; s.mic1 = cab >= 8 ? 1 : 0; s.mic2 = 2; s.mix = cab >= 8 ? 10.0f : 0.0f; s.pos = 4; s.dist = cab >= 8 ? 1.0f : 0.0f; s.thump = 7;
+            elt::CabSettings s; s.gen = gen; s.cab = cab; s.mic1 = cab >= 8 ? 1 : 0; s.mic2 = 2; s.mix = cab >= 8 ? 10.0f : 0.0f; s.pos = 4; s.dist = cab >= 8 ? 1.0f : 0.0f; s.thump = 7;
             auto h = elt::buildCabIR (s, rate); const int N = 1 << 16; std::vector<std::complex<double>> a ((size_t) N);
             for (size_t i = 0; i < h.size(); ++i) a[i] = h[i];
             elt::fft (a, false); double worst = 0; double worstF = 0;
             for (double f = 60; f <= 9000; f *= 1.05)
             { const double got = 20 * std::log10 (std::abs (a[(size_t) std::lround (f * N / rate)]) + 1e-12), want = 20 * std::log10 (elt::cabMag (s, rate, f));
               if (want > -30 && std::abs (got - want) > worst) { worst = std::abs (got - want); worstF = f; } }
-            check (worst < 1.0, "kolumna " + String (cab) + " @" + String (rate / 1000.0, 1) + " kHz: max blad " + String (worst, 2) + " dB (przy " + String ((int) worstF) + " Hz), IR " + String ((int) h.size()) + " probek");
+            check (worst < 1.0, String (gen == 0 ? "klasyczna " : "nowa ") + "kolumna " + String (cab) + " @" + String (rate / 1000.0, 1) + " kHz: max blad " + String (worst, 2) + " dB (przy " + String ((int) worstF) + " Hz), IR " + String ((int) h.size()) + " probek");
         }
 
     {
@@ -278,7 +344,7 @@ int main (int argc, char** argv)
         AudioBuffer<float> ref (1, in.getNumSamples()); ref.copyFrom (0, 0, in, 0, 0, in.getNumSamples());
         OldAmp old; old.prepare (sr, 512, pr);
         for (int off = 0; off < ref.getNumSamples(); off += 512) old.process (ref.getWritePointer (0, off), jmin (512, ref.getNumSamples() - off), pr.level);
-        EltronusProcessor p; p.prepareToPlay (sr, 512); p.applyPreset (i); p.refreshCab();
+        EltronusProcessor p; p.prefGen = 0; p.prepareToPlay (sr, 512); p.applyPreset (i); p.refreshCab();      // modelowanie klasyczne
         auto out = runProc (p, in, sr, 512);
         double worst = 0; const double edges[] = { 60, 120, 250, 500, 1000, 2000, 4000, 8000 };
         for (int b = 0; b + 1 < 8; ++b) worst = jmax (worst, std::abs (bandDb (out, sr, edges[b], edges[b + 1]) - bandDb (ref, sr, edges[b], edges[b + 1])));
@@ -1464,6 +1530,7 @@ int main (int argc, char** argv)
         check (eltlang::eltfit::scaleFor (800, 836, 40) <= 1.0f && eltlang::eltfit::scaleFor (800, 836, 40) >= 0.4f, "dopasowanie do ekranu daje skale od 0,4 do 1");
         { eltgate::GateWindow gw (p.engine.gateSet, [] { return -50.0f; }, [] (float) {}, nullptr); check (gw.getWidth() > 300 && gw.getHeight() > 300, "okno bramki w opakowaniu skalujacym ma rozmiar (" + String (gw.getWidth()) + "x" + String (gw.getHeight()) + ")"); }
     }
+    genTests();
     { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;

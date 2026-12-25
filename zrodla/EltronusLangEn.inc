@@ -11,7 +11,7 @@
 { "Gain", "Gain" }, { "Bass", "Bass" }, { "Mid", "Mid" }, { "Treble", "Treble" }, { "Presence", "Presence" }, { "Poziom", "Level" }, { "Bramka", "Gate" }, { "Tight", "Tight" },
 { "Miks mikr.", "Mic mix" }, { "Pozycja", "Position" }, { "Odległość", "Distance" }, { "Rezonans", "Resonance" }, { "Low cut", "Low cut" }, { "High cut", "High cut" },
 { "MIKS MIKR.", "MIC MIX" }, { "POZYCJA", "POSITION" }, { "ODLEGŁOŚĆ", "DISTANCE" }, { "REZONANS", "RESONANCE" }, { "LOW CUT", "LOW CUT" }, { "HIGH CUT", "HIGH CUT" },
-{ "Model", "Model" }, { "Boost", "Boost" }, { "Kolumna", "Cabinet" }, { "Mikrofon 1", "Microphone 1" }, { "Mikrofon 2", "Microphone 2" },
+{ "Model", "Model" }, { "Boost", "Boost" }, { "Kolumna", "Cabinet" }, { "Modelowanie", "Modelling" }, { "Klasyczne (do 2.4)", "Classic (up to 2.4)" }, { "Nowe", "New" }, { "Nowe modelowanie wzmacniacza i kolumn", "New amp and cabinet modelling" }, { "Mikrofon 1", "Microphone 1" }, { "Mikrofon 2", "Microphone 2" },
 { "KOLUMNA", "CABINET" }, { "MIKROFON 1", "MICROPHONE 1" }, { "MIKROFON 2", "MICROPHONE 2" }, { "PACZKA", "CABINET" },
 { "Boost: jak w modelu", "Boost: as in the model" }, { "Boost: wyłączony", "Boost: off" }, { "Boost: włączony (TS przed piecem)", "Boost: on (TS in front of the amp)" },
 { "Ilość przesteru głowy basowej (przy głowie DI nie działa)", "Bass head drive amount (no effect with the DI head)" },

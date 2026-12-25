@@ -48,7 +48,7 @@
 { "HIGH CUT", "HIGH CUT" },
 { "Model", "Modell" },
 { "Boost", "Boost" },
-{ "Kolumna", "Hangláda" },
+{ "Kolumna", "Hangláda" }, { "Modelowanie", "Modellezés" }, { "Klasyczne (do 2.4)", "Klasszikus (2.4-ig)" }, { "Nowe", "Új" }, { "Nowe modelowanie wzmacniacza i kolumn", "Az erősítő és a hangláda új modellezése" },
 { "Mikrofon 1", "1. mikrofon" },
 { "Mikrofon 2", "2. mikrofon" },
 { "KOLUMNA", "HANGLÁDA" },

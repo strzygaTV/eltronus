@@ -67,4 +67,8 @@ static const Preset kPresets[] = {
     { "STAY BRUTAL – najgrubsza rzeźnia", 3, 8.8f, 7.5f, 5.0f, 5.5f, 5.0f, 4.4f, 4.0f, 5.5f, 11, 1, 3, 4.5f, 5.0f, 1.5f, 8.5f, 2.5f, 6.5f, 2 } };
 static const int kNumPresets = (int) (sizeof (kPresets) / sizeof (kPresets[0]));
 static const int kNumClassicPresets = 19;
+// Poprawka glosnosci (dB) przy nowym modelowaniu, zmierzona (EltronusPomiary --modelowanie): brzmienie ma byc tak glosne, jak przy klasycznym (kilka najostrzej bijacych do ok. 1,5 dB ciszej, zeby szczyty nie przesterowaly wyjscia).
+static const float kNewGenTrim[] = { 0.2f, -0.2f, -0.2f, -2.9f, -1.7f, -1.1f, 0.0f, -0.2f, -0.1f, 2.0f, 0.3f, 0.4f, -0.1f, -0.1f, -0.1f, -0.5f, 0.0f, -2.5f, 1.9f, -1.0f, -0.8f, -0.5f, -0.1f, -0.8f, 0.1f, -0.4f, -1.2f, -0.9f, -0.4f, 0.3f, -0.4f, -0.8f, 0.9f, 0.0f, -0.5f, -0.1f, -0.8f, 0.7f, 1.2f, -0.6f, -0.6f, 0.6f, -0.4f, -0.1f, -0.0f, -0.4f, 1.5f, -0.8f };
+static_assert (sizeof (kNewGenTrim) / sizeof (float) == sizeof (kPresets) / sizeof (kPresets[0]), "kazde brzmienie musi miec swoja poprawke");
+static float presetLevel (int i, int gen) { const float v = kPresets[i].level + (gen != 0 ? kNewGenTrim[i] / 3.0f : 0.0f); return v < 0.0f ? 0.0f : v > 10.0f ? 10.0f : v; }      // galka POZIOM: 1 = 3 dB
 } // namespace elt

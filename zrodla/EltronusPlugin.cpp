@@ -30,7 +30,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "2.4.0"
+ #define ELTRONUS_VERSION "2.5.0"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -86,7 +86,7 @@ public:
         model = apvts.getRawParameterValue ("model"); boost = apvts.getRawParameterValue ("boost"); cab = apvts.getRawParameterValue ("cab");
         mic1 = apvts.getRawParameterValue ("mic1"); mic2 = apvts.getRawParameterValue ("mic2");
         for (int i = 0; i < 10; ++i) bKnob[i] = apvts.getRawParameterValue (kBassKnobIds[i]);
-        wahParam = apvts.getRawParameterValue ("wahPedal"); bassMode = apvts.getRawParameterValue ("bassMode"); bHead = apvts.getRawParameterValue ("bHead"); bCab = apvts.getRawParameterValue ("bCab");
+        wahParam = apvts.getRawParameterValue ("wahPedal"); bassMode = apvts.getRawParameterValue ("bassMode"); genParam = apvts.getRawParameterValue ("modelGen"); bHead = apvts.getRawParameterValue ("bHead"); bCab = apvts.getRawParameterValue ("bCab");
         if (wrapperType == wrapperType_Standalone)                                // osobny program: dziennik + tryb bezpieczny po awarii przy otwieraniu karty
         {
             eltlog::enabled() = true; eltlog::versionText() = ELTRONUS_VERSION; SystemStats::setApplicationCrashHandler (eltlog::crashHandler);
@@ -153,7 +153,8 @@ public:
                                                           eqDb ? NormalisableRange<float> (-12.0f, 12.0f, 0.1f) : lvl ? NormalisableRange<float> (-24.0f, 12.0f, 0.1f) : NormalisableRange<float> (0.0f, 10.0f, 0.1f), bdef[i], at));
         }
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { "wahPedal", 1 }, eltlang::tr ("Wah – pedał"), NormalisableRange<float> (0.0f, 10.0f, 0.01f), 5.0f));   // do sterowania pedalem ekspresji / automatyka (na koncu listy: stare projekty bez zmian)
-        eltroom::addParams (l);                                                  // modul ROOM (zawsze na koncu listy)
+        eltroom::addParams (l);                                                  // modul ROOM
+        l.add (std::make_unique<AudioParameterChoice> (ParameterID { "modelGen", 1 }, eltlang::tr ("Modelowanie"), StringArray { eltlang::tr ("Klasyczne (do 2.4)"), eltlang::tr ("Nowe") }, 1));   // na koncu listy: stare projekty bez zmian
         return l;
     }
 
@@ -202,7 +203,7 @@ public:
         auto& p = engine.p;
         p.gain = knob[0]->load(); p.bass = knob[1]->load(); p.mid = knob[2]->load(); p.treble = knob[3]->load(); p.presence = knob[4]->load();
         p.level = knob[5]->load(); p.gate = knob[6]->load(); p.tight = knob[7]->load(); p.lowCut = cabKnob[4]->load(); p.highCut = cabKnob[5]->load();
-        p.model = (int) model->load(); p.boost = (int) boost->load();
+        p.model = (int) model->load(); p.boost = (int) boost->load(); { const int g = genParam->load() > 0.5f ? 1 : 0; engine.gen = g; engine.pedals.setGen (g); }
         float* l = b.getWritePointer (0); float* r = outCh > 1 ? b.getWritePointer (1) : nullptr;
         if (r != nullptr && inCh < 2) FloatVectorOperations::copy (r, l, n);           // wejscie mono -> oba kanaly
         eltdrums::Machine::HostPos hp;
@@ -271,15 +272,19 @@ public:
     elt::CabSettings cabSettings() const
     {
         elt::CabSettings s; s.cab = (int) cab->load(); s.mic1 = (int) mic1->load(); s.mic2 = (int) mic2->load();
-        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); s.mics = elt::micsValid (micMask.load(), s.cab); return s;
+        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); s.mics = elt::micsValid (micMask.load(), s.cab); s.gen = genParam->load() > 0.5f ? 1 : 0; return s;
     }
     // Przeliczenie kolumny po zmianie ustawien (watek wiadomosci; w testach wolane recznie)
     void refreshCab() { const ScopedLock sl (prepLock); const auto s = cabSettings(); if (prepared && (s != engine.cabNow || forceCab)) { forceCab = false; engine.setCab (s); } }
 
+    // Modelowanie wzmacniacza, kolumn i przesterow: 1 = nowe, 0 = klasyczne (dokladnie jak do 2.4.0). Wybor z menu obowiazuje tez dla kolejnych gotowych brzmien.
+    int prefGen = 1; bool isNewGen() const { return genParam->load() > 0.5f; }
+    void chooseGen (int g) { prefGen = g != 0 ? 1 : 0; setParam ("modelGen", (float) prefGen); refreshCab(); }
     void setParam (const char* id, float v) { if (auto* pr = apvts.getParameter (id)) pr->setValueNotifyingHost (pr->convertTo0to1 (v)); }
     void applyPreset (int i)
     {
         micMask = 1;                                                             // gotowe brzmienia sa ustawione na jeden mikrofon
+        setParam ("modelGen", (float) prefGen);                                  // po starym projekcie (klasyczne) gotowe brzmienie wraca do modelowania wybranego w menu
         engine.namMode = eltnam::off;                                            // gotowe brzmienie = wzmacniacz Eltronus (model .nam zostaje wczytany, tylko wylaczony)
         if (i >= elt::kNumPresets)                                               // brzmienia basowe
         {
@@ -290,7 +295,7 @@ public:
         }
         setParam ("bassMode", 0.0f);
         const auto& p = elt::kPresets[jlimit (0, elt::kNumPresets - 1, i)]; currentProgram = i;
-        const float v[8] = { p.gain, p.bass, p.mid, p.treble, p.presence, p.level, p.gate, p.tight };
+        const float v[8] = { p.gain, p.bass, p.mid, p.treble, p.presence, elt::presetLevel (currentProgram, prefGen), p.gate, p.tight };
         for (int k = 0; k < 8; ++k) setParam (kKnobIds[k], v[k]);
         const float c[6] = { p.mix, p.pos, p.dist, p.thump, p.lowCut, p.highCut };
         for (int k = 0; k < 6; ++k) setParam (kCabKnobIds[k], c[k]);
@@ -323,6 +328,8 @@ public:
         else if (! engine.loadUserIR (File (irPath))) { /* pliku nie ma na tym komputerze - zostaje sama nazwa, kolumna gra bez IR */ }
         for (auto* ap : getParameters()) if (! std::isfinite (ap->getValue())) ap->setValueNotifyingHost (ap->getDefaultValue());      // zepsuta liczba w projekcie = wartosc domyslna
         bool hasBass = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "bassMode") hasBass = true;
+        bool hasGen = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "modelGen") hasGen = true;
+        if (! hasGen) setParam ("modelGen", 0.0f);                               // zapis sprzed nowego modelowania brzmi dokladnie jak dawniej
         bool hasRoom = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "roomOn") hasRoom = true;
         if (! hasRoom) setParam ("roomOn", 0.0f);                                // zapis sprzed 2.1.0 (bez modulu ROOM) brzmi jak dawniej
         if (! hasBass) setParam ("bassMode", 0.0f);                              // stan zapisany starsza wersja (bez trybu BAS) = gitara
@@ -360,7 +367,7 @@ public:
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
 private:
     std::atomic<float>* knob[8] {}; std::atomic<float>* cabKnob[6] {}; std::atomic<float>* model {}, * boost {}, * cab {}, * mic1 {}, * mic2 {};
-    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = -100.0f; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
+    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = -100.0f; std::atomic<float>* genParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
     CriticalSection prepLock; SpinLock audioLock; std::atomic<bool> prepared { false }; bool forceCab = false;
 };
 
@@ -442,12 +449,14 @@ public:
         {
             PopupMenu m; m.addItem (1, aboutBtn.getButtonText()); m.addItem (2, optBtn.getButtonText() + String::fromUTF8 ("…")); if (standalone) m.addItem (3, audioBtn.getButtonText());
             m.addItem (6, eltlang::tr ("Model .nam (sieć neuronowa)…"), true, proc.engine.namMode.load() != eltnam::off);
+            m.addItem (7, eltlang::tr ("Nowe modelowanie wzmacniacza i kolumn"), true, proc.isNewGen());
             m.addSeparator(); m.addItem (4, coffeeBtn.getButtonText()); m.addItem (5, fbBtn.getButtonText());
             Component::SafePointer<EltronusUI> safe (this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&menuBtn), [safe] (int r)
             {
                 if (safe == nullptr || r == 0) return;
                 if (r == 6) { safe->openNam(); return; }
+                if (r == 7) { safe->proc.chooseGen (safe->proc.isNewGen() ? 0 : 1); return; }
                 auto* b = r == 1 ? &safe->aboutBtn : r == 2 ? &safe->optBtn : r == 3 ? &safe->audioBtn : r == 4 ? &safe->coffeeBtn : &safe->fbBtn;
                 if (b->onClick) b->onClick();
             });

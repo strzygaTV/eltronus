@@ -14,6 +14,7 @@
 #include <atomic>
 
 #include "EltronusFx.h"
+#include "EltronusTube.h"
 namespace elt
 {
 using namespace juce;
@@ -134,9 +135,10 @@ static const std::vector<MicDef>& micDefs()
 struct CabSettings
 {
     int cab = 8, mic1 = 1, mic2 = 2; float mix = 3.5f, pos = 5.0f, dist = 0.0f, thump = 5.0f;
+    int gen = 1;                                     // modelowanie: 0 = klasyczne (do 2.4.0), 1 = nowe (rezonans skrzyni, podzialy membrany, strome opadanie gory)
     int mics = 1;                                    // ktore mikrofony stoja: bity 0-3 = glosniki (lewy gorny, prawy gorny, lewy dolny, prawy dolny), bit 4 = srodek paczki miedzy glosnikami
     bool operator== (const CabSettings& o) const
-    { return cab == o.cab && mic1 == o.mic1 && mic2 == o.mic2 && mix == o.mix && pos == o.pos && dist == o.dist && thump == o.thump && mics == o.mics; }
+    { return cab == o.cab && mic1 == o.mic1 && mic2 == o.mic2 && mix == o.mix && pos == o.pos && dist == o.dist && thump == o.thump && mics == o.mics && gen == o.gen; }
     bool operator!= (const CabSettings& o) const { return ! (*this == o); }
 };
 
@@ -163,14 +165,55 @@ static double micMag (int mic, float pos, double sr, double f)
     return m;
 }
 
+// ---- Kolumny 2. generacji. Wartosci wlasne, dobrane tak, zeby ksztalt byl typowy dla zmierzonych kolumn gitarowych:
+// wyrazny rezonans skrzyni i szybki spadek pod nim, zapadniecie ok. 400-500 Hz i 1 kHz, polka 2-5 kHz, a za nia "urwisko".
+struct Cab2 { double res, resDb, resQ, hpQ; bool closed; double dip, dipDb, dip2, dip2Db, p1, p1Db, p2, p2Db, edge; int seed; double rough; };
+static const Cab2& cab2Def (int cab)
+{
+    static const Cab2 d[12] = {
+        { 116, 7.0, 1.3, 1.0, true,  480, -4.0, 1000, -3.0, 2300, 3.0, 4000,  1.0, 5700, 11, 3.4 },     // 4x12 ostra
+        { 105, 3.5, 1.1, 0.7, false, 420, -1.5, 1150, -2.0, 2500, 2.5, 4100,  1.5, 6200, 23, 3.0 },     // 2x12 combo (otwarty tyl)
+        { 130, 4.0, 1.2, 0.7, false, 520, -1.5, 1200, -3.0, 2700, 3.5, 3900,  1.0, 5300, 37, 3.4 },     // 1x12 vintage
+        { 100, 0, 1, 0.7, false, 500, 0, 1000, 0, 2000, 0, 4000, 0, 6000, 0, 0 }, { 100, 0, 1, 0.7, false, 500, 0, 1000, 0, 2000, 0, 4000, 0, 6000, 0, 0 },   // bez kolumny, wlasna IR
+        { 105, 4.5, 1.1, 0.8, true,  400, -2.0,  900,  1.0, 2600, 3.0, 6500,  1.5, 9500, 53, 2.6 },     // Eltronus 60 (estradowa, z gora)
+        { 104, 5.5, 1.2, 0.9, true,  420, -2.0, 1050, -1.5, 2000, 2.5, 3300,  0.0, 5000, 61, 3.0 },     // 4x12 ciepla, 25 W
+        {  98, 5.0, 1.1, 0.9, true,  500, -4.0, 1050, -2.0, 3000, 2.5, 4800,  1.5, 6900, 79, 3.6 },     // 4x12 surowa
+        { 108, 7.5, 1.4, 1.0, true,  480, -4.5,  980, -2.5, 2350, 4.0, 4100,  1.5, 5700, 97, 3.2 },     // DEATH 4x12
+        { 120, 6.0, 1.3, 0.9, true,  410, -3.0, 1000,  0.5, 2200, 3.5, 4300,  0.5, 5300, 113, 3.6 },    // szwedzka 4x12
+        {  98, 7.0, 1.6, 1.1, true,  380, -3.5, 1050, -3.0, 2900, 3.5, 4700,  1.5, 6000, 131, 3.2 },    // US oversized
+        { 100, 7.2, 1.5, 1.0, true,  450, -4.0,  980, -1.5, 2450, 3.5, 4100,  1.0, 5400, 149, 3.0 } };  // STAY BRUTAL
+    return d[cab < 0 ? 0 : cab > 11 ? 11 : cab];
+}
+static double hash01 (int seed, int i) { const double v = std::sin (seed * 12.9898 + i * 78.233) * 43758.5453; return v - std::floor (v); }
+// Kolumna 2. generacji jako lista filtrow: ksztalt ogolny + drobna struktura (podzialy membrany). Mikrofon w innym miejscu membrany slyszy
+// te same podzialy z inna sila i znakiem (fala stojaca wzdluz promienia membrany), dalszy mikrofon je usrednia. Kazdy glosnik ma je troche gdzie indziej.
+static std::vector<FSpec> cab2Specs (const CabSettings& s, int spk)
+{
+    static const double detune[4] = { 1.0, 1.035, 0.97, 1.018 }; const Cab2& c = cab2Def (s.cab); const double dt = detune[spk < 0 ? 0 : spk > 3 ? 3 : spk], res = c.res * (1.0 + (dt - 1.0) * 1.3);
+    std::vector<FSpec> v { { fHP, res * 0.72, 0, c.hpQ }, { fPk, res, c.resDb, c.resQ }, { fPk, res * 1.55, c.resDb * 0.4, 1.3 }, { fPk, c.dip, c.dipDb, 1.1 }, { fPk, c.dip2, c.dip2Db, 2.4 },
+                           { fPk, c.p1, c.p1Db, 1.2 }, { fPk, c.p2, c.p2Db, 1.8 }, { fLP, c.edge, 0, 1.75 }, { fLP, c.edge, 0, 0.72 }, { fLP, c.edge * 1.1, 0, 0.55 }, { fPk, c.edge * 1.42, -7.0, 3.0 } };
+    if (c.closed) v.push_back ({ fHP, res * 0.62, 0, 0.62 });
+    v.push_back ({ fHS, 3000, c.closed ? -3.0 : -2.0, 0.6 });
+    if (std::abs (s.thump - 5.0f) > 1.0e-4f) v.push_back ({ fPk, res, (s.thump - 5.0) * 1.3, 1.5 });
+    const double ra = 0.085 * jlimit (0.0, 10.0, (double) s.pos), near = 1.0 - 0.45 * jlimit (0.0, 1.0, s.dist / 10.0); const int N = 26;
+    for (int i = 0; i < N; ++i)
+    {
+        const double u = (i + 0.7 * (hash01 (c.seed, i) - 0.5)) / (N - 1), f = 230.0 * std::pow (c.edge * 1.12 / 230.0, jlimit (0.0, 1.0, u)) * (1.0 + (dt - 1.0) * (0.6 + hash01 (c.seed + 7, i)));
+        const double sg = (i & 1) ? 1.0 : -1.0, a = 1.75 * c.rough * (0.45 + 0.9 * hash01 (c.seed + 3, i)) * jmin (1.0, 0.45 + 0.55 * f / 1500.0), shape = f < 700.0 ? 1.0 : std::cos (ra * (0.8 + f / 1000.0) + 1.2 * (hash01 (c.seed + 9, i) - 0.5));
+        v.push_back ({ fPk, f, sg * a * shape * near, 5.0 + 6.0 * hash01 (c.seed + 5, i) });
+    }
+    return v;
+}
+static double cab2Trim (const CabSettings& s);                                               // wyrownanie glosnosci do kolumny klasycznej (te same galki)
+
 // Pelna odpowiedz kolumny (modul) w czestotliwosci f
 static double cabMag (const CabSettings& s, double sr, double f)
 {
     const auto& cd = cabDefs(); const auto& c = cd[(size_t) jlimit (0, (int) cd.size() - 1, s.cab)];
-    double m = chainMag (c.f, sr, f);
+    double m = s.gen != 0 ? chainMag (cab2Specs (s, 0), sr, f) * cab2Trim (s) : chainMag (c.f, sr, f);
     const double mx = jlimit (0.0, 1.0, s.mix / 10.0);
     m *= (1.0 - mx) * micMag (s.mic1, s.pos, sr, f) + mx * micMag (s.mic2, s.pos, sr, f);
-    if (std::abs (s.thump - 5.0f) > 1.0e-4f) m *= specMag ({ fPk, c.resF, (s.thump - 5.0) * 1.3, 1.5 }, sr, f);   // rezonans kolumny (+-6.5 dB)
+    if (s.gen == 0 && std::abs (s.thump - 5.0f) > 1.0e-4f) m *= specMag ({ fPk, c.resF, (s.thump - 5.0) * 1.3, 1.5 }, sr, f);   // rezonans kolumny (+-6.5 dB)
     const double d = jlimit (0.0, 1.0, s.dist / 10.0);
     if (d > 1.0e-6)                                                                     // odleglosc: mniej efektu zblizeniowego, odbicie od podlogi, mniej gory
     {
@@ -179,6 +222,17 @@ static double cabMag (const CabSettings& s, double sr, double f)
         m *= std::sqrt (1.0 + g * g + 2.0 * g * std::cos (ph)) / (1.0 + g);
     }
     return m;
+}
+
+static double cab2Trim (const CabSettings& s)
+{
+    CabSettings a = s; a.gen = 0; a.thump = 5.0f; const auto v = [&] { CabSettings b = s; b.thump = 5.0f; return cab2Specs (b, 0); }(); const auto& c = cabDefs()[(size_t) jlimit (0, (int) cabDefs().size() - 1, s.cab)].f;
+    double e0 = 0, e1 = 0;                                                                   // wazone widmem przesterowanej gitary; barwa mikrofonu, odleglosci i galki THUMP wspolna dla obu
+    for (double f = 60.0; f < 12000.0; f *= 1.06)
+    {
+        const double w = 1.0 / (1.0 + std::pow (f / 2500.0, 2.0)) * micMag (s.mic1, s.pos, 48000.0, f), m0 = w * chainMag (c, 48000.0, f), m1 = w * chainMag (v, 48000.0, f); e0 += m0 * m0; e1 += m1 * m1;
+    }
+    return e1 > 1.0e-12 ? std::sqrt (e0 / e1) : 1.0;
 }
 
 // Mini-FFT (radix-2), uzywana tylko przy przeliczaniu kolumny (poza watkiem audio)
@@ -225,8 +279,10 @@ static std::vector<float> buildCabIR (const CabSettings& s, double sr)
     const auto& cd = cabDefs(); const auto& c = cd[(size_t) jlimit (0, (int) cd.size() - 1, s.cab)];
     const int nSpk = cabSpeakerSlots (s.cab), cols = nSpk == 4 ? 2 : nSpk, rows = nSpk == 4 ? 2 : 1, mics = micsValid (s.mics, s.cab);
     const double d = jlimit (0.0, 1.0, s.dist / 10.0);
+    const float trim2 = s.gen != 0 ? (float) cab2Trim (s) : 1.0f;
     auto speakerIR = [&] (int spk)                                                       // odpowiedz samego glosnika w paczce (spk 0 = wzorcowy, bez odchylek)
     {
+        if (s.gen != 0) { std::vector<float> h2 ((size_t) L, 0.0f); h2[0] = trim2; runSpecs (h2, cab2Specs (s, spk), sr); return h2; }
         static const double var[4][4] = { { 1.0, 0, 0, 0 }, { 1.06, -0.8, 2600, 0.7 }, { 0.95, 0.6, 3400, 0.8 }, { 1.03, -0.4, 1900, 0.6 } };   // rezonans x, gora dB, szczyt Hz, szczyt dB
         std::vector<float> base ((size_t) L, 0.0f); base[0] = 1.0f; runSpecs (base, c.f, sr);
         const auto& v = var[jlimit (0, 3, spk)];
@@ -534,7 +590,7 @@ public:
         cabConv.prepare (cabIRLength (sr));
         mono.assign ((size_t) blockMax, 0.0f); mono2.assign ((size_t) blockMax, 0.0f);
         lpA = 1.0f - std::exp (-2.0f * MathConstants<float>::pi * 6000.0f / (float) (sr * osFactor)); dcR = 1.0f - 2.0f * MathConstants<float>::pi * 12.2f / (float) (sr * osFactor);
-        gainSm = -1.0f; outSm = -1.0f; fadeIn = 0;
+        gainSm = -1.0f; outSm = -1.0f; fadeIn = 0; tube.prepare (sr * osFactor); genNow = -1; coneLp.lowPass (sr, 170.0, 0.6); coneLp.reset();
         rateM = rateDiv (sr); for (auto* b : { &bassF, &midF, &trebF, &presF, &meatF, &fizzLp, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) b->setM (rateM);
         imgLp[0].lowPass (sr, 21500.0, 0.5412); imgLp[1].lowPass (sr, 21500.0, 1.3066); imgLp[0].reset(); imgLp[1].reset();   // przy 88,2+ kHz: ucina odbicia widma powyzej slyszalnego pasma
         sagUp = 1.0f - std::pow (1.0f - 0.002f, (float) (48000.0 / sr)); sagDn = 1.0f - std::pow (1.0f - 0.0004f, (float) (48000.0 / sr));   // ugiecie zasilacza: te same czasy przy kazdej czestotliwosci
@@ -585,6 +641,7 @@ public:
     std::function<void (float*, int)> extPre; std::function<void (float*, float*, int)> extPost;   // miejsca na wtyczki VST3 w torze (puste = nic nie robia)
     // Model .nam (siec neuronowa NAM): 0 = wylaczony, 1 = model zamiast przedwzmacniacza i barwy (paczka Eltronusa zostaje), 2 = caly zestaw z modelu (bez paczki)
     std::atomic<int> namMode { 0 }; std::function<bool (const float*, float*, int)> namStage;
+    std::atomic<int> gen { 1 };                                                              // modelowanie wzmacniacza: 0 = klasyczne (do 2.4.0, brzmienie bez zmian), 1 = nowe
     void postStage (float* l, float* r, int n)
     {
         if (fadeIn > 0) { for (int i = 0; i < n && fadeIn > 0; ++i, --fadeIn) { const float g = 1.0f - (float) fadeIn / (float) fadeLen; l[i] *= g; if (r != nullptr) r[i] *= g; } }   // miekkie wejscie po przelaczeniu
@@ -605,7 +662,7 @@ public:
     void clearState()
     {
         tightHp.reset(); boostF.reset(); imgLp[0].reset(); imgLp[1].reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) f->reset();
-        eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
+        eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; tube.reset(); coneLp.reset(); pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
     }
     int recoveries = 0;
 private:
@@ -630,7 +687,8 @@ private:
         }
         board.processPre (mono2.data(), n, pedals);                                           // kostki przed wzmacniaczem (kompresor, overdrive, pila)
         if (extPre) extPre (mono2.data(), n);                                                 // wtyczki VST3 przed wzmacniaczem
-        const int nm = namMode.load (std::memory_order_relaxed);
+        const int nm = namMode.load (std::memory_order_relaxed), gn = gen.load (std::memory_order_relaxed);
+        if (gn != genNow) { if (genNow >= 0) { tube.reset(); coneLp.reset(); tightHp.reset(); boostF.reset(); os->reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF }) f->reset(); sag = 0; gainSm = -1.0f; startFade(); } genNow = gn; }   // zmiana modelowania w trakcie grania: czysty stan i miekkie wejscie
         const bool namOk = nm > 0 && namStage && namStage (mono2.data(), mono.data(), n);      // model .nam gra zamiast przedwzmacniacza (false = brak modelu -> zwykly wzmacniacz)
         if (! namOk)
         {
@@ -644,12 +702,13 @@ private:
         auto up = os->processSamplesUp (blk); auto* u = up.getChannelPointer (0); const int un = (int) up.getNumSamples();
         {   // galka GAIN wygladzana (bez trzaskow przy krecaniu i automatyce)
             if (gainSm < 0.0f) gainSm = p.gain; const float g0 = gainSm, dg = (p.gain - g0) / (float) jmax (1, un);
-            if (std::abs (dg) < 1.0e-9f) for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0); else for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0 + dg * (float) (i + 1));
+            if (gn != 0) tube.process (u, un, g0, dg);                                        // nowe modelowanie: caly tor nieliniowy razem z koncowka mocy
+            else if (std::abs (dg) < 1.0e-9f) for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0); else for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0 + dg * (float) (i + 1));
             gainSm = p.gain;
         }
         os->processSamplesDown (blk);
         const bool elt = p.model == 5;
-        for (int i = 0; i < n; ++i)
+        if (gn == 0) for (int i = 0; i < n; ++i)
         {
             float y = mono[(size_t) i];
             y = bassF.process (y); y = midF.process (y); y = trebF.process (y); y = presF.process (y);
@@ -669,6 +728,8 @@ private:
         }
         int md = mode.load(); if (namOk && nm == 2) md = 0;                                 // model "caly zestaw" ma juz paczke w sobie
         if (md == 1) cabConv.process (mono.data(), n);
+        if (md == 1 && gn != 0) for (int i = 0; i < n; ++i)                                   // glosnik przy mocnym dole konczy skok membrany: miekko sciska sam dol (ponizej ok. 170 Hz), reszta bez zmian
+        { const float y = mono[(size_t) i], lo = coneLp.process (0, y); mono[(size_t) i] = y + kCone * std::tanh (lo / kCone) - lo; }
         if (md == 2)
         {
             std::copy (mono.begin(), mono.begin() + n, mono2.begin());
@@ -711,6 +772,7 @@ private:
         if (mi == 5) { meatF.lowShelf (sr, 100.0, 4.0); fizzLp.lowPass (sr, 12500.0); }
         else if (mi == 6) { meatF.peak (sr, 190.0, 3.5, 0.7); fizzLp.lowPass (sr, 9000.0); }            // NOKAUT: wiecej "miesa" 150-250 Hz, mniej zgrzytu
         else { meatF.peak (sr, 170.0, mi == 0 ? 1.0 : 2.5, 0.8); fizzLp.lowPass (sr, 9500.0); }
+        tube.set (mi, p.bass, p.mid, p.treble, p.presence, m.midHz);
         const double lc = lowCutHz (p.lowCut), hc = highCutHz (p.highCut);
         for (auto& f : lcF) { if (lc <= 20.5) f.identity(); else f.highPass (sr, lc, 0.707); }
         for (auto& f : hcF) { if (hc >= 19500.0) f.identity(); else f.lowPass (sr, hc, 0.707); }
@@ -719,6 +781,7 @@ private:
     std::atomic<int> mode { 0 }; bool userIR = false; PartConv cabConv;
     float sag = 0.0f, pwHist[4] {}, sagUp = 0.002f, sagDn = 0.0004f; int rateM = 1, pwPos = 0; RateBiquad meatF, fizzLp; Biquad imgLp[2]; float lpA = 0.1f, dcR = 0.9998f, gainSm = -1.0f, outSm = -1.0f, dcX[4] {}, dcY[4] {}, lp[4] {};
     Biquad tightHp, boostF; RateBiquad bassF, midF, trebF, presF, lcF[2], hcF[2]; std::vector<float> mono, mono2;
+    elt2::Amp tube; int genNow = -1; Biquad coneLp; static constexpr float kCone = 1.05f;
     dsp::Oversampling<float> os8, os4, os2; dsp::Oversampling<float>* os = &os8; int osFactor = 8, fadeIn = 0, fadeLen = 512; dsp::Convolution conv;
 };
 } // namespace elt
