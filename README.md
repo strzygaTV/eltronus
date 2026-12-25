@@ -1,15 +1,15 @@
 # NAPIERDALATOR Eltronus™
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v2.3.1/NAPIERDALATOR_Eltronus_2.3.1.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v2.4.0/NAPIERDALATOR_Eltronus_2.4.0.zip)**, unpack it and read `README_EN.txt`.
 
 **Symulator wzmacniacza i paczki gitarowej do death metalu, z pedalboardem i automatem perkusyjnym (dodatek: magnetofon): wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 2.3.1** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 2.4.0** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_2.3.1.zip](https://github.com/strzygaTV/eltronus/releases/download/v2.3.1/NAPIERDALATOR_Eltronus_2.3.1.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_2.4.0.zip](https://github.com/strzygaTV/eltronus/releases/download/v2.4.0/NAPIERDALATOR_Eltronus_2.4.0.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `44b38efce12cc790b5f79bca1c0cfd5727611106050fe3f9321393ad66b10288`
+Suma kontrolna SHA-256 pliku ZIP: `7ac67ad6830a116872baada070a669aa691c95ee6ccf39859001d902d422dc13`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -108,6 +108,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **2.4.0** (25.12.2026) – dziesięć gotowych zestawów kostek na start (stoner, death metal, szwedzka piła, doom, metal, czysta solówka, blues, ambient, psychodelia, rockowy crunch) w liście „Łańcuchy kostek…”. Test na Windows przy budowaniu: 433 OK.
 - **2.3.1** (24.12.2026) – skalowanie okien: okno wtyczki dopasowuje się do ekranu (np. Windows 150%) i można je zmieniać myszką; mniejsze okna też się mieszczą. Test na Windows przy budowaniu: 431 OK.
 - **2.3.0** (24.12.2026) – Bramka PRO (druga, zaawansowana bramka szumów: wyprzedzenie, ekspander, filtry detektora, nauka progu), przycisk A/B do porównania dwóch ustawień oraz zestawy kostek w pedalboardzie (zapis i wczytanie własnych łańcuchów). Test na Windows przy budowaniu: 426 OK.
 - **2.1.1** (24.12.2026) – poprawka niezawodności: bezpieczniejszy wybór zestawu perkusji, pogłosu i paczki, zapora na błędne próbki dźwięku na wyjściu, okienka komunikatów nie wstrzymują programu. Test na Windows przy budowaniu: 411 OK.
