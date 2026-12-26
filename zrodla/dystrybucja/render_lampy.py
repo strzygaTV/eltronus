@@ -95,6 +95,29 @@ def render(on):
     img = over(img, ins, gm)
     if on:                                                           # poswiata wokol jasnych miejsc
         hot = np.clip(img - 0.35, 0, None); img = img + 0.55 * blur(hot, 1.6) + 0.75 * blur(hot, 5.0) * np.array([0.5, 0.8, 1.0])
+    # siatka ochronna przed lampa: skrzyzowane prety stalowe (na przemian nad i pod), plaska rama i cztery wkrety
+    back = blur(img, 1.2)                                            # swiatlo zza preta zawija sie na jego brzegi
+    P, HWD = 19.0, 0.75; Yc = Y - H0 / 2; ds = []
+    for sg in (1, -1):
+        t = (U * 1.28 + sg * Yc) / np.hypot(1.28, 1); q = (t + P / 2) % P - P / 2; ds.append((q, np.floor((t + P / 2) / P)))
+    sh = np.zeros((H, W), np.float32)
+    for q, _ in ds: sh = np.maximum(sh, np.exp(-((q - 1.0) / 1.1) ** 2))
+    img = img * (1 - (0.16 if on else 0.35) * sh)[..., None]
+    def rod(img, q):
+        n = np.clip(q / HWD, -1, 1); c = np.array([0.62, 0.65, 0.70]) * (0.12 + 0.75 * np.exp(-((n + 0.35) / 0.38) ** 2) + 0.10 * (1 - n ** 2))[..., None] * (1.12 - 0.45 * Y / H0)[..., None]
+        if on: c = 0.55 * c + 0.70 * back * (0.18 + 0.82 * np.abs(n) ** 2)[..., None]
+        return over(img, c, inside(np.abs(q) - HWD))
+    img = rod(img, ds[0][0]); img = rod(img, ds[1][0])
+    topA = ((ds[0][1] + ds[1][1]) % 2 == 0) * (np.abs(ds[1][0]) < 2.6)        # splot: co drugie skrzyzowanie pierwszy pret idzie wierzchem
+    img = np.where(topA[..., None], rod(img, ds[0][0]), img)
+    fd = np.minimum(np.minimum(X, W0 - X), np.minimum(Y, H0 - Y)); fm = np.clip((3.4 - fd) * S / 1.6 + .5, 0, 1)
+    fc = np.array([0.105, 0.110, 0.122]) * (1 + 0.10 * noise)[..., None] * (1 + 0.9 * np.exp(-((fd - 0.7) / 0.5) ** 2) + 0.4 * np.exp(-((fd - 3.0) / 0.35) ** 2))[..., None]
+    if on: fc = fc + (0.34 * np.exp(-np.clip(3.4 - fd, 0, 9) / 1.0) * np.exp(-((Y - 58) / 52) ** 2))[..., None] * B
+    img = over(img, fc, fm)
+    for sx in (5.2, W0 - 5.2):
+        for sy in (5.2, H0 - 5.2):
+            r = np.hypot(X - sx, Y - sy); c = np.array([0.52, 0.54, 0.58]) * (0.35 + 0.65 * np.clip(0.5 - ((X - sx) + (Y - sy)) / 5.0, 0, 1))[..., None]; c = c * (1 - 0.8 * np.exp(-(((X - sx) * 0.8 - (Y - sy) * 0.6) / 0.42) ** 2) * (r < 2.2))[..., None]
+            img = over(img, [0.02, 0.02, 0.024], inside(r - 3.3)); img = over(img, c, inside(r - 2.7))
     # ramka wneki: cien od gornej krawedzi
     img *= (1 - 0.65 * np.exp(-Y / 3.0))[..., None] * (1 - 0.35 * np.exp(-X / 1.6))[..., None]
     img = np.where(img > 0.75, 0.75 + 0.25 * np.tanh((img - 0.75) / 0.25), img); img = np.clip(img, 0, 1) ** (1 / 1.35)
