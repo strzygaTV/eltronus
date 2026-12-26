@@ -136,6 +136,41 @@ int main (int argc, char** argv)
         for (int m = 0; m < 7; ++m) { auto& v = diffs[m]; if (v.empty()) continue; std::sort (v.begin(), v.end()); std::printf ("model %d: mediana %+.2f dB (od %+.2f do %+.2f)\n", m, v[v.size() / 2], v.front(), v.back()); }
         return 0;
     }
+    if (argc == 3 && String (argv[1]) == "--probka")                                   // --probka plik.wav: czyste, crunch i high gain; kazde z galka LAMPA na 0, 4 i 8
+    {
+        const auto x = riff (false); const int a = (int) (SR * 1.2), n = (int) (SR * 3.7), gap = (int) (SR * 0.35); AudioBuffer<float> o (1, 9 * (n + gap)); o.clear(); int at = 0;
+        for (int i : { 16, 17, 13 }) for (float l : { 0.0f, 4.0f, 8.0f })
+        { elt::Engine e; setup (e, elt::kPresets[i]); e.p.lamp = l; const auto y = run (e, x); o.copyFrom (0, at, y.data() + a, n); o.applyGainRamp (0, at, 480, 0.0f, 1.0f); o.applyGainRamp (0, at + n - 4800, 4800, 1.0f, 0.0f); at += n + gap; }
+        o.applyGain (0.7f / jmax (0.01f, o.getMagnitude (0, o.getNumSamples()))); File f (File::getCurrentWorkingDirectory().getChildFile (argv[2])); f.deleteFile(); std::unique_ptr<AudioFormatWriter> w (WavAudioFormat().createWriterFor (f.createOutputStream().release(), SR, 1, 16, {}, 0)); if (w == nullptr) return 1; w->writeFromAudioSampleBuffer (o, 0, o.getNumSamples()); return 0;
+    }
+    if (argc >= 2 && String (argv[1]) == "--lampa")                                     // --lampa: galka LAMPA na 3, 6 i 10 wzgledem 0: glosnosc, szczyt, pasma, ile dzwieku "obok nut" (akord z dwoch tonow), czas liczenia
+    {
+        const double lo[8] = { 80, 160, 320, 640, 1280, 2560, 5120, 10240 }; const auto x = riff (false); const int a = (int) (SR * 0.2), n = (int) (SR * 4.5);
+        auto grit = [] (const elt::Preset& p, float lamp, double amp)                // tony 110 i 165 Hz: wszystko, co nie jest wielokrotnoscia 55 Hz, to tetnienie i ruch punktu pracy
+        {
+            elt::Engine e; setup (e, p); e.p.gate = 0; e.p.lamp = lamp; const int N = 1 << 16; std::vector<float> y ((size_t) (N + 48000)); const double b = SR / N, f1 = std::round (110.0 / b / 2) * 2 * b, f2 = f1 * 1.5;
+            for (size_t i = 0; i < y.size(); ++i) y[i] = (float) (amp * (std::sin (6.283185307179586 * f1 * (double) i / SR) + 0.8 * std::sin (6.283185307179586 * f2 * (double) i / SR)));
+            y = run (e, y); const auto s = spectrum (y.data() + 48000, 16); double in = 0, out = 0, fund = 0; const double f0 = f1 / 2;
+            for (int k = 30; k < (int) (10000 / b); ++k) { const double fr = k * b, d = std::abs (fr - f0 * std::round (fr / f0)); (d < 3.5 * b ? in : out) += s[(size_t) k]; if (std::abs (fr - f1) < 3.5 * b || std::abs (fr - f2) < 3.5 * b) fund += s[(size_t) k]; }
+            return std::pair<double, double> (10.0 * std::log10 (out / in + 1e-20), 10.0 * std::log10 ((in - fund) / fund + 1e-20));
+        };
+        for (int i : { 16, 17, 11, 45, 13, 19, 14, 0, 5 })
+        {
+            double l0 = 0, b0[7] {}; std::printf ("%2d %s\n", i, elt::kPresets[i].name);
+            for (float d : { 0.0f, 3.0f, 6.0f, 10.0f })
+            {
+                elt::Engine e; setup (e, elt::kPresets[i]); e.p.lamp = d; const auto t0 = Time::getMillisecondCounterHiRes(); auto y = run (e, x); const double ms = Time::getMillisecondCounterHiRes() - t0;
+                double pk = 0, b[7] {}; for (int q = a; q < a + n; ++q) pk = jmax (pk, (double) std::abs (y[(size_t) q])); const auto sp = spectrum (y.data() + a, 17);
+                for (size_t q = 0; q < sp.size(); ++q) { const double f = (double) q * SR / (double) (1 << 17); for (int k = 0; k < 7; ++k) if (f >= lo[k] && f < lo[k + 1]) b[k] += sp[q]; }
+                const double tail = rmsDb (y.data() + (int) (SR * 7.0), (int) (SR * 0.9));
+                elt::Biquad s1, s2; s1.highShelf (SR, 1500.0, 4.0); s2.highPass (SR, 38.0, 0.5); for (auto& v : y) v = s2.process (0, s1.process (0, v)); const double l = rmsDb (y.data() + a, n);
+                if (d == 0.0f) { l0 = l; std::copy (b, b + 7, b0); } const auto g1 = grit (elt::kPresets[i], d, 0.1), g2 = grit (elt::kPresets[i], d, 0.01);
+                std::printf ("  lampa %4.1f | glosn. %+5.2f szczyt %+5.1f cisza %6.1f | pasma", d, l - l0, 20.0 * std::log10 (pk), tail); for (int k = 0; k < 7; ++k) std::printf (" %+5.1f", 10.0 * std::log10 (b[k] / b0[k] + 1e-20) - (l - l0));
+                std::printf (" | obok nut: mocno %6.1f cicho %6.1f | harmoniczne: mocno %+5.1f cicho %+5.1f | %.1f%% rdzenia\n", g1.first, g2.first, g1.second, g2.second, ms / 80.0);
+            }
+        }
+        return 0;
+    }
     if (argc >= 2 && String (argv[1]) == "--poziomy")                                  // --poziomy: glosnosc (RMS) wszystkich presetow gitarowych na tym samym riffie; odchylenie od mediany
     {
         std::vector<double> v; std::vector<int> id;

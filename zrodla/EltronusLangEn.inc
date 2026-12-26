@@ -8,6 +8,8 @@
 { "Bas: Przester", "Bass: Drive" }, { "Bas: Dół (90 Hz)", "Bass: Low (90 Hz)" }, { "Bas: Śr. niskie (280 Hz)", "Bass: Low-mid (280 Hz)" }, { "Bas: Śr. wysokie (1,3 kHz)", "Bass: High-mid (1.3 kHz)" },
 { "Bas: Góra (4 kHz)", "Bass: Treble (4 kHz)" }, { "Bas: Poziom", "Bass: Level" }, { "Bas: Bramka", "Bass: Gate" }, { "Bas: Kompresor", "Bass: Compressor" }, { "Bas: Blend", "Bass: Blend" }, { "Bas: Mikrofon", "Bass: Microphone" },
 { "PRZESTER", "DRIVE" }, { "DÓŁ", "LOW" }, { "ŚR. NISKIE", "LOW-MID" }, { "ŚR. WYSOKIE", "HIGH-MID" }, { "GÓRA", "TREBLE" }, { "POZIOM", "LEVEL" }, { "BRAMKA", "GATE" }, { "KOMPRESOR", "COMPRESSOR" }, { "BLEND", "BLEND" }, { "MIKROFON", "MIC" },
+{ "Lampa", "Tube" },
+{ "Lampa - rozgrzany piec lampowy: brud, chropowatość i mniej szkła w górze. 0 = wyłączone, 3-5 = wyraźny charakter, 10 = zajechany piec", "Tube - a hot tube amp: dirt, grit and less glass on top. 0 = off, 3-5 = clear character, 10 = worn-out amp" },
 { "Gain", "Gain" }, { "Bass", "Bass" }, { "Mid", "Mid" }, { "Treble", "Treble" }, { "Presence", "Presence" }, { "Poziom", "Level" }, { "Bramka", "Gate" }, { "Tight", "Tight" },
 { "Miks mikr.", "Mic mix" }, { "Pozycja", "Position" }, { "Odległość", "Distance" }, { "Rezonans", "Resonance" }, { "Low cut", "Low cut" }, { "High cut", "High cut" },
 { "MIKS MIKR.", "MIC MIX" }, { "POZYCJA", "POSITION" }, { "ODLEGŁOŚĆ", "DISTANCE" }, { "REZONANS", "RESONANCE" }, { "LOW CUT", "LOW CUT" }, { "HIGH CUT", "HIGH CUT" },

@@ -14,6 +14,7 @@
 #include <atomic>
 
 #include "EltronusFx.h"
+#include "EltronusLamp.h"
 #include "EltronusTube.h"
 namespace elt
 {
@@ -559,7 +560,7 @@ struct SpectrumTap
 
 //==============================================================================
 // Silnik: bramka -> tight -> (boost) -> przedwzmacniacz x4 -> stos tonow -> mieso -> stopien mocy -> kolumna (IR) -> low/high cut -> poziom
-struct AmpParams { float gain = 6, bass = 5, mid = 5, treble = 5, presence = 5, level = 5, gate = 2, tight = 5, lowCut = 0, highCut = 10; int model = 6, boost = 0; };
+struct AmpParams { float gain = 6, bass = 5, mid = 5, treble = 5, presence = 5, level = 5, gate = 2, tight = 5, lowCut = 0, highCut = 10, lamp = 0; int model = 6, boost = 0; };
 
 static double lowCutHz (float v) { return 20.0 * std::pow (10.0, v / 10.0); }                 // 0 -> 20 Hz, 5 -> 63 Hz, 10 -> 200 Hz
 static double highCutHz (float v) { return 20000.0 * std::pow (0.15, (10.0 - v) / 10.0); }    // 10 -> 20 kHz, 5 -> 7.7 kHz, 0 -> 3 kHz
@@ -590,7 +591,7 @@ public:
         cabConv.prepare (cabIRLength (sr));
         mono.assign ((size_t) blockMax, 0.0f); mono2.assign ((size_t) blockMax, 0.0f);
         lpA = 1.0f - std::exp (-2.0f * MathConstants<float>::pi * 6000.0f / (float) (sr * osFactor)); dcR = 1.0f - 2.0f * MathConstants<float>::pi * 12.2f / (float) (sr * osFactor);
-        gainSm = -1.0f; outSm = -1.0f; fadeIn = 0; tube.prepare (sr * osFactor); genNow = -1; coneLp.lowPass (sr, 170.0, 0.6); coneLp.reset();
+        gainSm = -1.0f; outSm = -1.0f; fadeIn = 0; lamp.prepare (sr * osFactor); tube.prepare (sr * osFactor); genNow = -1; coneLp.lowPass (sr, 170.0, 0.6); coneLp.reset();
         rateM = rateDiv (sr); for (auto* b : { &bassF, &midF, &trebF, &presF, &meatF, &fizzLp, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) b->setM (rateM);
         imgLp[0].lowPass (sr, 21500.0, 0.5412); imgLp[1].lowPass (sr, 21500.0, 1.3066); imgLp[0].reset(); imgLp[1].reset();   // przy 88,2+ kHz: ucina odbicia widma powyzej slyszalnego pasma
         sagUp = 1.0f - std::pow (1.0f - 0.002f, (float) (48000.0 / sr)); sagDn = 1.0f - std::pow (1.0f - 0.0004f, (float) (48000.0 / sr));   // ugiecie zasilacza: te same czasy przy kazdej czestotliwosci
@@ -662,10 +663,11 @@ public:
     void clearState()
     {
         tightHp.reset(); boostF.reset(); imgLp[0].reset(); imgLp[1].reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) f->reset();
-        eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; tube.reset(); coneLp.reset(); pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
+        eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; lamp.reset(); tube.reset(); coneLp.reset(); pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
     }
     int recoveries = 0;
 private:
+    eltlamp::Stage lamp;
     void processChunk (float* l, float* r, int n)
     {
         update();
@@ -704,6 +706,7 @@ private:
             if (gainSm < 0.0f) gainSm = p.gain; const float g0 = gainSm, dg = (p.gain - g0) / (float) jmax (1, un);
             if (gn != 0) tube.process (u, un, g0, dg);                                        // nowe modelowanie: caly tor nieliniowy razem z koncowka mocy
             else if (std::abs (dg) < 1.0e-9f) for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0); else for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0 + dg * (float) (i + 1));
+            lamp.process (u, un, p.lamp);                                                     // galka LAMPA (0 = pominiete)
             gainSm = p.gain;
         }
         os->processSamplesDown (blk);

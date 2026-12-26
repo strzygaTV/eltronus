@@ -191,8 +191,7 @@ for (cx, cy) in [(HX - 4, HY - 3), (HX + HW - 34, HY - 3), (HX - 4, HY + HH - 19
 # bialy sitodruk
 silk = np.zeros((H, W), np.float32)
 silk = np.maximum(silk, line_mask(PX + 6, HY + 72, PX + PW - 6, HY + 72, 0.9))
-for i in range(1, 8):
-    silk = np.maximum(silk, line_mask(HX + 18 + i * 90, HY + 72, HX + 18 + i * 90, HY + HH - 15, 0.9))
+# pionowe kreski miedzy galkami rysuje program (eltskin::drawHeadDividers): 9 galek gitary, 8 basu
 nm = text_mask('NAPIERDALATOR', BEBAS, 43, PX + 14, HY + 46, 'lm', spacing=1.5)
 print('napier w', (np.where(nm.max(0) > 0.5)[0].max()) / S)
 silk = np.maximum(silk, nm)

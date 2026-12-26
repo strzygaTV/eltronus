@@ -41,6 +41,8 @@ static const char* kBoostNames[3] = { "Boost: jak w modelu", "Boost: wyłączony
 
 static const char* kKnobIds[8] = { "gain", "bass", "mid", "treble", "presence", "level", "gate", "tight" };
 static const char* kKnobNames[8] = { "Gain", "Bass", "Mid", "Treble", "Presence", "Poziom", "Bramka", "Tight" };
+static const char* kLampId = "lampa";                                          // galka LAMPA (lampowy brud, knob[14]): duza galka obok lampy w podstawce
+static const char* knobId (int i) { return i == 14 ? kLampId : i < 8 ? kKnobIds[i] : nullptr; }
 static const char* kCabKnobIds[6] = { "micMix", "micPos", "micDist", "thump", "lowCut", "highCut" };
 static const char* kCabKnobNames[6] = { "Miks mikr.", "Pozycja", "Odległość", "Rezonans", "Low cut", "High cut" };
 // Tryb BAS: 8 galek na glowie + 2 w panelu paczki
@@ -86,7 +88,7 @@ public:
         model = apvts.getRawParameterValue ("model"); boost = apvts.getRawParameterValue ("boost"); cab = apvts.getRawParameterValue ("cab");
         mic1 = apvts.getRawParameterValue ("mic1"); mic2 = apvts.getRawParameterValue ("mic2");
         for (int i = 0; i < 10; ++i) bKnob[i] = apvts.getRawParameterValue (kBassKnobIds[i]);
-        wahParam = apvts.getRawParameterValue ("wahPedal"); bassMode = apvts.getRawParameterValue ("bassMode"); genParam = apvts.getRawParameterValue ("modelGen"); bHead = apvts.getRawParameterValue ("bHead"); bCab = apvts.getRawParameterValue ("bCab");
+        wahParam = apvts.getRawParameterValue ("wahPedal"); bassMode = apvts.getRawParameterValue ("bassMode"); genParam = apvts.getRawParameterValue ("modelGen"); lampParam = apvts.getRawParameterValue (kLampId); bHead = apvts.getRawParameterValue ("bHead"); bCab = apvts.getRawParameterValue ("bCab");
         if (wrapperType == wrapperType_Standalone)                                // osobny program: dziennik + tryb bezpieczny po awarii przy otwieraniu karty
         {
             eltlog::enabled() = true; eltlog::versionText() = ELTRONUS_VERSION; SystemStats::setApplicationCrashHandler (eltlog::crashHandler);
@@ -155,6 +157,7 @@ public:
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { "wahPedal", 1 }, eltlang::tr ("Wah – pedał"), NormalisableRange<float> (0.0f, 10.0f, 0.01f), 5.0f));   // do sterowania pedalem ekspresji / automatyka (na koncu listy: stare projekty bez zmian)
         eltroom::addParams (l);                                                  // modul ROOM
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { "modelGen", 1 }, eltlang::tr ("Modelowanie"), StringArray { eltlang::tr ("Klasyczne (do 2.4)"), eltlang::tr ("Nowe") }, 1));   // na koncu listy: stare projekty bez zmian
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { kLampId, 1 }, eltlang::tr ("Lampa"), NormalisableRange<float> (0.0f, 10.0f, 0.1f), 0.0f));   // 0 = dzwiek dokladnie jak bez galki
         return l;
     }
 
@@ -202,7 +205,7 @@ public:
         if (! prepared || ! al.isLocked()) { b.clear(); return; }                 // karta jeszcze nie gotowa albo wlasnie sie przelacza: cisza
         auto& p = engine.p;
         p.gain = knob[0]->load(); p.bass = knob[1]->load(); p.mid = knob[2]->load(); p.treble = knob[3]->load(); p.presence = knob[4]->load();
-        p.level = knob[5]->load(); p.gate = knob[6]->load(); p.tight = knob[7]->load(); p.lowCut = cabKnob[4]->load(); p.highCut = cabKnob[5]->load();
+        p.level = knob[5]->load(); p.gate = knob[6]->load(); p.tight = knob[7]->load(); p.lamp = lampParam->load(); p.lowCut = cabKnob[4]->load(); p.highCut = cabKnob[5]->load();
         p.model = (int) model->load(); p.boost = (int) boost->load(); { const int g = genParam->load() > 0.5f ? 1 : 0; engine.gen = g; engine.pedals.setGen (g); }
         float* l = b.getWritePointer (0); float* r = outCh > 1 ? b.getWritePointer (1) : nullptr;
         if (r != nullptr && inCh < 2) FloatVectorOperations::copy (r, l, n);           // wejscie mono -> oba kanaly
@@ -329,6 +332,8 @@ public:
         for (auto* ap : getParameters()) if (! std::isfinite (ap->getValue())) ap->setValueNotifyingHost (ap->getDefaultValue());      // zepsuta liczba w projekcie = wartosc domyslna
         bool hasBass = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "bassMode") hasBass = true;
         bool hasGen = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "modelGen") hasGen = true;
+        bool hasLamp = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == kLampId) hasLamp = true;
+        if (! hasLamp) setParam (kLampId, 0.0f);                                 // zapis sprzed galki LAMPA = bez niej
         if (! hasGen) setParam ("modelGen", 0.0f);                               // zapis sprzed nowego modelowania brzmi dokladnie jak dawniej
         bool hasRoom = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "roomOn") hasRoom = true;
         if (! hasRoom) setParam ("roomOn", 0.0f);                                // zapis sprzed 2.1.0 (bez modulu ROOM) brzmi jak dawniej
@@ -367,7 +372,7 @@ public:
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
 private:
     std::atomic<float>* knob[8] {}; std::atomic<float>* cabKnob[6] {}; std::atomic<float>* model {}, * boost {}, * cab {}, * mic1 {}, * mic2 {};
-    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = -100.0f; std::atomic<float>* genParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
+    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = -100.0f; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
     CriticalSection prepLock; SpinLock audioLock; std::atomic<bool> prepared { false }; bool forceCab = false;
 };
 
@@ -385,15 +390,16 @@ public:
         { c.addItemList (items, 1); addAndMakeVisible (c); att = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, c); };
         setupCombo (modelBox, modelNames(), "model", aModel); setupCombo (boostBox, namesOf (kBoostNames, 3), "boost", aBoost);
         setupCombo (cabBox, cabNames(), "cab", aCab); setupCombo (mic1Box, micNames(), "mic1", aMic1); setupCombo (mic2Box, micNames(), "mic2", aMic2);
-        for (int i = 0; i < 14; ++i)
+        for (int i = 0; i < 15; ++i)
         {
+            const char* id = knobId (i) != nullptr ? knobId (i) : kCabKnobIds[i - 8];
             auto& k = knob[i]; k.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
-            k.setTextBoxStyle (Slider::TextBoxBelow, false, i < 8 ? 56 : 62, 16);
+            k.setTextBoxStyle (Slider::TextBoxBelow, false, i < 8 || i == 14 ? 56 : 62, 16);
             k.setColour (Slider::textBoxTextColourId, Colour (0xfff2efe6)); k.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
             k.setColour (Slider::textBoxBackgroundColourId, Colours::black.withAlpha (0.35f));
             addAndMakeVisible (k);
-            att[i] = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, i < 8 ? kKnobIds[i] : kCabKnobIds[i - 8], k);
-            k.setDoubleClickReturnValue (true, (double) proc.apvts.getParameter (i < 8 ? kKnobIds[i] : kCabKnobIds[i - 8])->getDefaultValue() * 10.0);
+            att[i] = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, k);
+            k.setDoubleClickReturnValue (true, (double) proc.apvts.getParameter (id)->getDefaultValue() * 10.0);
         }
         setupCombo (bHeadBox, bassHeadNames(), "bHead", aBHead); setupCombo (bCabBox, bassCabNames(), "bCab", aBCab);
         for (int i = 0; i < 10; ++i)
@@ -414,6 +420,8 @@ public:
         bassBtn.setTooltip (eltlang::tr ("Przełącz wzmacniacz: gitara albo gitara basowa (dla prawdziwego basu)"));
         aBass = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "bassMode", bassBtn); addAndMakeVisible (bassBtn);
         knob[0].setTooltip (eltlang::tr ("Ilość przesteru")); knob[6].setTooltip (eltlang::tr ("Bramka szumów - wyżej = ciszej między riffami"));
+        knob[14].onValueChange = [this] { repaint (headRect()); };               // lampa swieci jasniej razem z galka
+        knob[14].setTooltip (eltlang::tr ("Lampa - rozgrzany piec lampowy: brud, chropowatość i mniej szkła w górze. 0 = wyłączone, 3-5 = wyraźny charakter, 10 = zajechany piec"));
         knob[7].setTooltip (eltlang::tr ("Tight - obcina dół PRZED przesterem: wyżej = ciaśniejszy, szybszy dół"));
         knob[8].setTooltip (eltlang::tr ("Ile mikrofonu 2 w miksie (0% = tylko mikrofon 1)"));
         knob[9].setTooltip (eltlang::tr ("Pozycja mikrofonu: 0 = środek membrany (jasno, agresywnie), 10 = brzeg (ciemno)"));
@@ -692,8 +700,9 @@ public:
             const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakersAndMic (g, gr, spk, real, s.pos, s.dist, s.mics, real);
             if (real) { g.setColour (Colour (0x99ffffff)); g.setFont (Font (FontOptions (10.0f, Font::bold))); g.drawText (eltlang::tr ("kliknij głośnik albo środek: mikrofon wł./wył.") + "  (" + String (elt::micsCount (s.mics)) + ")", gr.withTop (gr.getBottom() - 13.0f).translated (0.0f, 2.0f), Justification::centred); }
         }
+        eltskin::drawHeadDividers (g, headRect(), ! bm); if (! bm) eltskin::drawLamp (g, headRect(), (float) knob[14].getValue() * 0.1f);
         eltskin::drawVuNeedle (g, headRect(), vuShown);
-        auto label = [&g] (const String& t, juce::Rectangle<int> r, Justification j) { g.setColour (Colours::black.withAlpha (0.7f)); g.drawText (t, r.translated (0, 1), j); g.setColour (Colour (0xfff2efe6)); g.drawText (t, r, j); };
+        auto label = [&g] (const String& t, juce::Rectangle<int> r, Justification j) { g.setColour (Colours::black.withAlpha (0.7f)); g.drawFittedText (t, r.translated (0, 1), j, 1, 0.7f); g.setColour (Colour (0xfff2efe6)); g.drawFittedText (t, r, j, 1, 0.7f); };
         g.setFont (Font (FontOptions (13.0f, Font::bold)));
         const auto pr = panelRect();
         if (bm)
@@ -708,7 +717,8 @@ public:
                               bk[9].getRight() + 14, bk[8].getY() - 6, pr.getRight() - bk[9].getRight() - 28, 92, Justification::centredLeft, 5);
         }
         else {
-        for (int i = 0; i < 8; ++i) label (eltlang::upper (eltlang::tr (kKnobNames[i])), { knob[i].getX(), knob[i].getY() - 16, knob[i].getWidth(), 16 }, Justification::centred);
+        g.setFont (Font (FontOptions (12.0f, Font::bold)));
+        for (int i : { 0, 1, 2, 3, 4, 5, 6, 7, 14 }) label (eltlang::upper (eltlang::tr (i == 14 ? "Lampa" : kKnobNames[i])), { knob[i].getX() - 1, knob[i].getY() - 16, knob[i].getWidth() + 2, 16 }, Justification::centred);
         g.setFont (Font (FontOptions (11.0f, Font::bold)));
         label (eltlang::tr ("KOLUMNA"), { cabBox.getX(), cabBox.getY() - 15, 150, 14 }, Justification::centredLeft);
         label (eltlang::tr ("MIKROFON 1"), { mic1Box.getX(), mic1Box.getY() - 15, 150, 14 }, Justification::centredLeft);
@@ -743,8 +753,7 @@ public:
         muteBtn.setBounds (696, 49, 86, 26); abBtn.setBounds (standalone ? 652 : 648, 49, 44, 26);
         bHeadBox.setBounds (modelBox.getBounds().withRight (boostBox.getRight())); aboutBtn.setBounds (menuBtn.getBounds()); optBtn.setBounds (menuBtn.getBounds());
         coffeeBtn.setBounds (36, 773, 206, 44); fbBtn.setBounds (252, 773, 206, 44);
-        const auto h = headRect(); const int w = (h.getWidth() - 36) / 8;
-        for (int i = 0; i < 8; ++i) knob[i].setBounds (h.getX() + 18 + i * w + 2, h.getY() + 90, w - 4, 122);
+        for (int i = 0; i < 8; ++i) knob[i].setBounds (eltskin::headSlot (headRect(), i, true).reduced (1, 0)); knob[14].setBounds (eltskin::lampKnob (headRect()));
         const auto pr = panelRect();
         eqBtn.setBounds (pr.getRight() - 82, pr.getY() + 9, 66, 24); tunerBtn.setBounds (pr.getRight() - 134, pr.getY() + 9, 50, 24); gateBtn.setBounds (pr.getRight() - 192, pr.getY() + 9, 56, 24); pedalBtn.setBounds (pr.getRight() - 276, pr.getY() + 9, 82, 24); drumBtn.setBounds (pr.getRight() - 348, pr.getY() + 9, 70, 24); tabBtn.setBounds (jmax (pr.getX() + 6, pr.getRight() - 432), pr.getY() + 9, 80, 24);
         cabBox.setBounds (pr.getX() + 14, pr.getY() + 52, pr.getWidth() - 28, 24);
@@ -753,7 +762,7 @@ public:
         const int kw = (pr.getWidth() - 20) / 6;
         for (int i = 0; i < 6; ++i) knob[8 + i].setBounds (pr.getX() + 10 + i * kw, pr.getY() + 146, kw, 92);
         if (roomBtn != nullptr) roomBtn->setBounds (roomRect());
-        for (int i = 0; i < 8; ++i) bk[i].setBounds (knob[i].getBounds());
+        for (int i = 0; i < 8; ++i) bk[i].setBounds (eltskin::headSlot (headRect(), i, false).reduced (2, 0));
         bCabBox.setBounds (cabBox.getBounds()); bk[8].setBounds (pr.getX() + 14, pr.getY() + 122, 84, 110); bk[9].setBounds (pr.getX() + 104, pr.getY() + 122, 84, 110);
     }
 public:
@@ -802,7 +811,7 @@ private:
         if (bm != bassShown)
         {
             bassShown = bm; curveValid = false; bassBtn.setButtonText (eltlang::tr (bm ? "Tryb: BAS" : "Tryb: GITARA"));
-            for (int i = 0; i < 14; ++i) knob[i].setVisible (! bm); for (auto& k : bk) k.setVisible (bm);
+            for (auto& k : knob) k.setVisible (! bm); for (auto& k : bk) k.setVisible (bm);
             for (auto* c : std::initializer_list<Component*> { &modelBox, &boostBox, &cabBox, &mic1Box, &mic2Box }) c->setVisible (! bm);
             bHeadBox.setVisible (bm); bCabBox.setVisible (bm); irBtn.setEnabled (! bm); repaint();
         }
@@ -882,7 +891,7 @@ private:
     ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton abBtn, muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltgate::GateProWindow> gateProWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
     bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; std::unique_ptr<eltnam::Window> namWin; std::unique_ptr<eltroomui::RoomWindow> roomWin; std::unique_ptr<eltroomui::RoomButton> roomBtn; bool standalone = false; float vuShown = 0.0f;
-    Slider knob[14]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[14];
+    Slider knob[15]; std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[15];
     std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aModel, aBoost, aCab, aMic1, aMic2;
     std::unique_ptr<FileChooser> chooser; StringArray users;
     elt::CabSettings shown; float shownLc = -1, shownHc = -1; bool curveValid = false; Array<float> curve; String curveNote;

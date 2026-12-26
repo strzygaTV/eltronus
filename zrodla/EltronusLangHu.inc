@@ -26,6 +26,8 @@
 { "KOMPRESOR", "KOMPRESSZOR" },
 { "BLEND", "KEVERÉS" },
 { "MIKROFON", "MIKR." },
+{ "Lampa", "Cső" },
+{ "Lampa - rozgrzany piec lampowy: brud, chropowatość i mniej szkła w górze. 0 = wyłączone, 3-5 = wyraźny charakter, 10 = zajechany piec", "Cső – felforrósodott csöves erősítő: kosz, érdesség és kevesebb üveges magas. 0 = kikapcsolva, 3-5 = határozott karakter, 10 = szétnyúzott erősítő" },
 { "Gain", "Gain" },
 { "Bass", "Mély" },
 { "Mid", "Közép" },

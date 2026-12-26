@@ -5,6 +5,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "EltronusGfx.h"
+#include "EltronusLampGfx.h"
 #include "EltronusLang.h"
 namespace eltskin
 {
@@ -160,6 +161,37 @@ static void drawKnobModern (Graphics& g, float x, float y, float w, float h, flo
     g.setGradientFill (ColourGradient (Colour (0xff3a3d47), cx, cy - r, Colour (0xff1f2127), cx, cy + r, false)); g.fillEllipse (cx - r * 0.86f, cy - r * 0.86f, r * 1.72f, r * 1.72f);
     g.setColour (Colour (0xff4a4e5a)); g.drawEllipse (cx - r * 0.86f, cy - r * 0.86f, r * 1.72f, r * 1.72f, 1.0f);
     const float s = std::sin (a), c = -std::cos (a); g.setColour (Colour (0xfff4f4f6)); g.drawLine (cx + s * r * 0.30f, cy + c * r * 0.30f, cx + s * r * 0.74f, cy + c * r * 0.74f, jmax (2.2f, r * 0.09f));
+}
+// Glowa: 8 galek (gitara: ciasniej, bo z prawej stoi lampa z duza galka LAMPA; bas: cala szerokosc) i pionowe kreski miedzy nimi (skorka analogowa)
+static const int kLampW = 160;                                                                    // szerokosc pola lampy
+static juce::Rectangle<int> headSlot (juce::Rectangle<int> head, int i, bool lamp) { const int w = (head.getWidth() - 40 - (lamp ? kLampW : 0)) / 8; return { head.getX() + 20 + i * w, head.getY() + 90, w, 122 }; }
+static juce::Rectangle<int> lampArea (juce::Rectangle<int> head) { return { head.getRight() - 20 - kLampW, head.getY() + 73, kLampW, head.getHeight() - 88 }; }
+static juce::Rectangle<int> lampNiche (juce::Rectangle<int> head) { return { lampArea (head).getX() + 7, head.getY() + 77, 56, 132 }; }
+static juce::Rectangle<int> lampKnob (juce::Rectangle<int> head) { return { lampArea (head).getX() + 64, head.getY() + 90, 96, 122 }; }
+static void drawHeadDividers (Graphics& g, juce::Rectangle<int> head, bool lamp)
+{
+    if (eltlang::skin() == eltlang::skinModern) return;
+    g.setColour (Colour (0xfff4f4f4)); for (int i = 1; i < (lamp ? 9 : 8); ++i) g.fillRect ((float) headSlot (head, i, lamp).getX(), (float) head.getY() + 72.5f, 1.0f, (float) head.getHeight() - 87.5f);
+}
+// Lampa w podstawce, widoczna we wnece glowy. v = galka LAMPA 0-1: im wyzej, tym jasniej swieci na niebiesko i mocniej oswietla plyte obok.
+// Rysowana tylko przy zmianie galki (bez animacji), zeby okno nie obciazalo komputera.
+static float lampGlow (float v) { v = jlimit (0.0f, 1.0f, v); return v <= 0.0f ? 0.0f : 0.10f + 0.90f * std::pow (v, 1.15f); }
+static void drawLamp (Graphics& g, juce::Rectangle<int> head, float v)
+{
+    const auto n = lampNiche (head).toFloat(); const float b = lampGlow (v);
+    if (b > 0.0f)                                                                                 // poswiata na plycie, przycieta do pola lampy i sasiedztwa
+    {
+        Graphics::ScopedSaveState ss (g); g.reduceClipRegion (juce::Rectangle<int> (head.getX() + 16, head.getY() + 74, head.getWidth() - 32, head.getHeight() - 90));
+        const Colour c (0xff2a78ff); const auto p = n.getCentre().translated (0.0f, -10.0f); const float r = 130.0f; ColourGradient gr (c.withAlpha (0.62f * b), p.x, p.y, c.withAlpha (0.0f), p.x + r, p.y, true);
+        gr.addColour (0.30, c.withAlpha (0.40f * b)); gr.addColour (0.60, c.withAlpha (0.12f * b)); g.setGradientFill (gr); g.fillEllipse (p.x - r, p.y - r, 2.0f * r, 2.0f * r);
+    }
+    {
+        Graphics::ScopedSaveState ss (g); Path clip; clip.addRoundedRectangle (n, 5.0f); g.reduceClipRegion (clip); g.setImageResamplingQuality (Graphics::highResamplingQuality);
+        g.setOpacity (1.0f); g.drawImage (ImageCache::getFromMemory (eltgfx::lampOffJpg, eltgfx::lampOffJpgSize), n);
+        if (b > 0.0f) { g.setOpacity (b); g.drawImage (ImageCache::getFromMemory (eltgfx::lampOnJpg, eltgfx::lampOnJpgSize), n); g.setOpacity (1.0f); }
+    }
+    g.setColour (Colour (0xff050506)); g.drawRoundedRectangle (n.expanded (0.5f), 5.5f, 1.6f);                                                    // obramowanie wneki
+    g.setColour (Colour (0xff6c7078).interpolatedWith (Colour (0xff7fb2ff), b)); g.drawRoundedRectangle (n.expanded (1.6f), 6.5f, 0.9f);
 }
 static void paintBackground (Graphics& g, juce::Rectangle<int> area)
 {

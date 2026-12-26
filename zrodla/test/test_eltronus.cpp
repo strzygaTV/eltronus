@@ -297,6 +297,65 @@ static void genTests()
         make (p, 19, 1); AudioBuffer<float> z (2, 48000); z.clear(); const auto q = runProc (p, z, sr, 512); check (q.getMagnitude (24000, 24000) < 1.0e-4f, "cisza na wejsciu = cisza na wyjsciu");
     }
 }
+// --- galka LAMPA (lampowy brud). Osobno: EltronusTest --lampa [zrzut.png]
+static void lampTests (const String& shot)
+{
+    std::printf ("\n== 32. Galka LAMPA ==\n");
+    const double sr = 48000.0; const auto in = guitar (sr, 3.0);
+    auto maxDiff = [] (const AudioBuffer<float>& a, const AudioBuffer<float>& b) { float d = 0; for (int i = 0; i < a.getNumSamples(); ++i) d = jmax (d, std::abs (a.getSample (0, i) - b.getSample (0, i))); return d; };
+    auto finite = [] (const AudioBuffer<float>& a) { for (int c = 0; c < a.getNumChannels(); ++c) for (int i = 0; i < a.getNumSamples(); ++i) if (! std::isfinite (a.getSample (c, i))) return false; return true; };
+    auto make = [&] (EltronusProcessor& p, int preset, int gen, float lamp) { p.prefGen = gen; p.prepareToPlay (sr, 512); p.applyPreset (preset); p.setParam ("lampa", lamp); p.refreshCab(); };
+    auto val = [] (EltronusProcessor& p) { return p.apvts.getRawParameterValue ("lampa")->load(); };
+    {   // zapis, stary projekt, gotowe brzmienia
+        EltronusProcessor n; check (val (n) == 0.0f, "galka LAMPA startuje od zera"); make (n, 19, 1, 6.0f);
+        MemoryBlock mb; n.getStateInformation (mb); EltronusProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize()); check (std::abs (val (q) - 6.0f) < 0.01f, "LAMPA zapisuje sie w projekcie");
+        n.applyPreset (3); check (std::abs (val (n) - 6.0f) < 0.01f, "zmiana gotowego brzmienia nie rusza galki LAMPA");
+        auto x = n.stateXml(); for (int i = x->getNumChildElements(); --i >= 0;) if (x->getChildElement (i)->getStringAttribute ("id") == "lampa") x->removeChildElement (x->getChildElement (i), true);
+        q.setStateXml (*x); check (val (q) == 0.0f, "projekt sprzed galki LAMPA otwiera sie z zerem");
+    }
+    for (int gen : { 0, 1 })
+    {
+        double lo = 99, hi = -99, lessEffect = 99; bool okF = true; float top = 0;
+        for (int i = 0; i < elt::kNumPresets; i += 3)
+        {
+            double v[3]; AudioBuffer<float> y0; int k = 0;
+            for (float l : { 0.0f, 5.0f, 10.0f })
+            {
+                EltronusProcessor p; make (p, i, gen, l); auto y = runProc (p, in, sr, 512); okF = okF && finite (y); top = jmax (top, y.getMagnitude (0, y.getNumSamples())); if (k == 0) y0.makeCopyOf (y); else lessEffect = jmin (lessEffect, (double) maxDiff (y0, y));
+                elt::Biquad s1, s2; s1.highShelf (sr, 1500.0, 4.0); s2.highPass (sr, 38.0, 0.5); auto* w = y.getWritePointer (0); for (int q = 0; q < y.getNumSamples(); ++q) w[q] = s2.process (0, s1.process (0, w[q])); v[k++] = rmsDb (w, y.getNumSamples());
+            }
+            for (int q = 1; q < 3; ++q) { lo = jmin (lo, v[q] - v[0]); hi = jmax (hi, v[q] - v[0]); }
+        }
+        check (okF && lo > -2.5 && hi < 1.5 && top < 1.45f, String (gen ? "nowe" : "klasyczne") + " modelowanie: LAMPA nie zmienia glosnosci (od " + String (lo, 1) + " do " + String (hi, 1) + " dB, szczyt " + String (top, 2) + ")");
+        check (lessEffect > 0.03, String (gen ? "nowe" : "klasyczne") + " modelowanie: LAMPA slychac w kazdym brzmieniu");
+    }
+    {   // powrot na zero = dokladnie dzwiek bez galki; plynne krecenie bez trzaskow; cisza; losowe ruchy
+        elt::Engine a, b; for (auto* e : { &a, &b }) { e->prepare (sr, 480); e->p.gate = 0; elt::CabSettings s; e->setCab (s); }
+        float d1 = 0, d2 = 0; const int n = 48000 * 2; const float* src = in.getReadPointer (0);
+        for (int o = 0; o + 480 <= n; o += 480) { float u[480], w[480]; std::copy (src + o, src + o + 480, u); std::copy (src + o, src + o + 480, w); b.p.lamp = o < 24000 ? 0.0f : o < 48000 ? 7.0f : 0.0f; a.process (u, nullptr, 480); b.process (w, nullptr, 480);
+            for (int i = 0; i < 480; ++i) { const float q = std::abs (u[i] - w[i]); if (o < 24000) d1 = jmax (d1, q); if (o >= 72000) d2 = jmax (d2, q); } }
+        check (d1 == 0.0f && d2 < 1.0e-5f, "LAMPA na zerze: dzwiek co do probki jak bez galki, takze po powrocie na zero (roznica " + String (d2, 7) + ")");
+        EltronusProcessor p; make (p, 19, 1, 10.0f); AudioBuffer<float> z (2, 48000); z.clear(); const auto q = runProc (p, z, sr, 512); check (q.getMagnitude (24000, 24000) < 1.0e-4f, "LAMPA na 10: cisza na wejsciu = cisza na wyjsciu");
+        Random rnd (5); bool okS = true; AudioBuffer<float> bf (2, 256); MidiBuffer mm;
+        for (int k = 0; k < 1200; ++k)
+        {
+            if (k % 3 == 0) p.setParam ("lampa", rnd.nextInt (3) == 0 ? 10.0f * (float) rnd.nextInt (2) : 10.0f * rnd.nextFloat()); if (k % 50 == 0) p.chooseGen (rnd.nextInt (2));
+            for (int i = 0; i < 256; ++i) { float v = in.getSample (0, (k * 256 + i) % in.getNumSamples()) * (k % 11 == 0 ? 20.0f : 1.0f); if (k % 97 == 0 && i == 10) v = std::numeric_limits<float>::quiet_NaN(); bf.setSample (0, i, v); bf.setSample (1, i, v); }
+            p.processBlock (bf, mm); okS = okS && finite (bf);
+        }
+        check (okS && p.engine.recoveries == 0, "krecenie galka LAMPA w trakcie grania i zepsuty sygnal: dzwiek skonczony");
+        double ref = 0, worst = 0; for (double rate : { 48000.0, 44100.0, 96000.0, 192000.0 }) { elt::Engine e; e.prepare (rate, 512); e.p.gate = 0; e.p.lamp = 8; elt::CabSettings s; e.setCab (s); const int m = (int) rate; std::vector<float> y ((size_t) m);
+            for (int i = 0; i < m; ++i) { double v = 0; for (int h = 1; h < 30; ++h) v += std::sin (2.0 * MathConstants<double>::pi * 82.41 * h * i / rate) / h; y[(size_t) i] = (float) (0.1 * v); } for (int o = 0; o < m; o += 512) e.process (y.data() + o, nullptr, jmin (512, m - o));
+            const double r = rmsDb (y.data() + m / 2, m / 2); if (rate == 48000.0) ref = r; worst = jmax (worst, std::abs (r - ref)); }
+        check (worst < 0.4, "LAMPA: ta sama glosnosc od 44,1 do 192 kHz (roznica " + String (worst, 2) + " dB)");
+    }
+    if (shot.isNotEmpty())
+        for (int bass : { 0, 1 }) for (int sk : { 0, 1 })
+        {
+            const int was = eltlang::skin(); eltlang::skinRef() = sk; EltronusProcessor p; p.prepareToPlay (sr, 512); p.setParam ("lampa", 4.0f); p.setParam ("bassMode", (float) bass); std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());
+            savePng (ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f), shot.upToLastOccurrenceOf (".", false, false) + (bass ? "_bas" : "") + String (sk) + ".png"); ed.reset(); eltlang::skinRef() = was;
+        }
+}
 int main (int argc, char** argv)
 {
     std::printf ("rozmiary: procesor %d kB, silnik %d kB\n", (int) (sizeof (EltronusProcessor) / 1024), (int) (sizeof (elt::Engine) / 1024));
@@ -305,6 +364,7 @@ int main (int argc, char** argv)
     eltsplash::Splash::shownOnce() = true;                                       // w testach ekran powitalny nie zaslania zrzutow okna (osobny test nizej)
     if (argc > 1 && String (argv[1]) == "--perf") return perfMain();
     if (argc > 1 && String (argv[1]) == "--modelowanie") { genTests(); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
+    if (argc > 1 && String (argv[1]) == "--lampa") { lampTests (argc > 2 ? String (argv[2]) : String()); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 2 && String (argv[1]) == "--film") return filmMain (argv[2]);
     if (argc > 1 && String (argv[1]) == "--room") { StringArray sh; for (int i = 2; i < argc; ++i) sh.add (argv[i]); roomTests (sh); if (eltlang::lang() != eltlang::langPl) check (eltlang::misses().isEmpty(), "ROOM: brakujace tlumaczenia: " + eltlang::misses().joinIntoString (" | ")); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     const double sr = 48000.0; const auto in = guitar (sr, 6.0);
@@ -1530,7 +1590,7 @@ int main (int argc, char** argv)
         check (eltlang::eltfit::scaleFor (800, 836, 40) <= 1.0f && eltlang::eltfit::scaleFor (800, 836, 40) >= 0.4f, "dopasowanie do ekranu daje skale od 0,4 do 1");
         { eltgate::GateWindow gw (p.engine.gateSet, [] { return -50.0f; }, [] (float) {}, nullptr); check (gw.getWidth() > 300 && gw.getHeight() > 300, "okno bramki w opakowaniu skalujacym ma rozmiar (" + String (gw.getWidth()) + "x" + String (gw.getHeight()) + ")"); }
     }
-    genTests();
+    genTests(); lampTests ({});
     { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;

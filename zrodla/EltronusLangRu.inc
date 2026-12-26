@@ -26,6 +26,8 @@
 { "KOMPRESOR", "КОМПРЕССОР" },
 { "BLEND", "СМЕСЬ" },
 { "MIKROFON", "МИК" },
+{ "Lampa", "Лампа" },
+{ "Lampa - rozgrzany piec lampowy: brud, chropowatość i mniej szkła w górze. 0 = wyłączone, 3-5 = wyraźny charakter, 10 = zajechany piec", "Лампа – разогретый ламповый усилитель: грязь, шероховатость и меньше стекла наверху. 0 = выключено, 3-5 = явный характер, 10 = убитый усилитель" },
 { "Gain", "Гейн" },
 { "Bass", "Низ" },
 { "Mid", "Середина" },
