@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 2.5.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 2.6.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -144,6 +144,7 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  2.6.0 (26.12.2026) – nowa gałka LAMPA: brud rozgrzanego pieca lampowego (chropowatość także w wybrzmieniu, mniej szkła w górze), głośność prawie bez zmian. W oknie lampa w podstawce za metalową siatką, która świeci tym jaśniej, im wyżej ustawisz gałkę. Na zerze dźwięk jest dokładnie taki jak dotąd, stare projekty mają zero. Nie działa w trybie BAS ani z modelem .nam. Sprawdzone pomiarami, nie odsłuchem.
   2.5.0 (25.12.2026) – nowe modelowanie wzmacniacza, kolumn i przesterów, dobrane przez porównanie z pomiarami prawdziwego sprzętu: dół odchudzony przed przesterem i oddany za końcówką mocy, lampy z własnym punktem pracy, zasilacz, który siada przy mocnym graniu, kolumny z rezonansem skrzyni, drganiami membrany i stromym opadaniem góry; kostki OVERDRIVE, DISTORTION i SZWEDZKA PIŁA poprawione. Głośność gotowych brzmień prawie bez zmian. Stare projekty i własne presety brzmią dokładnie jak dawniej; wybór: Opcje → „Nowe modelowanie wzmacniacza i kolumn”. Dobrane pomiarem, nie odsłuchem.
   2.4.0 (24.12.2026) – dziesięć gotowych zestawów kostek na start (stoner, death metal, szwedzka piła, doom, metal, czysta solówka, blues, ambient, psychodelia, rockowy crunch): lista „Łańcuchy kostek…” w oknie kostek, sekcja „Gotowe zestawy”.
   2.3.1 (24.12.2026) – skalowanie okien: główne okno wtyczki dopasowuje się do ekranu (np. Windows 150%) i można je zmieniać myszką za prawy dolny róg (stałe proporcje); mniejsze okna (bramka, Room, stroik, model .nam, tabulatura, perkusja) też mieszczą się na ekranie.

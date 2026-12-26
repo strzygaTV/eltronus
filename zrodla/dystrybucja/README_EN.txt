@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 2.5.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
+VERSION 2.6.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,7 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 2.6.0: new TUBE knob: the dirt of a hot tube amp (grit that stays in the decay, less glass on top) at almost the same loudness. The window shows a tube in its socket behind a metal grille; the higher the knob, the brighter it glows. At zero the sound is exactly as before, and old projects open at zero. Not used in BASS mode or with a .nam model. Checked by measurement, not by ear.
 NEW IN 2.5.0: new modelling of the amp, cabinets and drive pedals, tuned against measurements of real gear: lows trimmed before the distortion and given back after the power stage, valves with their own bias point, a power supply that sags under hard playing, cabinets with box resonance, cone break-up and a steep top-end roll-off; OVERDRIVE, DISTORTION and SWEDISH SAW pedals refined. Preset loudness is almost unchanged. Old projects and your own presets sound exactly as before; to choose: Options > "New amp and cabinet modelling". Tuned by measurement, not by ear.
 NEW IN 2.4.0: ten ready-made pedal sets (stoner, death metal, Swedish saw, doom, metal, clean solo, blues, ambient, psychedelia, rock crunch) in the "Pedal chains..." list of the pedalboard window, section "Ready-made sets".
 NEW IN 2.3.1: window scaling - the main plugin window fits your screen (e.g. Windows 150% scaling) and can be resized with the mouse (bottom-right corner, fixed proportions); the smaller windows (gate, Room, tuner, .nam model, tab, drums) also fit the screen.
