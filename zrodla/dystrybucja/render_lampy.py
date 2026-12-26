@@ -97,7 +97,7 @@ def render(on):
         hot = np.clip(img - 0.35, 0, None); img = img + 0.55 * blur(hot, 1.6) + 0.75 * blur(hot, 5.0) * np.array([0.5, 0.8, 1.0])
     # siatka ochronna przed lampa: skrzyzowane prety stalowe (na przemian nad i pod), plaska rama i cztery wkrety
     back = blur(img, 1.2)                                            # swiatlo zza preta zawija sie na jego brzegi
-    P, HWD = 19.0, 0.75; Yc = Y - H0 / 2; ds = []
+    P, HWD = 12.5, 0.62; Yc = Y - H0 / 2; ds = []
     for sg in (1, -1):
         t = (U * 1.28 + sg * Yc) / np.hypot(1.28, 1); q = (t + P / 2) % P - P / 2; ds.append((q, np.floor((t + P / 2) / P)))
     sh = np.zeros((H, W), np.float32)
