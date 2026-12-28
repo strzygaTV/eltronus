@@ -47,7 +47,7 @@ Najpierw rozpakuj cały plik ZIP (prawy przycisk myszy, „Wyodrębnij wszystkie
 
 **Osobny program** (nic więcej nie trzeba)
 1. Uruchom `Osobny program\NAPIERDALATOR Eltronus.exe`. Nic nie trzeba instalować.
-2. Kliknij czerwony przycisk „Ustawienia dźwięku…” u góry okna i wybierz swój interfejs audio (wejście z gitarą i wyjście na słuchawki albo głośniki).
+2. Kliknij przycisk „Ustawienia dźwięku…” u góry okna i wybierz swój interfejs audio (wejście z gitarą i wyjście na słuchawki albo głośniki).
 3. Gitara gra od razu. Używaj słuchawek albo monitorów, nie głośników laptopa obok mikrofonu.
 
 Windows może pokazać niebieskie okno „System Windows ochronił ten komputer”, bo program nie ma płatnego podpisu cyfrowego. Kliknij „Więcej informacji”, a potem „Uruchom mimo to”.
@@ -57,7 +57,7 @@ Windows może pokazać niebieskie okno „System Windows ochronił ten komputer�
 - 7 modeli wzmacniacza, w tym Eltronus (tranzystor, PRL), Buzzsaw (szwedzka piła), Brutal Death i NOKAUT.
 - Gałki: Gain, Bass, Mid, Treble, Presence, Poziom, Bramka, Tight. Boost przed piecem.
 - Kolumna i mikrofony: 11 kolumn (w tym 3 deathmetalowe), 2 mikrofony z miksem, pozycja mikrofonu na membranie, odległość, rezonans kolumny, low cut, high cut, wykres na żywo. Można wczytać własny plik IR (WAV).
-- 50 gotowych brzmień: 9 „BAS” (gitara basowa), 14 „STYLE” (mięsisty death metal), 8 „NOKAUT” i 19 klasycznych. Własne presety: Zapisz / Usuń.
+- 57 gotowych brzmień: 9 „BAS” (gitara basowa), 14 „STYL” (mięsisty death metal), 8 „NOKAUT”, 6 „STONER”, „STAY BRUTAL” i 19 klasycznych. Własne presety: Zapisz / Usuń.
 - Tryb BAS: przycisk „Tryb: GITARA / BAS” u góry przełącza wzmacniacz na basowy. Wpinasz gitarę basową tak jak gitarę, bez oktawera. 6 głów basowych, 8 paczek, przester, blend, kompresor, korektor, bramka.
 - Stroik pod niskie stroje (H, A, dropy, 7 strun, bas 4 i 5 strun) z wyciszeniem na czas strojenia.
 - Bramka szumów z pełnymi ustawieniami (przycisk „Bramka”), na zły, szumiący sprzęt: próg, redukcja, atak, podtrzymanie, zanikanie, histereza, filtr przydźwięku sieci 50/60 Hz, odszumianie góry, „Naucz się szumu”, 6 gotowych ustawień.
