@@ -314,7 +314,7 @@ public:
     void getStateInformation (MemoryBlock& d) override
     {
         auto st = apvts.copyState(); std::unique_ptr<XmlElement> x (st.createXml());
-        x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.currentName()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
+        x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.nameForState()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
     }
     void setStateInformation (const void* data, int size) override
     {

@@ -419,6 +419,32 @@ static void auditTests()
             for (int e : { 12000, 18000 }) worst = jmax (worst, (double) std::abs ((y[(size_t) e] - x[(size_t) e]) - (y[(size_t) e - 1] - x[(size_t) e - 1]))); for (int i = 18600; i < 24000; ++i) if (y[(size_t) i] != x[(size_t) i]) worst = 9.0; }
         check (worst < 0.05, "Kostki wlaczane i wylaczane w trakcie grania: plynnie, po wylaczeniu sygnal nietkniety (" + String (worst, 4) + ")");
     }
+    {   // magnetofon: nagrania nie gina i nie zamieniaja sie miejscami, takze miedzy uruchomieniami i kopiami wtyczki
+        using namespace eltmulti; String e; const auto dir = Multitrack::root(); const String nm ("Audyt magnetofon"); auto clean = [&] { for (auto& f : dir.findChildFiles (File::findDirectories, false, nm + "*")) f.deleteRecursively(); }; clean();
+        auto tone = [] (Multitrack& m, double f, double rate, int n) { auto a = std::make_shared<Audio>(); for (auto& c : a->ch) { c.resize ((size_t) n); for (int i = 0; i < n; ++i) c[(size_t) i] = 0.5f * (float) std::sin (6.283185307179586 * f * i / rate); } a->finish (m.nextId()); return a; };
+        auto pitch = [] (const Audio& a, double rate) { const auto& c = a.ch[0]; int z = 0; for (size_t i = 1; i < c.size(); ++i) if (c[i - 1] < 0 && c[i] >= 0) ++z; return roundToInt (z * rate / (double) c.size()); };
+        auto is = [&] (const Multitrack& m, int t, double rate, int f) { auto p = m.project(); const auto& cs = p->tracks[(size_t) t].clips; return ! cs.empty() && std::abs (pitch (*cs.back().a, rate) - f) < 5; };
+        { Multitrack m; m.prepare (sr, 512); m.newProject (nm); m.addClip (1, tone (m, 100, sr, 48000), 0); m.addClip (0, tone (m, 1000, sr, 48000), 0); m.saveProject (e); }
+        for (int k = 0; k < 3; ++k) { Multitrack m; m.prepare (sr, 512); m.loadProject (nm, e); m.setTrack (0, [] (Track& t) { t.vol = 0.9f; }); if (k == 1) m.addClip (2, tone (m, 3000, sr, 48000), 0); m.saveProject (e); }
+        { Multitrack m; m.prepare (sr, 512); m.loadProject (nm, e); check (is (m, 0, sr, 1000) && is (m, 1, sr, 100) && is (m, 2, sr, 3000), "Magnetofon: po kilku otwarciach i zapisach kazda sciezka ma swoje nagranie");
+          m.deleteClip (0, 0); m.saveProject (e); m.addClip (1, tone (m, 5000, sr, 48000), 48000); m.saveProject (e); m.doUndo(); m.doUndo(); m.saveProject (e); Multitrack q; q.prepare (sr, 512); q.loadProject (nm, e); check (is (q, 0, sr, 1000), "Magnetofon: cofniete usuniecie klipu zapisuje wlasciwy dzwiek"); }
+        { Multitrack m; m.prepare (sr, 512); m.newProject (nm); m.addClip (0, tone (m, 2000, sr, 48000), 0); const String st = m.nameForState(); m.saveProject (e); Multitrack a, b; a.prepare (sr, 512); b.prepare (sr, 512); a.loadProject (nm, e); b.loadProject (m.currentName(), e);
+          check (m.currentName() == nm + " 2" && st == m.currentName() && is (a, 0, sr, 1000) && is (b, 0, sr, 2000), "Magnetofon: nowy projekt o zajetej nazwie nie kasuje dawnego (" + m.currentName() + ")"); }
+        { Multitrack a, b; a.prepare (sr, 512); b.prepare (sr, 512); a.loadProject (nm, e); b.loadProject (nm, e); a.addClip (2, tone (a, 500, sr, 48000), 96000); b.addClip (2, tone (b, 700, sr, 48000), 96000); a.saveProject (e); b.saveProject (e); a.saveProject (e);
+          Multitrack c, d; c.prepare (sr, 512); d.prepare (sr, 512); c.loadProject (a.currentName(), e); d.loadProject (b.currentName(), e);
+          check (a.currentName() == nm && b.currentName() != nm && is (c, 2, sr, 500) && is (d, 2, sr, 700), "Magnetofon: dwie kopie z tym samym projektem nie nadpisuja sobie nagran (" + b.currentName() + ")"); }
+        { Multitrack m; check (m.nameForState().isEmpty(), "Magnetofon: nietkniety egzemplarz nie zapisuje w stanie nazwy projektu"); }
+        // projekt zapisany przy 48 kHz, otwarty przy 44,1 i znowu przy 48
+        { Multitrack m; m.prepare (48000, 512); m.newProject (nm + " Hz"); m.addClip (0, tone (m, 500, 48000, 96000), 480000); m.trimTo (0, 0, 504000, 528000); m.setClipFades (0, 0, 4800, 2400); m.saveProject (e); }
+        { Multitrack m; m.prepare (44100, 512); m.loadProject (nm + " Hz", e); const auto c = m.project()->tracks[0].clips[0]; check (std::abs (c.start - 463050) <= 1 && std::abs (c.len - 22050) <= 1 && std::abs (c.off - 22050) <= 1 && std::abs (c.fadeIn - 4410) <= 1 && is (m, 0, 44100, 500), "Magnetofon: projekt z 48 kHz przy 44,1 kHz ma klipy na swoim miejscu"); m.setTrack (0, [] (Track& t) { t.pan = 0.1f; }); m.saveProject (e); }
+        { Multitrack m; m.prepare (48000, 512); m.loadProject (nm + " Hz", e); const auto c = m.project()->tracks[0].clips[0]; check (std::abs (c.start - 504000) <= 2 && std::abs (c.len - 24000) <= 2 && is (m, 0, 48000, 500), "Magnetofon: droga 48 -> 44,1 -> 48 kHz bez przesuniecia"); }
+        // przeliczanie czestotliwosci: ton wierny, bez smieci, bez opoznienia, a to, co nie miesci sie w pasmie, znika
+        auto conv = [&] (double from, double to, double f) { Multitrack m; auto a = resampled (*tone (m, f, from, (int) from), from, to, 1); double er = 0, en = 0; const auto& c = a->ch[0]; for (size_t i = c.size() / 4; i < c.size() * 3 / 4; ++i) { const double w = f < to / 2 ? 0.5 * std::sin (6.283185307179586 * f * (double) i / to) : 0.0; er += (c[i] - w) * (c[i] - w); en += 0.125; } return 10.0 * std::log10 (er / en + 1e-20); };
+        const double r1 = conv (44100, 48000, 10000), r2 = conv (44100, 48000, 15000), r3 = conv (48000, 44100, 15000), r4 = conv (96000, 48000, 30000), r5 = conv (44100, 47999.5, 10000);
+        check (jmax (r1, r2, r3) < -80.0 && r4 < -80.0 && r5 < -80.0, "Magnetofon: przeliczanie czestotliwosci, blad " + String (r1, 0) + " / " + String (r2, 0) + " / " + String (r3, 0) + " / " + String (r4, 0) + " / " + String (r5, 0) + " dB");
+        { Multitrack m; m.addClip (0, tone (m, 100, sr, 1000), 0); TemporaryFile tf (".txt"); tf.getFile().replaceWithText ("x"); check (! m.exportMix (tf.getFile().getChildFile ("x.wav"), false, e) && e == String::fromUTF8 ("Nie udało się zapisać pliku."), "Magnetofon: komunikat bledu z polskimi literami: " + e); }
+        clean();
+    }
 }
 
 int main (int argc, char** argv)

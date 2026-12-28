@@ -81,6 +81,37 @@ inline bool writeWav (const File& f, const Audio& a, double sr)
     WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), sr, 2, 24, {}, 0)); if (w == nullptr) return false; os.release();
     const float* ch[2] = { a.ch[0].data(), a.ch[1].data() }; return w->writeFromFloatArrays (ch, 2, a.size());
 }
+// Zmiana czestotliwosci probkowania: sinc z oknem Kaisera (96 punktow, tlumienie ok. -90 dB), bez opoznienia. Przy schodzeniu w dol ucina to, co nie miesci sie w nowym pasmie.
+inline void resampleSinc (const float* in, int n, double from, double to, float* out, int m)
+{
+    static const int kZ = 48, kRes = 1024;
+    static const std::vector<float> table = []                                              // jadro: sin(pi x) / (pi x) razy okno, x = 0..kZ
+    {
+        auto i0 = [] (double x) { double sum = 1.0, t = 1.0; for (int k = 1; k < 60; ++k) { t *= (x * 0.5 / k) * (x * 0.5 / k); sum += t; } return sum; };
+        std::vector<float> v ((size_t) (kZ * kRes + 2), 0.0f); const double beta = 9.0, den = i0 (beta);
+        for (int i = 0; i < kZ * kRes; ++i) { const double x = (double) i / kRes, w = x / kZ, a = MathConstants<double>::pi * x; v[(size_t) i] = (float) ((i == 0 ? 1.0 : std::sin (a) / a) * i0 (beta * std::sqrt (1.0 - w * w)) / den); }
+        return v;
+    }();
+    const double cut = 0.94 * jmin (1.0, to / from), half = kZ / cut, step = from / to; const int taps = 2 * (int) std::ceil (half);
+    auto row = [&] (double frac, float* h)                                                   // wagi dla polozenia miedzy probkami; suma = 1 (poziom bez zmian)
+    {
+        double sum = 0.0;
+        for (int k = 0; k < taps; ++k) { const double x = std::abs ((double) (k - taps / 2 + 1) - frac) * cut * kRes; const int i = (int) x; const float v = i < kZ * kRes ? table[(size_t) i] + (float) (x - i) * (table[(size_t) i + 1] - table[(size_t) i]) : 0.0f; h[k] = v; sum += v; }
+        for (int k = 0; k < taps; ++k) h[k] = (float) (h[k] / sum);
+    };
+    // Typowe czestotliwosci maja malo roznych polozen (44,1 -> 48 kHz: 160), wiec wagi licza sie raz.
+    const int64 fi = (int64) std::llround (from), ti = (int64) std::llround (to); const bool whole = std::abs (from - (double) fi) < 1.0e-6 && std::abs (to - (double) ti) < 1.0e-6;
+    int64 g = fi, b = ti; while (b != 0) { const int64 t = g % b; g = b; b = t; } const int64 up = whole ? ti / g : 0, down = whole ? fi / g : 0; const bool bank = whole && up <= 2048;
+    std::vector<float> rows ((size_t) (taps * (bank ? (int) up : 1))); if (bank) for (int64 q = 0; q < up; ++q) row ((double) q / (double) up, rows.data() + q * taps);
+    for (int i = 0; i < m; ++i)
+    {
+        int64 base; const float* h = rows.data();
+        if (bank) { const int64 t = (int64) i * down; base = t / up; h += (t % up) * taps; } else { const double t = i * step; base = (int64) t; row (t - (double) base, rows.data()); }
+        const int64 first = base - taps / 2 + 1; const int k0 = (int) jlimit ((int64) 0, (int64) taps, -first), k1 = (int) jlimit ((int64) k0, (int64) taps, (int64) n - first);
+        float acc[8] {}; int k = k0; const float* src = in + first; for (; k + 8 <= k1; k += 8) for (int j = 0; j < 8; ++j) acc[j] += src[k + j] * h[k + j];
+        float y = 0.0f; for (; k < k1; ++k) y += src[k] * h[k]; for (float v : acc) y += v; out[i] = y;
+    }
+}
 // Wczytanie dowolnego pliku dzwiekowego (wav, aiff, flac, mp3, ogg), zamiana na stereo i na czestotliwosc sr
 inline std::shared_ptr<Audio> readAudioFile (const File& f, double sr, int newId, String& err)
 {
@@ -95,7 +126,7 @@ inline std::shared_ptr<Audio> readAudioFile (const File& f, double sr, int newId
     {
         const float* src = in.getReadPointer (jmin (c, in.getNumChannels() - 1)); a->ch[c].assign ((size_t) m, 0.0f);
         if (std::abs (r->sampleRate - sr) < 0.5) std::copy (src, src + n, a->ch[c].begin());
-        else { LagrangeInterpolator li; li.process (r->sampleRate / sr, src, a->ch[c].data(), m); }
+        else resampleSinc (src, n, r->sampleRate, sr, a->ch[c].data(), m);
     }
     a->finish (newId); return a;
 }
@@ -103,7 +134,7 @@ inline std::shared_ptr<Audio> resampled (const Audio& s, double from, double to,
 {
     if (std::abs (from - to) < 0.5) { auto a = std::make_shared<Audio> (s); a->id = newId; return a; }
     auto a = std::make_shared<Audio>(); const int m = (int) std::llround ((double) s.size() * to / from);
-    for (int c = 0; c < 2; ++c) { a->ch[c].assign ((size_t) m, 0.0f); LagrangeInterpolator li; li.process (from / to, s.ch[c].data(), a->ch[c].data(), m); }
+    for (int c = 0; c < 2; ++c) { a->ch[c].assign ((size_t) m, 0.0f); resampleSinc (s.ch[c].data(), s.size(), from, to, a->ch[c].data(), m); }
     a->finish (newId); return a;
 }
 
@@ -249,7 +280,7 @@ public:
     bool importFile (int ti, const File& f, int64 at, String& e)
     {
         auto a = readAudioFile (f, sr, nextId(), e); if (a == nullptr) return false;
-        if (ti < 0) { bool ok = addTrack (kAny); if (! ok) { e = "Jest już maksymalna liczba ścieżek (8)."; return false; } ti = (int) project()->tracks.size() - 1; editNoUndo ([&] (Project& p) { p.tracks[(size_t) ti].name = f.getFileNameWithoutExtension().substring (0, 24); }); }
+        if (ti < 0) { bool ok = addTrack (kAny); if (! ok) { e = String::fromUTF8 ("Jest już maksymalna liczba ścieżek (8)."); return false; } ti = (int) project()->tracks.size() - 1; editNoUndo ([&] (Project& p) { p.tracks[(size_t) ti].name = f.getFileNameWithoutExtension().substring (0, 24); }); }
         addClip (ti, a, at); return true;
     }
 
@@ -265,8 +296,8 @@ public:
     bool exportMix (const File& f, bool normalize, String& e)
     {
         auto p = project(); if (p->length() < 64) { e = "Nie ma jeszcze nic do wyeksportowania."; return false; }
-        auto b = renderMix (*p, sr, normalize); f.deleteFile(); std::unique_ptr<FileOutputStream> os (f.createOutputStream()); if (os == nullptr) { e = "Nie udało się zapisać pliku."; return false; }
-        WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), sr, 2, 24, {}, 0)); if (w == nullptr) { e = "Nie udało się zapisać pliku."; return false; } os.release();
+        auto b = renderMix (*p, sr, normalize); f.deleteFile(); std::unique_ptr<FileOutputStream> os (f.createOutputStream()); if (os == nullptr) { e = String::fromUTF8 ("Nie udało się zapisać pliku."); return false; }
+        WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), sr, 2, 24, {}, 0)); if (w == nullptr) { e = String::fromUTF8 ("Nie udało się zapisać pliku."); return false; } os.release();
         return w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
     }
 
@@ -275,9 +306,22 @@ public:
     static String cleanName (String n) { n = n.retainCharacters ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-.()ąćęłńóśźżĄĆĘŁŃÓŚŹŻ").trim().substring (0, 40); while (n.endsWithChar ('.')) n = n.dropLastCharacters (1); return n.isEmpty() ? String ("Sesja") : n; }
     static StringArray projectNames() { StringArray a; for (auto& f : root().findChildFiles (File::findDirectories, false)) if (f.getChildFile ("projekt.xml").existsAsFile()) a.add (f.getFileName()); a.sort (true); return a; }
     String currentName() const { return project()->name; }
+    // Folder na dysku nalezy do tego egzemplarza tylko wtedy, gdy sam go zalozyl albo wczytal i od tamtej pory nikt inny w nim nie zapisal.
+    // W przeciwnym razie projekt dostaje wolna nazwe ("Sesja 2"), zeby nie skasowac nagran drugiej kopii wtyczki albo dawnej sesji.
+    String claimName()
+    {
+        const ScopedLock dl (disk); const String name = cleanName (project()->name); auto dir = root().getChildFile (name);
+        if (dir == ownDir) { const auto f = dir.getChildFile ("projekt.xml"); if (! f.existsAsFile() || fingerprint (f) == ownPrint) return name; }
+        String free = name; for (int k = 2; dir.exists(); ++k) { free = name.substring (0, 35).trim() + " " + String (k); dir = root().getChildFile (free); }
+        dir.createDirectory(); ownDir = dir; ownPrint = 0; onDisk.clear(); unread.clear(); if (free != name || project()->name != name) editNoUndo ([&] (Project& p) { p.name = free; });
+        return free;
+    }
+    // nazwa do stanu wtyczki: pusta, gdy w tym egzemplarzu nic nie zrobiono (inaczej po otwarciu wczytalby sie projekt o tej samej nazwie z innego miejsca)
+    String nameForState() { { const ScopedLock dl (disk); if (! dirty.load() && root().getChildFile (cleanName (project()->name)) != ownDir) return {}; } return claimName(); }
+
     bool saveProject (String& e)
     {
-        auto p = project(); const auto dir = root().getChildFile (cleanName (p->name)); if (! dir.createDirectory()) { e = "Nie udało się zapisać projektu."; return false; }
+        const ScopedLock dl (disk); claimName(); auto p = project(); const auto dir = ownDir; if (! dir.createDirectory()) { e = String::fromUTF8 ("Nie udało się zapisać projektu."); return false; }
         XmlElement x ("MAGNETOFON"); x.setAttribute ("bpm", p->bpm); x.setAttribute ("sr", sr); x.setAttribute ("pos", (double) pos.load());
         std::set<int> done; StringArray keep;
         for (auto& t : p->tracks)
@@ -287,19 +331,24 @@ public:
             for (auto& c : t.clips)
             {
                 if (c.a == nullptr) continue; const String fn = "a" + String (c.a->id) + ".wav"; keep.add (fn);
-                if (! done.count (c.a->id)) { done.insert (c.a->id); const auto f = dir.getChildFile (fn); if (! f.existsAsFile() || f.getSize() < 100) if (! writeWav (f, *c.a, sr)) { e = "Nie udało się zapisać dźwięku projektu."; return false; } }
+                if (! done.count (c.a->id)) { done.insert (c.a->id); const auto f = dir.getChildFile (fn); if ((! onDisk.count (c.a->id) || f.getSize() < 100) && ! writeWav (f, *c.a, sr)) { e = String::fromUTF8 ("Nie udało się zapisać dźwięku projektu."); return false; } onDisk.insert (c.a->id); }
                 auto* xc = xt->createNewChildElement ("CLIP"); xc->setAttribute ("file", fn); xc->setAttribute ("start", (double) c.start); xc->setAttribute ("off", c.off); xc->setAttribute ("len", c.len);
                 xc->setAttribute ("gain", (double) c.gain); xc->setAttribute ("fi", c.fadeIn); xc->setAttribute ("fo", c.fadeOut);
             }
         }
-        if (! x.writeTo (dir.getChildFile ("projekt.xml"))) { e = "Nie udało się zapisać projektu."; return false; }
-        for (auto& f : dir.findChildFiles (File::findFiles, false, "a*.wav")) if (! keep.contains (f.getFileName())) f.deleteFile();     // sprzatanie dzwieku, ktorego juz nie ma w projekcie
+        if (! x.writeTo (dir.getChildFile ("projekt.xml"))) { e = String::fromUTF8 ("Nie udało się zapisać projektu."); return false; }
+        ownPrint = fingerprint (dir.getChildFile ("projekt.xml")); onDisk = done;
+        for (auto& f : dir.findChildFiles (File::findFiles, false, "a*.wav")) if (! keep.contains (f.getFileName()) && ! unread.contains (f.getFileName())) f.deleteFile();     // sprzatanie dzwieku, ktorego juz nie ma w projekcie
         dirty = false; return true;
     }
     bool loadProject (const String& name, String& e)
     {
-        const auto dir = root().getChildFile (cleanName (name)); auto x = parseXML (dir.getChildFile ("projekt.xml")); if (x == nullptr || ! x->hasTagName ("MAGNETOFON")) { e = "Nie ma takiego projektu."; return false; }
-        auto np = std::make_shared<Project>(); np->name = cleanName (name); np->bpm = jlimit (30.0, 400.0, x->getDoubleAttribute ("bpm", 120.0)); std::map<String, std::shared_ptr<Audio>> cache; int total = 0;
+        const ScopedLock dl (disk); const auto dir = root().getChildFile (cleanName (name)); const auto print = fingerprint (dir.getChildFile ("projekt.xml")); auto x = parseXML (dir.getChildFile ("projekt.xml")); if (x == nullptr || ! x->hasTagName ("MAGNETOFON")) { e = "Nie ma takiego projektu."; return false; }
+        auto np = std::make_shared<Project>(); np->name = cleanName (name); np->bpm = jlimit (30.0, 400.0, x->getDoubleAttribute ("bpm", 120.0)); std::map<String, std::shared_ptr<Audio>> cache; int total = 0; std::set<int> have; StringArray bad;
+        const double fsr = x->getDoubleAttribute ("sr", sr), k = fsr >= 8000.0 && fsr <= 768000.0 ? sr / fsr : 1.0;                       // projekt zapisany przy innej czestotliwosci: polozenia i dlugosci na nowa
+        auto at = [k] (const XmlElement& c, const char* n) { return (int64) std::llround (jlimit (0.0, 1.0e12, c.getDoubleAttribute (n)) * k); };
+        auto fileId = [] (const String& fn) { const int v = fn.substring (1).getIntValue(); return v > 0 && v < 1000000000 && fn == "a" + String (v) + ".wav" ? v : 0; };
+        for (auto& f : dir.findChildFiles (File::findFiles, false, "a*.wav")) idCounter = jmax (idCounter, fileId (f.getFileName()));      // plik zachowuje swoj numer, nowe nagrania dostaja wyzsze
         for (auto* xt : x->getChildWithTagNameIterator ("TRACK"))
         {
             if ((int) np->tracks.size() >= kMaxTracks) break; Track t; t.name = xt->getStringAttribute ("name").substring (0, 40); t.kind = jlimit (0, (int) kNumKinds - 1, xt->getIntAttribute ("kind"));
@@ -307,18 +356,20 @@ public:
             for (auto* xc : xt->getChildWithTagNameIterator ("CLIP"))
             {
                 const String fn = xc->getStringAttribute ("file"); if (! fn.matchesWildcard ("a*.wav", true) || fn.containsAnyOf ("/\\:")) continue;
-                auto& a = cache[fn]; if (a == nullptr) { String e2; a = readAudioFile (dir.getChildFile (fn), sr, nextId(), e2); if (a == nullptr) continue; total += a->size(); if (total > 40 * 60 * (int) sr) { e = "Projekt jest za duży."; return false; } }
-                Clip c; c.a = a; c.start = jmax ((int64) 0, (int64) xc->getDoubleAttribute ("start")); c.off = jlimit (0, a->size(), xc->getIntAttribute ("off")); c.len = jlimit (0, a->size() - c.off, xc->getIntAttribute ("len"));
-                c.gain = (float) jlimit (0.0, 8.0, xc->getDoubleAttribute ("gain", 1.0)); c.fadeIn = jlimit (0, c.len, xc->getIntAttribute ("fi")); c.fadeOut = jlimit (0, c.len, xc->getIntAttribute ("fo")); if (c.len > 0) t.clips.push_back (c);
+                auto& a = cache[fn]; if (a == nullptr) { String e2; const int id = fileId (fn); a = readAudioFile (dir.getChildFile (fn), sr, id > 0 ? id : nextId(), e2); if (a == nullptr) { bad.add (fn); continue; } if (id > 0) have.insert (id); total += a->size(); if (total > 40 * 60 * (int) sr) { e = String::fromUTF8 ("Projekt jest za duży."); return false; } }
+                Clip c; c.a = a; c.start = at (*xc, "start"); c.off = (int) jlimit ((int64) 0, (int64) a->size(), at (*xc, "off")); c.len = (int) jlimit ((int64) 0, (int64) (a->size() - c.off), at (*xc, "len"));
+                c.gain = (float) jlimit (0.0, 8.0, xc->getDoubleAttribute ("gain", 1.0)); c.fadeIn = (int) jlimit ((int64) 0, (int64) c.len, at (*xc, "fi")); c.fadeOut = (int) jlimit ((int64) 0, (int64) c.len, at (*xc, "fo")); if (c.len > 0) t.clips.push_back (c);
             }
             np->tracks.push_back (std::move (t));
         }
         if (np->tracks.empty()) for (int k : { (int) kGuitar, (int) kBass, (int) kDrums }) { const String nm = defaultName (*np, k); np->tracks.emplace_back(); np->tracks.back().kind = k; np->tracks.back().name = nm; }
+        ownDir = dir; ownPrint = print; onDisk = have; unread = bad;
         const SpinLock::ScopedLockType s (lock); proj = np; undo.clear(); redo.clear(); dirty = false; pos = 0; ++version; return true;
     }
     void newProject (const String& name)
     {
         auto np = std::make_shared<Project>(); np->name = cleanName (name); for (int k : { (int) kGuitar, (int) kBass, (int) kDrums }) { const String nm = defaultName (*np, k); np->tracks.emplace_back(); np->tracks.back().kind = k; np->tracks.back().name = nm; }
+        const ScopedLock dl (disk); ownDir = File(); ownPrint = 0; onDisk.clear(); unread.clear();                                       // nowy projekt nigdy nie zapisuje sie na dawnym
         const SpinLock::ScopedLockType s (lock); proj = np; undo.clear(); redo.clear(); dirty = false; pos = 0; ++version;
     }
     void renameProject (const String& name) { editNoUndo ([&] (Project& p) { p.name = cleanName (name); }); }
@@ -373,5 +424,7 @@ private:
     }
     double sr = 48000.0; mutable SpinLock lock; std::shared_ptr<Project> proj; std::shared_ptr<const Project> audioProj; std::vector<std::shared_ptr<Project>> undo, redo;
     std::unique_ptr<std::vector<std::unique_ptr<RecTrack>>> recSet; std::atomic<int> recCount { 0 }; int64 recStart = 0; std::atomic<bool> recDone { false }, stopReq { false }; StringArray recStartTrackNames; int idCounter = 1000; double clickPhase = 0.0;
+    static int64 fingerprint (const File& f) { return f.existsAsFile() ? f.loadFileAsString().hashCode64() : 0; }
+    CriticalSection disk; File ownDir; int64 ownPrint = 0; std::set<int> onDisk; StringArray unread;                                        // folder tego egzemplarza, odcisk ostatniego projekt.xml, numery zapisanych juz nagran, pliki, ktorych nie dalo sie odczytac (nie kasowac)
 };
 } // namespace eltmulti

@@ -378,12 +378,12 @@ private:
         {
             if (safe == nullptr || r <= 0) return; auto& s = *safe; String e;
             if (r == 1) s.askName (T ("Nowy projekt"), "", [safe] (String n) { if (safe != nullptr) { safe->saveIfDirty(); safe->m.newProject (n); safe->tl.selT = safe->tl.selC = -1; safe->rebuildHeaders(); } });
-            else if (r == 2) { if (! s.m.saveProject (e)) s.say (e); else s.say (T ("Zapisano projekt.")); }
-            else if (r == 3) s.askName (T ("Zapisz jako"), s.m.currentName(), [safe] (String n) { if (safe != nullptr) { safe->m.renameProject (n); String e2; if (! safe->m.saveProject (e2)) safe->say (e2); else safe->say (T ("Zapisano projekt.")); } });
+            else if (r == 2) { if (! s.m.saveProject (e)) s.say (T (e.toRawUTF8())); else s.say (T ("Zapisano projekt.")); }
+            else if (r == 3) s.askName (T ("Zapisz jako"), s.m.currentName(), [safe] (String n) { if (safe != nullptr) { safe->m.renameProject (n); String e2; if (! safe->m.saveProject (e2)) safe->say (T (e2.toRawUTF8())); else safe->say (T ("Zapisano projekt.")); } });
             else if (r == 4) s.pickAudio();
             else if (r == 5 || r == 6) s.exportMix (r == 6);
             else if (r == 7) Multitrack::root().revealToUser();
-            else if (r >= 100 && r - 100 < names.size()) { s.saveIfDirty(); if (! s.m.loadProject (names[r - 100], e)) s.say (e); s.tl.selT = s.tl.selC = -1; s.rebuildHeaders(); }
+            else if (r >= 100 && r - 100 < names.size()) { s.saveIfDirty(); if (! s.m.loadProject (names[r - 100], e)) s.say (T (e.toRawUTF8())); s.tl.selT = s.tl.selC = -1; s.rebuildHeaders(); }
         });
     }
     void askName (const String& title, const String& def, std::function<void (String)> done)
