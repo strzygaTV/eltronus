@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 2.6.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 2.6.1 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -144,6 +144,13 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  2.6.1 (28.12.2026) – duże poprawki po przeglądzie całego programu, bez nowych funkcji:
+    Dźwięk: LIMITER ścisza zamiast obcinać i działa jego gałka Powrót; HARMONIZER stroi, także w akordach; ROOM po włączeniu prawie nie zmienia głośności, a brama, sprężyna i czasy pogłosu są zgodne z ustawieniem; korektor brzmi tak samo przy 48, 96 i 192 kHz; własna impulsówka (IR) jest tak głośna jak kolumny wbudowane; bramka PRO działa też w trybie BAS.
+    Trzaski: bez trzasków przy włączaniu korektora, przy gałkach LOW CUT, HIGH CUT i TREBLE oraz przy gałce Czas w DELAY i ECHO TAŚMOWE.
+    Perkusja: zmiana zestawu w trakcie grania jest bezpieczna, zamknięty hi-hat ucisza otwarty dokładnie w swoim miejscu.
+    Magnetofon: nagrania nie giną ani nie zamieniają się miejscami przy ponownym zapisie projektu; projekt otwarty przy innej częstotliwości karty ma klipy na swoim miejscu; dokładniejsze przeliczanie plików.
+    Pozostałe: A/B i własne brzmienia nie wyłączają perkusji i nie kasują tabulatury; ROOM i pogłos perkusji w ciszy prawie nie obciążają procesora.
+    Uwaga: stare projekty z LIMITEREM, HARMONIZEREM albo ROOM zabrzmią inaczej (ROOM zwykle ciszej), a korektor przy 96 i 192 kHz zagra jak przy 48. Stare projekty z własną IR zachowują dawną głośność, dopóki nie wczytasz pliku od nowa. Sprawdzone pomiarami, nie odsłuchem.
   2.6.0 (26.12.2026) – nowa gałka LAMPA: brud rozgrzanego pieca lampowego (chropowatość także w wybrzmieniu, mniej szkła w górze), głośność prawie bez zmian. W oknie lampa w podstawce za metalową siatką, która świeci tym jaśniej, im wyżej ustawisz gałkę. Na zerze dźwięk jest dokładnie taki jak dotąd, stare projekty mają zero. Nie działa w trybie BAS ani z modelem .nam. Sprawdzone pomiarami, nie odsłuchem.
   2.5.0 (25.12.2026) – nowe modelowanie wzmacniacza, kolumn i przesterów, dobrane przez porównanie z pomiarami prawdziwego sprzętu: dół odchudzony przed przesterem i oddany za końcówką mocy, lampy z własnym punktem pracy, zasilacz, który siada przy mocnym graniu, kolumny z rezonansem skrzyni, drganiami membrany i stromym opadaniem góry; kostki OVERDRIVE, DISTORTION i SZWEDZKA PIŁA poprawione. Głośność gotowych brzmień prawie bez zmian. Stare projekty i własne presety brzmią dokładnie jak dawniej; wybór: Opcje → „Nowe modelowanie wzmacniacza i kolumn”. Dobrane pomiarem, nie odsłuchem.
   2.4.0 (24.12.2026) – dziesięć gotowych zestawów kostek na start (stoner, death metal, szwedzka piła, doom, metal, czysta solówka, blues, ambient, psychodelia, rockowy crunch): lista „Łańcuchy kostek…” w oknie kostek, sekcja „Gotowe zestawy”.
