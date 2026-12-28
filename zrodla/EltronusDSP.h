@@ -775,8 +775,8 @@ private:
             if ((i & (kToneStep - 1)) == 0) { if (cut[0].move) moveCut (0); if (cut[1].move) moveCut (1); }
             for (int c = 0; c < 2; ++c)                                                          // ciecie dolu i gory; polozenie "wylaczone" to przejscie na sygnal bez filtra
             {
-                if (cutMix[c] == 0.0f && ! cutOn[c]) continue; float w = y, w2 = y2; for (auto& f : c == 0 ? lcF : hcF) w = f.process2 (w, w2);
-                const float mx = cutMix[c]; y += mx * (w - y); y2 += mx * (w2 - y2); cutMix[c] = cutOn[c] ? jmin (1.0f, mx + cutStep) : jmax (0.0f, mx - cutStep); if (cutMix[c] == 0.0f) for (auto& f : c == 0 ? lcF : hcF) f.reset();
+                if (cutMix[c] == 0.0f && ! cutOn[c]) continue; RateBiquad* cf = c == 0 ? lcF : hcF; float w = y, w2 = y2; for (int k = 0; k < 2; ++k) w = cf[k].process2 (w, w2);
+                const float mx = cutMix[c]; y += mx * (w - y); y2 += mx * (w2 - y2); cutMix[c] = cutOn[c] ? jmin (1.0f, mx + cutStep) : jmax (0.0f, mx - cutStep); if (cutMix[c] == 0.0f) for (int k = 0; k < 2; ++k) cf[k].reset();
             }
             if (rateM > 1) for (auto& f : imgLp) { y = f.process (0, y); y2 = f.process (1, y2); }
             if (md != 2) y2 = y;

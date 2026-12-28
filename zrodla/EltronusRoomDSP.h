@@ -148,6 +148,7 @@ public:
     // true = modul ROOM: glosnosc calosci wyrownana z policzonej mocy odbic i ogona, czasy poglosu dokladne w czterech pasmach, brama trzyma tyle, ile ustawiono, w ciszy bez liczenia.
     // false = automat perkusyjny: brzmienie bez zmian.
     bool levelComp = false;
+    void fadeInput() { feedG = 0.0f; }                                                       // wejscie wchodzi lagodnie (kilka ms): wlaczenie w trakcie dzwieku nie trzaska
 
     // wejscie/wyjscie moga byc tymi samymi buforami (przetwarzanie w miejscu)
     void process (float* l, float* r, int n)
@@ -329,7 +330,7 @@ private:
         if (levelComp)                                                                       // cisza albo miks 0: gdy poglos wybrzmial ponizej -120 dB, nie ma czego liczyc
         {
             const float ft = mixv > 0.0f || wG > 1.0e-4f ? 1.0f : 0.0f; float pk = 0.0f;
-            for (int i = 0; i < n; ++i) { feedG = ft > feedG ? std::min (1.0f, feedG + 2.0f * smA) : std::max (0.0f, feedG - 2.0f * smA); fedL[i] = inL[i] * feedG; fedR[i] = inR[i] * feedG; pk = std::max (pk, std::max (std::abs (fedL[i]), std::abs (fedR[i]))); }
+            for (int i = 0; i < n; ++i) { feedG = ft > feedG ? std::min (ft, feedG + 2.0f * smA) : std::max (ft, feedG - 2.0f * smA); fedL[i] = inL[i] * feedG; fedR[i] = inR[i] * feedG; pk = std::max (pk, std::max (std::abs (fedL[i]), std::abs (fedR[i]))); }
             in[0] = fedL; in[1] = fedR; if (pk > 1.0e-6f) { quiet = 0; asleep = false; }
         }
         const bool work = ! asleep;

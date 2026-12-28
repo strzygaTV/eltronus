@@ -125,7 +125,7 @@ public:
         if (offline) service();                                                    // eksport do pliku: zmiany (automatyka) od razu, bez czekania na zegar okna
         if (! running.load (std::memory_order_relaxed))
         {
-            if (! want) return; const SpinLock::ScopedTryLockType tl (lock); if (! tl.isLocked() || stale.load()) return; running = true; g = instant ? 1.0f : 0.0f; instant = false;
+            if (! want) return; const SpinLock::ScopedTryLockType tl (lock); if (! tl.isLocked() || stale.load()) return; running = true; g = instant ? 1.0f : 0.0f; if (! instant && levelComp) d[active].fadeInput(); instant = false;
         }
         for (int o = 0; o < n; o += kMax) if (running.load (std::memory_order_relaxed)) part (l + o, r != nullptr ? r + o : nullptr, jmin (kMax, n - o), want);
     }
