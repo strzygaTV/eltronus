@@ -1,15 +1,15 @@
 # NAPIERDALATOR Eltronus™
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v2.6.0/NAPIERDALATOR_Eltronus_2.6.0.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v2.6.1/NAPIERDALATOR_Eltronus_2.6.1.zip)**, unpack it and read `README_EN.txt`.
 
 **Symulator wzmacniacza i paczki gitarowej do death metalu, z pedalboardem i automatem perkusyjnym (dodatek: magnetofon): wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 2.6.0** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 2.6.1** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_2.6.0.zip](https://github.com/strzygaTV/eltronus/releases/download/v2.6.0/NAPIERDALATOR_Eltronus_2.6.0.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_2.6.1.zip](https://github.com/strzygaTV/eltronus/releases/download/v2.6.1/NAPIERDALATOR_Eltronus_2.6.1.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `fcdcb43a0774351f69b40c2f101b51555cfe829d47f27c0c067ca3e293aaeb82`
+Suma kontrolna SHA-256 pliku ZIP: `125ee11d288a97570a3d082de864a05de806ceb70eaadc27e1ed9532ddcfd5c3`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -108,6 +108,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **2.6.1** (28.12.2026) – duże poprawki po przeglądzie całego programu, bez nowych funkcji: LIMITER ścisza zamiast obcinać, HARMONIZER stroi także w akordach, ROOM prawie nie zmienia głośności i w ciszy nie obciąża procesora, korektor brzmi tak samo przy 48, 96 i 192 kHz, mniej trzasków przy kręceniu gałkami, magnetofon nie gubi nagrań, A/B nie wyłącza perkusji. Stare projekty z LIMITEREM, HARMONIZEREM albo ROOM zabrzmią inaczej, a korektor przy 96 i 192 kHz zagra jak przy 48. Sprawdzone pomiarami, nie odsłuchem. Test na Windows przy budowaniu: 540 OK.
 - **2.6.0** (26.12.2026) – nowa gałka LAMPA: brud rozgrzanego pieca lampowego przy prawie tej samej głośności. W oknie lampa za metalową siatką świeci tym jaśniej, im wyżej ustawisz gałkę. Na zerze dźwięk jest taki jak dotąd, stare projekty mają zero. Nie działa w trybie BAS ani z modelem .nam. Sprawdzone pomiarami, nie odsłuchem. Test na Windows przy budowaniu: 495 OK.
 - **2.5.0** (25.12.2026) – nowe modelowanie wzmacniacza, kolumn i przesterów, dobrane przez porównanie z pomiarami prawdziwego sprzętu (nie odsłuchem); poprawione kostki OVERDRIVE, DISTORTION i SZWEDZKA PIŁA. Stare projekty i własne presety brzmią jak dawniej; wybór: Opcje > „Nowe modelowanie wzmacniacza i kolumn”. Test na Windows przy budowaniu: 483 OK.
 - **2.4.0** (25.12.2026) – dziesięć gotowych zestawów kostek na start (stoner, death metal, szwedzka piła, doom, metal, czysta solówka, blues, ambient, psychodelia, rockowy crunch) w liście „Łańcuchy kostek…”. Test na Windows przy budowaniu: 433 OK.
