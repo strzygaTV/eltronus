@@ -321,7 +321,13 @@ public:
     // tryb pokazowy (reklama, testy): reczne ustawienie szpul, wskaznikow i zaznaczenia
     void setDemo (float phase, float vi, float vo) { demo = true; reelPhase = phase; vuIn = vi; vuOut = vo; timerCallback(); }
     void demoSelect (int t, int c, int64 a, int64 b) { tl.selT = t; tl.selC = c; tl.selA = a; tl.selB = b; refreshEdit(); }
-    void saveIfDirty() { if (m.dirty.load()) { String e; m.saveProject (e); } }
+    bool saveIfDirty() { String e; return ! m.dirty.load() || m.saveProject (e); }
+    // przed wymiana projektu na inny: gdy obecnego nie da sie zapisac (np. pelny dysk), zostaje otwarty, zeby nagranie nie przepadlo
+    bool leaveProject()
+    {
+        if (saveIfDirty()) return true;
+        eltlang::alertBox (MessageBoxIconType::WarningIcon, T ("Magnetofon (dodatek)"), T ("Nie udało się zapisać obecnego projektu, więc zostaje otwarty, żeby nagranie nie przepadło. Sprawdź wolne miejsce na dysku i spróbuj jeszcze raz.")); return false;
+    }
 private:
     void applyLook() { setLookAndFeel (analog() ? static_cast<LookAndFeel*> (&alaf) : extLaf); }
     void layoutDeck (Rectangle<int> d)
@@ -377,13 +383,13 @@ private:
         pm.showMenuAsync (PopupMenu::Options().withTargetComponent (&fileB), [safe, names] (int r)
         {
             if (safe == nullptr || r <= 0) return; auto& s = *safe; String e;
-            if (r == 1) s.askName (T ("Nowy projekt"), "", [safe] (String n) { if (safe != nullptr) { safe->saveIfDirty(); safe->m.newProject (n); safe->tl.selT = safe->tl.selC = -1; safe->rebuildHeaders(); } });
+            if (r == 1) s.askName (T ("Nowy projekt"), "", [safe] (String n) { if (safe != nullptr && safe->leaveProject()) { safe->m.newProject (n); safe->tl.selT = safe->tl.selC = -1; safe->rebuildHeaders(); } });
             else if (r == 2) { if (! s.m.saveProject (e)) s.say (T (e.toRawUTF8())); else s.say (T ("Zapisano projekt.")); }
             else if (r == 3) s.askName (T ("Zapisz jako"), s.m.currentName(), [safe] (String n) { if (safe != nullptr) { safe->m.renameProject (n); String e2; if (! safe->m.saveProject (e2)) safe->say (T (e2.toRawUTF8())); else safe->say (T ("Zapisano projekt.")); } });
             else if (r == 4) s.pickAudio();
             else if (r == 5 || r == 6) s.exportMix (r == 6);
             else if (r == 7) Multitrack::root().revealToUser();
-            else if (r >= 100 && r - 100 < names.size()) { s.saveIfDirty(); if (! s.m.loadProject (names[r - 100], e)) s.say (T (e.toRawUTF8())); s.tl.selT = s.tl.selC = -1; s.rebuildHeaders(); }
+            else if (r >= 100 && r - 100 < names.size()) { if (! s.leaveProject()) return; if (! s.m.loadProject (names[r - 100], e)) s.say (T (e.toRawUTF8())); s.tl.selT = s.tl.selC = -1; s.rebuildHeaders(); }
         });
     }
     void askName (const String& title, const String& def, std::function<void (String)> done)

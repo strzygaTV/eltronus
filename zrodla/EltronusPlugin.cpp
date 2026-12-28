@@ -189,7 +189,7 @@ public:
         try
         {
             engine.prepare (sr, maxBlock); lastLatencyReported = engine.latency() + engine.gateProLatency(); setLatencySamples (lastLatencyReported); nam.prepare (sr); room.prepare (sr);
-            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (lastLatencyReported); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
+            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (lastLatencyReported); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; modeFresh = true; prepared = true;
         }
         catch (...) { prepared = false; }                                         // np. brak pamieci: cisza zamiast awarii
     }
@@ -206,7 +206,10 @@ public:
         auto& p = engine.p;
         p.gain = knob[0]->load(); p.bass = knob[1]->load(); p.mid = knob[2]->load(); p.treble = knob[3]->load(); p.presence = knob[4]->load();
         p.level = knob[5]->load(); p.gate = knob[6]->load(); p.tight = knob[7]->load(); p.lamp = lampParam->load(); p.lowCut = cabKnob[4]->load(); p.highCut = cabKnob[5]->load();
-        p.model = (int) model->load(); p.boost = (int) boost->load(); { const int g = genParam->load() > 0.5f ? 1 : 0; engine.gen = g; engine.pedals.setGen (g); }
+        p.model = (int) model->load(); p.boost = (int) boost->load(); 
+        // GITARA / BAS i "Nowe modelowanie": najpierw stare brzmienie cichnie (6 ms), potem przelaczenie w ciszy i narastanie (12 ms) - bez trzasku
+        { const bool wb = isBass(); const int wg = isNewGen() ? 1 : 0; if (modeFresh || swG <= 0.0f) { bassNow = wb; genNow = wg; } if (modeFresh) { swG = 1.0f; modeFresh = false; } swOut = wb != bassNow || wg != genNow; }
+        engine.gen = genNow; engine.pedals.setGen (genNow);
         float* l = b.getWritePointer (0); float* r = outCh > 1 ? b.getWritePointer (1) : nullptr;
         if (r != nullptr && inCh < 2) FloatVectorOperations::copy (r, l, n);           // wejscie mono -> oba kanaly
         eltdrums::Machine::HostPos hp;
@@ -214,8 +217,8 @@ public:
         { hp.valid = true; hp.playing = pi->getIsPlaying(); if (const auto q = pi->getPpqPosition()) hp.ppq = *q; else hp.valid = false; if (const auto t = pi->getBpm()) hp.bpm = *t; }
         tab.process (l, r, n, hp);                                                 // tabulatura gra jak gitara wpieta do wejscia: przez kostki, wzmacniacz i kolumne
         { const int t = tab.consumeTransport(); if (tabLink.load() && drums.on.load()) { if (t == 1) drums.playing = true; if (t == 2) drums.playing = false; } }
-        { const float w = wahParam->load(); if (lastWah < -50.0f) lastWah = w; else if (std::abs (w - lastWah) > 1.0e-4f) { lastWah = w; engine.pedals.set (eltfx::pdWahPedal, 0, w); } }   // ruch pedalu ekspresji / automatyki -> galka Pedal kostki WAH
-        if (isBass())
+        { const float w = wahParam->load(); if (wahSync.exchange (false)) lastWah = w; else if (std::abs (w - lastWah) > 1.0e-4f) { lastWah = w; engine.pedals.set (eltfx::pdWahPedal, 0, w); } }   // ruch pedalu ekspresji / automatyki -> galka Pedal kostki WAH
+        if (bassNow)
         {
             // BAS: prawdziwa gitara basowa -> modul basowy bez oktawera -> ten sam korektor, analizator i stroik co dla gitary
             if (! wasBass) { bass.reset(); wasBass = true; engine.startFade(); }
@@ -234,6 +237,13 @@ public:
             bass.process (l, r2, n); engine.postStage (l, r, n);
         }
         else { if (wasBass) { wasBass = false; engine.clearState(); engine.startFade(); } engine.process (l, r, n); }
+        if (swOut || swG < 1.0f)
+        {
+            const float fs = (float) jmax (8000.0, getSampleRate()), dn = 1.0f / (0.006f * fs), up = 1.0f / (0.012f * fs);
+            const int wait = swOut ? jmax (0, n - (int) std::ceil (swG / dn)) : 0;                    // duzy bufor: sciszenie na samym koncu, zeby nie bylo dluzszej dziury
+            for (int i = 0; i < n; ++i) { if (! swOut) swG = jmin (1.0f, swG + up); else if (i >= wait) swG = jmax (0.0f, swG - dn); l[i] *= swG; if (r != nullptr) r[i] *= swG; }
+            if (swOut && swG < 1.0e-3f) swG = 0.0f;                                                   // reszta z zaokraglen nie moze przedluzyc ciszy o caly bufor
+        }
         const bool mOn = (int) mIL.size() >= n && (multi.playing.load (std::memory_order_relaxed) || multi.recording.load (std::memory_order_relaxed));
         if (mOn) { FloatVectorOperations::copy (mIL.data(), l, n); FloatVectorOperations::copy (mIR.data(), r != nullptr ? r : l, n); }     // wyjscie wzmacniacza (bez perkusji) - zrodlo nagrania gitary i basu
         if (drums.on.load (std::memory_order_relaxed))                           // automat perkusyjny: dokladany za wzmacniaczem (bebny nie ida przez piec)
@@ -343,7 +353,7 @@ public:
         if (! hasRoom) setParam ("roomOn", 0.0f);                                // zapis sprzed 2.1.0 (bez modulu ROOM) brzmi jak dawniej
         if (! hasBass) setParam ("bassMode", 0.0f);                              // stan zapisany starsza wersja (bez trybu BAS) = gitara
         loadNam (x);
-        lastWah = -100.0f; forceCab = true; refreshCab();
+        wahSync = true; forceCab = true; refreshCab();
     }
     void saveIrLevel (XmlElement& x) const { if (irPath.isNotEmpty()) x.setAttribute ("irLevel", engine.irLegacyLevel.load() ? 0 : 1); }   // 1 = wlasna IR wyrownana do kolumn wbudowanych
     void saveNam (XmlElement& x) const { x.setAttribute ("namMode", engine.namMode.load()); nam.save (x); }
@@ -377,7 +387,7 @@ public:
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
 private:
     std::atomic<float>* knob[8] {}; std::atomic<float>* cabKnob[6] {}; std::atomic<float>* model {}, * boost {}, * cab {}, * mic1 {}, * mic2 {};
-    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = 5.0f; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
+    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = 5.0f; std::atomic<bool> wahSync { false }; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false; bool modeFresh = true, bassNow = false, swOut = false; int genNow = 1; float swG = 1.0f;
     CriticalSection prepLock; SpinLock audioLock; std::atomic<bool> prepared { false }; bool forceCab = false;
 };
 

@@ -117,8 +117,10 @@ public:
             m.addItem (2, eltlang::tr ("Półka dolna (wszystko poniżej)"), true, b.type.load() == elt::eqLowShelf);
             m.addItem (3, eltlang::tr ("Półka górna (wszystko powyżej)"), true, b.type.load() == elt::eqHighShelf);
             m.addSeparator(); m.addItem (4, eltlang::tr ("Pasmo włączone"), true, b.on.load()); m.addItem (5, eltlang::tr ("Wyzeruj to pasmo"));
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [this, i] (int res)
+            Component::SafePointer<EqPanel> safe (this);
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [this, safe, i] (int res)
             {
+                if (safe == nullptr) return;                                      // okno zamkniete przy otwartym menu
                 auto& bb = eq.band[i];
                 if (res >= 1 && res <= 3) { bb.type = res - 1; if (res != 1) bb.q = jmin (bb.q.load(), 1.2f); } else if (res == 4) bb.on = ! bb.on.load(); else if (res == 5) eq.resetBand (i);
                 if (res != 0) { ++eq.version; repaint(); }

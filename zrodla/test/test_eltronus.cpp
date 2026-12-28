@@ -875,12 +875,25 @@ int main (int argc, char** argv)
             check (tw < calm * 3.0f + 0.01f, "Krecenie GAIN i POZIOM w trakcie grania bez trzaskow (najwiekszy skok " + String (tw, 4) + ", bez krecenia " + String (calm, 4) + ")");
         }
         {   // przelaczanie gitara <-> bas w trakcie grania: bez trzasku (miekkie wejscie)
-            EltronusProcessor p; p.applyPreset (19); p.setParam ("gate", 0.0f); p.setParam ("bGate", 0.0f); p.setPlayConfigDetails (2, 2, sr, 256); p.prepareToPlay (sr, 256); MidiBuffer mm; float jump = 0, prev = 0; bool fin2 = true;
+            EltronusProcessor p; p.applyPreset (19); p.setParam ("gate", 0.0f); p.setParam ("bGate", 0.0f); p.setPlayConfigDetails (2, 2, sr, 256); p.prepareToPlay (sr, 256); MidiBuffer mm; float jump = 0, calm = 0, prev = 0; bool fin2 = true;
             for (int blk = 0; blk < 200; ++blk) { AudioBuffer<float> b (2, 256); for (int i = 0; i < 256; ++i) { const float v = 0.1f * (float) std::sin (2.0 * MathConstants<double>::pi * 82.4 * (blk * 256 + i) / sr); b.setSample (0, i, v); b.setSample (1, i, v); }
                 if (blk == 60 || blk == 140) p.setParam ("bassMode", 1.0f); if (blk == 100 || blk == 180) p.setParam ("bassMode", 0.0f);
-                p.processBlock (b, mm); const bool sw = blk == 60 || blk == 100 || blk == 140 || blk == 180; if (sw) jump = jmax (jump, std::abs (b.getSample (0, 0)), std::abs (b.getSample (0, 1) - b.getSample (0, 0))); (void) prev;
+                p.processBlock (b, mm); const bool sw = blk >= 60 && blk % 40 >= 20 && blk % 40 < 26; for (int i = 0; i < 256; ++i) { const float x = b.getSample (0, i); if (blk > 20) (sw ? jump : calm) = jmax (sw ? jump : calm, std::abs (x - prev)); prev = x; }
                 if (! std::isfinite (b.getMagnitude (0, 256))) fin2 = false; }
-            check (fin2 && jump < 0.02f, "Przelaczanie gitara/bas w trakcie grania: start od ciszy, bez trzasku (" + String (jump, 4) + ")");
+            check (fin2 && jump < calm * 3.0f, "Przelaczanie gitara/bas w trakcie grania: najwiekszy skok probki przy przelaczeniu " + String (jump, 4) + ", w zwyklym graniu " + String (calm, 4));
+        }
+        for (int kind = 0; kind < 2; ++kind) for (int bs : { 32, 256, 2048 })   // tryb BAS i "Nowe modelowanie": trzask = to, co powyzej 9 kHz przy niskim tonie; wczesniej -11...-20 dB
+        {
+            EltronusProcessor p; p.applyPreset (19); p.setPlayConfigDetails (2, 2, sr, bs); p.prepareToPlay (sr, bs); MidiBuffer mm; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (sr, 9000.0f, i == 0 ? 0.518f : i == 1 ? 0.707f : 1.93f);
+            const int total = 96000 / bs, at = total / 2; float pk = 0, click = 0; int quiet = 0, longest = 0; long pos = 0;
+            for (int blk = 0; blk < total; ++blk)
+            {
+                AudioBuffer<float> b (2, bs); for (int i = 0; i < bs; ++i, ++pos) { const float v = 0.02f * (float) std::sin (2.0 * MathConstants<double>::pi * 110.0 * pos / sr); b.setSample (0, i, v); b.setSample (1, i, v); }
+                if (blk == at) p.setParam (kind == 0 ? "bassMode" : "modelGen", kind == 0 ? 1.0f : 0.0f);
+                p.processBlock (b, mm); for (int i = 0; i < bs; ++i) { const float x = b.getSample (0, i); float y = x; for (auto& q : f) y = q.process (0, y); if (blk < total / 4) continue; pk = jmax (pk, std::abs (x)); click = jmax (click, std::abs (y)); if (std::abs (x) < 1.0e-5f) longest = jmax (longest, ++quiet); else quiet = 0; }
+            }
+            const float d = Decibels::gainToDecibels (click / pk, -200.0f);
+            check (d < -45.0f && longest < (int) (0.02 * sr) && p.isBass() == (kind == 0), String (kind == 0 ? "Przelaczenie GITARA -> BAS" : "Przelaczenie modelowania") + ", bufor " + String (bs) + ": bez trzasku (" + String (d, 1) + " dB), cisza " + String (longest * 1000.0 / sr, 1) + " ms");
         }
         {   // szybkosc: 10 s dzwieku, bloki 128 - ile procesora
             auto cpu = [&] (int prog, double srr) { EltronusProcessor p; p.applyPreset (prog); p.setPlayConfigDetails (2, 2, srr, 128); p.prepareToPlay (srr, 128); MidiBuffer mm; auto g = guitar (srr, 5.0); AudioBuffer<float> b (2, g.getNumSamples()); b.copyFrom (0, 0, g, 0, 0, g.getNumSamples()); b.copyFrom (1, 0, g, 0, 0, g.getNumSamples());
@@ -1545,6 +1558,14 @@ int main (int argc, char** argv)
                 String err; (void) elttab::parseAsciiTab (elttext::fromBlock (b), err); String e2; (void) eltdrums::Machine::readDrumTab (elttext::fromBlock (b), e2);
             }
             check (fails == 0, "300 losowo zepsutych plikow tekstowych: czytanie bez awarii");
+            auto zipOf = [] (const String& x) { MemoryBlock o; ZipFile::Builder zb; zb.addEntry (new MemoryInputStream (x.toRawUTF8(), x.getNumBytesAsUTF8(), true), 6, "Content/score.gpif", Time()); MemoryOutputStream mo (o, false); zb.writeToStream (mo, nullptr); mo.flush(); return o; };
+            auto timed = [] (const MemoryBlock& m, const char* ext, bool& got) { elttab::TabDoc d; String er; const double t = Time::getMillisecondCounterHiRes(); got = d.loadData (m, ext, "x", er); return Time::getMillisecondCounterHiRes() - t; };
+            bool g1 = true, g2 = true, g3 = true, g4 = false; timed (zipOf ("<GPIF>" + String::repeatedString ("<a>", 100000)), "gp", g1); timed (zipOf ("<!DOCTYPE GPIF [<!ENTITY a \"<b>\">]><GPIF>&a;</GPIF>"), "gp", g2);
+            check (! g1 && ! g2, "Spreparowany .gp (100 000 zagniezdzen, wlasne definicje): odrzucony bez awarii");
+            String gx ("<GPIF><Tracks><Track id=\"0\"><Name>G</Name></Track></Tracks><MasterBars>"); gx << String::repeatedString ("<MasterBar><Bars>0</Bars></MasterBar>", 4000) << "</MasterBars><Bars><Bar id=\"0\"><Voices>0</Voices></Bar></Bars><Voices><Voice id=\"0\"><Beats>" << String::repeatedString ("0 ", 400)
+               << "</Beats></Voice></Voices><Beats><Beat id=\"0\"><Notes>0 0 0 0 0 0</Notes></Beat></Beats><Notes><Note id=\"0\"><Properties><Property name=\"String\"><String>1</String></Property><Property name=\"Fret\"><Fret>3</Fret></Property></Properties></Note></Notes></GPIF>";
+            const double ms3 = timed (zipOf (gx), "gp", g3); String lt; for (auto* q : { "e", "B", "G", "D", "A", "E" }) lt << q << "|" << String::repeatedString ("0-", 50000) << "|\n"; const double ms4 = timed (MemoryBlock (lt.toRawUTF8(), lt.getNumBytesAsUTF8()), "txt", g4);
+            check (! g3 && ms3 < 3000.0 && g4 && ms4 < 3000.0, "Miliony nut w malym .gp odrzucone (" + String (ms3, 0) + " ms), linia 100 000 znakow wczytana (" + String (ms4, 0) + " ms) - okno nie wisi");
         }
     }
     {

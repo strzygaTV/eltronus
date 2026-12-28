@@ -42,6 +42,7 @@ inline std::vector<int> playOrder (const std::vector<MBar>& mb)
     }
     return out;
 }
+static constexpr size_t kMaxNotes = 1000000; static const char* const kTooLong = "Ta tabulatura jest za długa.";
 inline std::shared_ptr<Song> buildSong (const String& title, double tempo, const std::vector<MBar>& mb, std::vector<RawTrack>& tracks, String& err)
 {
     if (mb.empty() || tracks.empty()) { err = "W tym pliku nie ma nut do zagrania."; return {}; }
@@ -49,6 +50,7 @@ inline std::shared_ptr<Song> buildSong (const String& title, double tempo, const
     std::vector<double> barLen; for (auto& b : mb) barLen.push_back (jlimit (0.25, 64.0, b.num * 4.0 / jmax (1, b.den)));
     const auto order = playOrder (mb); std::vector<std::vector<double>> starts ((size_t) mb.size());
     double t = 0.0; for (int bi : order) { starts[(size_t) bi].push_back (t); song->bars.push_back (t); t += barLen[(size_t) bi]; }
+    size_t work = 0;                                                         // spreparowany maly plik potrafi opisac miliony nut: liczymy razem z powtorzeniami
     for (auto& rt : tracks)
     {
         Track tr; tr.name = rt.name.trim().substring (0, 60); tr.drums = rt.drums; tr.open = rt.open;
@@ -58,10 +60,11 @@ inline std::shared_ptr<Song> buildSong (const String& title, double tempo, const
             if (rn.bar < 0 || rn.bar >= (int) mb.size()) continue;
             for (double s : starts[(size_t) rn.bar])
             {
+                if (++work > kMaxNotes) { err = String::fromUTF8 (kTooLong); return {}; }
                 const double b0 = s + rn.pos;
                 if (rt.drums) { const int midi = rn.fret; if (nd::pieceFromMidi (midi) >= 0 && tr.drumEv.size() < 200000) tr.drumEv.push_back ({ (int) std::lround (b0 * eltdrums::kTicks), (uint8) midi, (uint8) jlimit (1, 127, rn.vel) }); continue; }
                 if (rn.tie)                                                   // przedluzenie poprzedniego dzwieku na tej strunie
-                { for (auto it = tr.notes.rbegin(); it != tr.notes.rend(); ++it) if (it->str == rn.str && it->b1 <= b0 + 0.02 && it->b1 >= b0 - 8.0) { it->b1 = jmax (it->b1, b0 + rn.len); break; } continue; }
+                { int look = 2048; for (auto it = tr.notes.rbegin(); it != tr.notes.rend() && --look >= 0; ++it) if (it->str == rn.str && it->b1 <= b0 + 0.02 && it->b1 >= b0 - 8.0) { it->b1 = jmax (it->b1, b0 + rn.len); break; } continue; }
                 if (tr.notes.size() >= 400000) break;
                 Note n; n.b0 = b0; n.b1 = b0 + jmax (0.05, rn.len); n.str = rn.str; n.fret = rn.fret; n.tech = rn.tech; n.bend = rn.bend; n.vel = rn.vel; tr.notes.push_back (n);
             }
@@ -324,8 +327,28 @@ inline bool gpxUnpack (const MemoryBlock& in, MemoryBlock& gpif)
     return false;
 }
 
+// Glebokosc znacznikow przed czytaniem: czytnik XML wola sam siebie, wiec tysiace poziomow w spreparowanym pliku konczyly program.
+// Prawdziwy plik ma kilkanascie poziomow i nie ma definicji <!DOCTYPE / <!ENTITY.
+inline bool xmlDepthOk (const String& xml, int maxDepth = 200)
+{
+    const char* p = xml.toRawUTF8(); int depth = 0;
+    auto skipTo = [&p] (const char* end) { if (const char* e = std::strstr (p, end)) p = e + std::strlen (end); else p += std::strlen (p); };
+    while ((p = std::strchr (p, '<')) != nullptr)
+    {
+        if (std::strncmp (p, "<!--", 4) == 0) { p += 4; skipTo ("-->"); continue; }
+        if (std::strncmp (p, "<![CDATA[", 9) == 0) { p += 9; skipTo ("]]>"); continue; }
+        if (p[1] == '!') return false;
+        if (p[1] == '?') { p += 2; skipTo ("?>"); continue; }
+        if (p[1] == '/') { if (--depth <= 0) return true; ++p; continue; }
+        if (++depth > maxDepth) return false;
+        char q = 0, last = 0; for (++p; *p != 0; ++p) { if (q != 0) { if (*p == q) q = 0; continue; } if (*p == '"' || *p == '\'') { q = *p; last = 0; continue; } if (*p == '>') break; if (*p == '<') return false; if (! CharacterFunctions::isWhitespace (*p)) last = *p; }
+        if (last == '/' && --depth <= 0) return true;
+    }
+    return true;
+}
 inline std::shared_ptr<Song> readGpif (const String& xmlText, String& err)
 {
+    if (! xmlDepthOk (xmlText)) { err = String::fromUTF8 ("Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."); return {}; }
     std::unique_ptr<XmlElement> root (XmlDocument::parse (xmlText));
     if (root == nullptr || ! root->hasTagName ("GPIF")) { err = String::fromUTF8 ("Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."); return {}; }
     auto ints = [] (const String& s) { std::vector<int> v; StringArray a; a.addTokens (s, " ", ""); a.removeEmptyStrings(); for (auto& x : a) v.push_back (x.getIntValue()); return v; };
@@ -365,6 +388,42 @@ inline std::shared_ptr<Song> readGpif (const String& xmlText, String& err)
         if (auto* tp = rh->getChildByName ("PrimaryTuplet")) { const int nu = tp->getIntAttribute ("num", 1), de = tp->getIntAttribute ("den", 1); if (nu > 0 && de > 0) q = q * de / nu; }
         return q;
     };
+    // kazdy takt, glos, uderzenie i nuta sa czytane z XML raz, a potem brane z pamieci (te same moga byc uzyte w tysiacach miejsc)
+    std::map<int, std::vector<int>> voicesOf, beatsOf; struct BeatInfo { bool grace = false; double len = 1.0; std::vector<int> notes; }; std::map<int, BeatInfo> beatOf; struct NoteInfo { bool use = false; RawNote n; }; std::map<std::pair<int, int>, NoteInfo> noteOf;
+    auto listOf = [&] (std::map<int, std::vector<int>>& cache, int id, const XmlElement* e, const char* tag) -> const std::vector<int>& { auto it = cache.find (id); if (it == cache.end()) it = cache.emplace (id, ints (childText (e, tag))).first; return it->second; };
+    auto beatInfo = [&] (int id, const XmlElement* beat) -> const BeatInfo&
+    {
+        auto it = beatOf.find (id); if (it != beatOf.end()) return it->second;
+        BeatInfo b; b.grace = beat->getChildByName ("GraceNotes") != nullptr; const auto* rr = beat->getChildByName ("Rhythm"); b.len = rhythmLen (rr != nullptr ? rr->getIntAttribute ("ref", -1) : -1); b.notes = ints (childText (beat, "Notes"));
+        return beatOf.emplace (id, std::move (b)).first->second;
+    };
+    auto readNote = [&] (const XmlElement* note, size_t ti) -> NoteInfo
+    {
+        NoteInfo out; RawNote& n = out.n; const auto& rt = tracks[ti]; const int ns = (int) rt.open.size();
+        if (auto* tie = note->getChildByName ("Tie")) n.tie = tie->getBoolAttribute ("destination");
+        if (rt.drums)
+        {
+            int midi = -1;
+            if (auto* ia = note->getChildByName ("InstrumentArticulation")) { const int k = ia->getAllSubText().getIntValue(); if (k >= 0 && k < (int) artMidi[ti].size()) midi = artMidi[ti][(size_t) k]; }
+            if (midi < 0) if (auto* pe = prop (note, "Element")) { static const int map[17][3] = { {35,35,35},{38,38,37},{56,56,56},{56,56,56},{56,56,56},{43,43,43},{45,45,45},{47,47,47},{48,48,48},{50,50,50},{42,46,46},{44,44,44},{57,57,57},{49,49,49},{55,55,55},{51,51,53},{52,52,52} };
+                                                                const int e = childText (pe, "Element").getIntValue(); const auto* pv = prop (note, "Variation"); const int v = pv != nullptr ? jlimit (0, 2, childText (pv, "Variation").getIntValue()) : 0; if (e >= 0 && e < 17) midi = map[e][v]; }
+            if (midi < 0) if (auto* pm = prop (note, "Midi")) midi = childText (pm, "Number").getIntValue();
+            if (midi == 53) midi = 51;
+            if (midi > 0 && ! n.tie) { n.fret = midi; out.use = true; }
+            return out;
+        }
+        const auto* ps = prop (note, "String"); const auto* pf = prop (note, "Fret"); if (ps == nullptr) return out;
+        const int s = childText (ps, "String").getIntValue(); n.str = jlimit (0, jmax (0, ns - 1), s); n.fret = pf != nullptr ? jlimit (0, 99, childText (pf, "Fret").getIntValue()) : 0;
+        if (prop (note, "PalmMuted") != nullptr) n.tech |= tPM;
+        if (prop (note, "Muted") != nullptr) n.tech |= tDead;
+        if (prop (note, "HopoDestination") != nullptr) n.tech |= tHammer;
+        if (auto* sl = prop (note, "Slide")) { const int fl = childText (sl, "Flags").getIntValue(); if (fl & 3) n.tech |= tSlideUp; }
+        if (prop (note, "Bended") != nullptr) { float mx = 0.0f; for (const char* k : { "BendMiddleValue", "BendDestinationValue" }) if (auto* bv = prop (note, k)) mx = jmax (mx, (float) childText (bv, "Float").getDoubleValue()); if (mx > 0.0f) { n.tech |= tBend; n.bend = jlimit (0.5f, 4.0f, mx / 50.0f); } }
+        if (auto* ht = prop (note, "HarmonicType")) if (childText (ht, "HType") != "NoHarmonic" && childText (ht, "HType").isNotEmpty()) n.tech |= tHarm;
+        if (note->getChildByName ("Vibrato") != nullptr) n.tech |= tVibrato;
+        out.use = true; return out;
+    };
+    size_t steps = 0, made = 0;
     std::vector<MBar> mbars; int barNo = 0;
     if (auto* mbs = root->getChildByName ("MasterBars"))
         for (auto* m : mbs->getChildWithTagNameIterator ("MasterBar"))
@@ -377,42 +436,23 @@ inline std::shared_ptr<Song> readGpif (const String& xmlText, String& err)
             const auto barIds = ints (childText (m, "Bars"));
             for (size_t ti = 0; ti < barIds.size() && ti < tracks.size(); ++ti)
             {
-                auto bi = bars.find (barIds[ti]); if (bi == bars.end()) continue; auto& rt = tracks[ti]; const int ns = (int) rt.open.size();
-                for (int vid : ints (childText (bi->second, "Voices")))
+                auto bi = bars.find (barIds[ti]); if (bi == bars.end()) continue; auto& rt = tracks[ti];
+                for (int vid : listOf (voicesOf, barIds[ti], bi->second, "Voices"))
                 {
+                    if (++steps > 4 * kMaxNotes) { err = String::fromUTF8 (kTooLong); return {}; }
                     auto vi = voices.find (vid); if (vid < 0 || vi == voices.end()) continue; double pos = 0.0;
-                    for (int bid : ints (childText (vi->second, "Beats")))
+                    for (int bid : listOf (beatsOf, vid, vi->second, "Beats"))
                     {
-                        auto be = beats.find (bid); if (be == beats.end()) continue; const auto* beat = be->second;
-                        if (beat->getChildByName ("GraceNotes") != nullptr) continue;
-                        const auto* rr = beat->getChildByName ("Rhythm"); const double len = rhythmLen (rr != nullptr ? rr->getIntAttribute ("ref", -1) : -1);
-                        for (int nid : ints (childText (beat, "Notes")))
+                        if (++steps > 4 * kMaxNotes) { err = String::fromUTF8 (kTooLong); return {}; }
+                        auto be = beats.find (bid); if (be == beats.end()) continue; const auto& beat = beatInfo (bid, be->second);
+                        if (beat.grace) continue;
+                        for (int nid : beat.notes)
                         {
-                            auto ni = notes.find (nid); if (ni == notes.end()) continue; const auto* note = ni->second; RawNote n; n.bar = barNo; n.pos = pos; n.len = len;
-                            if (auto* tie = note->getChildByName ("Tie")) n.tie = tie->getBoolAttribute ("destination");
-                            if (rt.drums)
-                            {
-                                int midi = -1;
-                                if (auto* ia = note->getChildByName ("InstrumentArticulation")) { const int k = ia->getAllSubText().getIntValue(); if (k >= 0 && k < (int) artMidi[ti].size()) midi = artMidi[ti][(size_t) k]; }
-                                if (midi < 0) if (auto* pe = prop (note, "Element")) { static const int map[17][3] = { {35,35,35},{38,38,37},{56,56,56},{56,56,56},{56,56,56},{43,43,43},{45,45,45},{47,47,47},{48,48,48},{50,50,50},{42,46,46},{44,44,44},{57,57,57},{49,49,49},{55,55,55},{51,51,53},{52,52,52} };
-                                                                                    const int e = childText (pe, "Element").getIntValue(); const auto* pv = prop (note, "Variation"); const int v = pv != nullptr ? jlimit (0, 2, childText (pv, "Variation").getIntValue()) : 0; if (e >= 0 && e < 17) midi = map[e][v]; }
-                                if (midi < 0) if (auto* pm = prop (note, "Midi")) midi = childText (pm, "Number").getIntValue();
-                                if (midi == 53) midi = 51;
-                                if (midi > 0 && ! n.tie) { n.fret = midi; rt.notes.push_back (n); }
-                                continue;
-                            }
-                            const auto* ps = prop (note, "String"); const auto* pf = prop (note, "Fret"); if (ps == nullptr) continue;
-                            const int s = childText (ps, "String").getIntValue(); n.str = jlimit (0, jmax (0, ns - 1), s); n.fret = pf != nullptr ? jlimit (0, 99, childText (pf, "Fret").getIntValue()) : 0;
-                            if (prop (note, "PalmMuted") != nullptr) n.tech |= tPM;
-                            if (prop (note, "Muted") != nullptr) n.tech |= tDead;
-                            if (prop (note, "HopoDestination") != nullptr) n.tech |= tHammer;
-                            if (auto* sl = prop (note, "Slide")) { const int fl = childText (sl, "Flags").getIntValue(); if (fl & 3) n.tech |= tSlideUp; }
-                            if (prop (note, "Bended") != nullptr) { float mx = 0.0f; for (const char* k : { "BendMiddleValue", "BendDestinationValue" }) if (auto* bv = prop (note, k)) mx = jmax (mx, (float) childText (bv, "Float").getDoubleValue()); if (mx > 0.0f) { n.tech |= tBend; n.bend = jlimit (0.5f, 4.0f, mx / 50.0f); } }
-                            if (auto* ht = prop (note, "HarmonicType")) if (childText (ht, "HType") != "NoHarmonic" && childText (ht, "HType").isNotEmpty()) n.tech |= tHarm;
-                            if (note->getChildByName ("Vibrato") != nullptr) n.tech |= tVibrato;
-                            rt.notes.push_back (n);
+                            if (++steps > 4 * kMaxNotes || made > kMaxNotes) { err = String::fromUTF8 (kTooLong); return {}; }
+                            auto ni = notes.find (nid); if (ni == notes.end()) continue; const std::pair<int, int> key (nid, (int) ti); auto it = noteOf.find (key); if (it == noteOf.end()) it = noteOf.emplace (key, readNote (ni->second, ti)).first;
+                            if (! it->second.use) continue; RawNote n = it->second.n; n.bar = barNo; n.pos = pos; n.len = beat.len; rt.notes.push_back (n); ++made;
                         }
-                        pos += len;
+                        pos += beat.len;
                     }
                 }
             }

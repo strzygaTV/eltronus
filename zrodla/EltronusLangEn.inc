@@ -402,6 +402,8 @@
 { "Tabulatura", "Tab" },
 { "Tabulatura gra przez wzmacniacz i kostki, jak gitara wpięta do wejścia. Klik w tabulaturę = start od tego miejsca. Kółko myszy = przewijanie.", "The tab plays through the amp and pedals, like a guitar plugged into the input. Click the tab = start from there. Mouse wheel = scroll." },
 { "Tabulatura ze schowka", "Tab from clipboard" },
+{ "Ta tabulatura jest za długa.", "This tablature is too long." },
+{ "Nie udało się zapisać obecnego projektu, więc zostaje otwarty, żeby nagranie nie przepadło. Sprawdź wolne miejsce na dysku i spróbuj jeszcze raz.", "The current project could not be saved, so it stays open and your recording is not lost. Check the free disk space and try again." },
 { "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję.", "This Guitar Pro file is damaged or has an unknown version." },
 { "To nie jest plik Guitar Pro 3, 4 ani 5.", "This is not a Guitar Pro 3, 4 or 5 file." },
 { "W tym pliku nie ma nut do zagrania.", "There are no notes to play in this file." },
