@@ -189,7 +189,7 @@ WHAT IS INSIDE
   - Knobs: Gain, Bass, Mid, Treble, Presence, Level, Gate, Tight. Boost in front of the amp.
   - Cabinet and mics: 11 cabinets, 2 microphones with a mix, mic position and distance, cabinet resonance,
     low cut, high cut, live response curve. You can load your own IR file (WAV).
-  - 50 factory tones: 14 "STYLES" (meaty death metal), 8 "NOKAUT", 9 "BASS"
+  - 57 factory tones: 14 "STYLES" (meaty death metal), 6 "STONER", "STAY BRUTAL", 8 "NOKAUT", 9 "BASS"
     and 19 classics. Your own presets: Save / Delete.
   - BASS mode: the "Mode: GUITAR" button switches to a bass amp. Plug in a real bass, no octaver.
     6 bass heads, 8 bass cabinets, drive, blend, compressor, EQ, gate.

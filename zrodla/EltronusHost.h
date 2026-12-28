@@ -38,20 +38,21 @@ public:
     {
         if (! ok (i)) return false; auto& s = slot[i]; s.error.clear();
         if (! eltdrums::Trusted::pathLooksOk (path) || ! File (path).exists()) { s.error = "Nie znaleziono pliku wtyczki VST3."; ++ver; return false; }
-        if (File (path).getFileName().containsIgnoreCase ("NAPIERDALATOR")) { s.error = "Tej wtyczki nie da się włożyć samej w siebie."; ++ver; return false; }
+        if (File (path).getFileName().containsIgnoreCase ("NAPIERDALATOR")) { s.error = String::fromUTF8 ("Tej wtyczki nie da się włożyć samej w siebie."); ++ver; return false; }
         OwnedArray<PluginDescription> found; for (auto* f : fm.getFormats()) if (f->fileMightContainThisPluginType (path)) f->findAllTypesForFile (found, path);
-        if (found.isEmpty()) { s.error = "Ten plik nie jest wtyczką VST3, którą da się wczytać."; ++ver; return false; }
+        if (found.isEmpty()) { s.error = String::fromUTF8 ("Ten plik nie jest wtyczką VST3, którą da się wczytać."); ++ver; return false; }
         const PluginDescription* d = nullptr; for (auto* x : found) if (! x->isInstrument) { d = x; break; }
-        if (d == nullptr) { s.error = "To jest instrument, a nie efekt. Na pedalboard pasują tylko efekty."; ++ver; return false; }
+        if (d == nullptr) { s.error = String::fromUTF8 ("To jest instrument, a nie efekt. Na pedalboard pasują tylko efekty."); ++ver; return false; }
         String e2; auto inst = fm.createPluginInstance (*d, fs, blockCap, e2);
-        if (inst == nullptr) { s.error = "Wtyczka nie dała się uruchomić."; ++ver; return false; }
-        if (inst->getTotalNumInputChannels() < 1 || inst->getTotalNumOutputChannels() < 1) { s.error = "Ta wtyczka nie ma wejścia albo wyjścia dźwięku."; ++ver; return false; }
+        if (inst == nullptr) { s.error = String::fromUTF8 ("Wtyczka nie dała się uruchomić."); ++ver; return false; }
+        if (inst->getTotalNumInputChannels() < 1 || inst->getTotalNumOutputChannels() < 1) { s.error = String::fromUTF8 ("Ta wtyczka nie ma wejścia albo wyjścia dźwięku."); ++ver; return false; }
         setup (s, *inst); if (state != nullptr && state->getSize() > 0) inst->setStateInformation (state->getData(), (int) state->getSize());
         closeEditor (i);
         std::unique_ptr<AudioPluginInstance> old; { const SpinLock::ScopedLockType l (s.lock); old = std::move (s.plugin); s.plugin = std::move (inst); }
         old.reset(); s.path = path; s.name = d->name.substring (0, 60); s.on = true; ++ver; return true;
     }
-    void unload (int i) override
+    void unload (int i) override { if (ok (i)) { release (i); slot[i].savedPath.clear(); slot[i].savedState.reset(); } }      // uzytkownik zdjal wtyczke: znika tez z zapisu
+    void release (int i)
     {
         if (! ok (i)) return; auto& s = slot[i]; closeEditor (i);
         std::unique_ptr<AudioPluginInstance> old; { const SpinLock::ScopedLockType l (s.lock); old = std::move (s.plugin); } old.reset(); s.path.clear(); s.name.clear(); s.error.clear(); ++ver;
@@ -61,7 +62,7 @@ public:
         if (! loaded (i)) return; auto& s = slot[i];
         if (s.win == nullptr)
         {
-            auto* ed = s.plugin->hasEditor() ? s.plugin->createEditorIfNeeded() : nullptr; if (ed == nullptr) { s.error = "Ta wtyczka nie ma własnego okna."; ++ver; return; }
+            auto* ed = s.plugin->hasEditor() ? s.plugin->createEditorIfNeeded() : nullptr; if (ed == nullptr) { s.error = String::fromUTF8 ("Ta wtyczka nie ma własnego okna."); ++ver; return; }
             struct W : DocumentWindow { W (const String& t) : DocumentWindow (t, Colour (0xff0a0e1a), DocumentWindow::closeButton) {} void closeButtonPressed() override { setVisible (false); } };
             s.win = std::make_unique<W> (s.name); s.win->setUsingNativeTitleBar (true); s.win->setContentNonOwned (ed, true); s.win->setResizable (ed->isResizable(), false); s.win->setAlwaysOnTop (true);
             if (near != nullptr) s.win->centreAroundComponent (near, s.win->getWidth(), s.win->getHeight());
@@ -79,7 +80,12 @@ public:
         x.setAttribute ("vstSlots", kSlots);
         for (int i = 0; i < kSlots; ++i)
         {
-            const auto& s = slot[i]; const String k = "vst" + String (i); if (s.path.isEmpty() || s.plugin == nullptr) continue;
+            const auto& s = slot[i]; const String k = "vst" + String (i);
+            if (pending || s.plugin == nullptr || s.path.isEmpty())                     // wtyczka jeszcze nie wczytana albo jej nie ma na tym komputerze: wpis z projektu zostaje w calosci
+            {
+                if (s.savedPath.isNotEmpty()) { x.setAttribute (k, s.savedPath); x.setAttribute (k + "On", s.savedOn ? 1 : 0); if (s.savedState.getSize() > 0) x.setAttribute (k + "State", s.savedState.toBase64Encoding()); }
+                continue;
+            }
             x.setAttribute (k, s.path); x.setAttribute (k + "On", s.on.load() ? 1 : 0);
             MemoryBlock mb; s.plugin->getStateInformation (mb); if (mb.getSize() > 0 && mb.getSize() < 3 * 1024 * 1024) x.setAttribute (k + "State", mb.toBase64Encoding());
         }
@@ -101,10 +107,10 @@ public:
         for (int i = 0; i < kSlots; ++i)
         {
             auto& s = slot[i];
-            if (s.savedPath.isEmpty()) { if (s.plugin != nullptr) unload (i); continue; }
+            if (s.savedPath.isEmpty()) { if (s.plugin != nullptr) release (i); continue; }
             if (s.savedPath == s.path && s.plugin != nullptr) { if (s.savedState.getSize() > 0) s.plugin->setStateInformation (s.savedState.getData(), (int) s.savedState.getSize()); s.on = s.savedOn; continue; }
-            if (! eltdrums::Trusted::has (s.savedPath)) { unload (i); s.error = "Projekt prosi o wtyczkę, której jeszcze nie wybierałeś na tym komputerze. Kliknij i wybierz ją sam."; continue; }
-            if (load (i, s.savedPath, &s.savedState)) s.on = s.savedOn;
+            if (! eltdrums::Trusted::has (s.savedPath)) { release (i); s.error = String::fromUTF8 ("Projekt prosi o wtyczkę, której jeszcze nie wybierałeś na tym komputerze. Kliknij i wybierz ją sam."); continue; }
+            if (load (i, s.savedPath, &s.savedState)) s.on = s.savedOn; else if (s.plugin != nullptr) { const String e = s.error; release (i); s.error = e; }
         }
         ++ver;
     }

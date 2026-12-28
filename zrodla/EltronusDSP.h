@@ -630,10 +630,18 @@ public:
         const size_t maxLen = (size_t) (r->sampleRate * 2.0);                                  // odpowiedz kolumny jest krotka; dluzszy plik przycinamy do 2 s, zeby nie zajal procesora
         r.reset();
         conv.loadImpulseResponse (f, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::yes, maxLen, dsp::Convolution::Normalise::yes);
-        userIR = true; if (cabNow.cab == kCabIR) mode = 2; return true;
+        irLegacyLevel = false; userIR = true; if (cabNow.cab == kCabIR) mode = 2; return true;
     }
     bool hasUserIR() const { return userIR; }
+    // Wlasna IR gra tak glosno jak kolumny wbudowane (normalizacja z biblioteki zostawiala ja srednio 13,3 dB ciszej). Projekty i presety zapisane wczesniej zachowuja dawna glosnosc.
+    static constexpr float kUserIRGain = 4.6238f; std::atomic<bool> irLegacyLevel { false };
 
+    void processGatePro (float* x, int n)                                                     // bramka PRO (gitara i tryb BAS): ten sam sygnal na oba wejscia (mono), wynik z jednego kanalu
+    {
+        if (gateProP[ngt::pOn].load (std::memory_order_relaxed) < 0.5f && ! gatePro.learning.load()) return;   // przy samej nauce progu bramka nie tnie (wlacznik 0), tylko mierzy
+        float gp[ngt::pCount]; for (int i = 0; i < ngt::pCount; ++i) gp[i] = gateProP[i].load (std::memory_order_relaxed);
+        gatePro.process (x, x, n, gp);
+    }
     void process (float* l, float* r, int total)
     {
         for (int off = 0; off < total; off += blockMax) processChunk (l + off, r != nullptr ? r + off : nullptr, jmin (blockMax, total - off));
@@ -681,12 +689,7 @@ private:
         }
         tapIn.push (mono2.data(), n);                                                         // czysta gitara dla stroika
         gate.process (mono2.data(), n, GateSettings::knobToDb (p.gate), gateSet);             // bramka szumow (okno "Bramka szumow")
-        if (gateProP[ngt::pOn].load (std::memory_order_relaxed) >= 0.5f || gatePro.learning.load())
-        {   // bramka PRO: ten sam sygnal na oba wejscia silnika (mono), wynik z jednego kanalu
-            float gp[ngt::pCount]; for (int i = 0; i < ngt::pCount; ++i) gp[i] = gateProP[i].load (std::memory_order_relaxed);
-            gp[ngt::pOn] = gp[ngt::pOn];                                                       // przy samej nauce progu bramka nie tnie (wlacznik 0), tylko mierzy
-            gatePro.process (mono2.data(), mono2.data(), n, gp);
-        }
+        processGatePro (mono2.data(), n);
         board.processPre (mono2.data(), n, pedals);                                           // kostki przed wzmacniaczem (kompresor, overdrive, pila)
         if (extPre) extPre (mono2.data(), n);                                                 // wtyczki VST3 przed wzmacniaczem
         const int nm = namMode.load (std::memory_order_relaxed), gn = gen.load (std::memory_order_relaxed);
@@ -737,6 +740,7 @@ private:
         {
             std::copy (mono.begin(), mono.begin() + n, mono2.begin());
             float* ch2[2] = { mono.data(), mono2.data() }; dsp::AudioBlock<float> cbk (ch2, 2, (size_t) n); dsp::ProcessContextReplacing<float> ctx (cbk); conv.process (ctx);
+            if (! irLegacyLevel.load (std::memory_order_relaxed)) { FloatVectorOperations::multiply (mono.data(), kUserIRGain, n); FloatVectorOperations::multiply (mono2.data(), kUserIRGain, n); }
         }
         const float outTarget = Decibels::decibelsToGain ((p.level - 5.0f) * 3.0f - 6.0f); if (outSm < 0.0f) outSm = outTarget;
         const float og0 = outSm, dOg = (outTarget - og0) / (float) n; outSm = outTarget;                     // galka POZIOM wygladzana

@@ -69,7 +69,7 @@ public:
                 return p;
             };
             g.setGradientFill (ColourGradient (Colour (0xb04f9bff), 0, r.getY(), Colour (0x3010307a), 0, r.getBottom(), false)); g.fillPath (pathOf (smPost, true));
-            g.setColour (Colour (0xffff7a5c)); g.strokePath (pathOf (smPost, false), PathStrokeType (1.4f));
+            g.setColour (Colour (0xff8fc4ff)); g.strokePath (pathOf (smPost, false), PathStrokeType (1.4f));
             if (preBtn.getToggleState()) { g.setColour (Colour (0xffb8b8c0).withAlpha (0.75f)); g.strokePath (pathOf (smPre, false), PathStrokeType (1.1f)); }
             if (holdBtn.getToggleState()) { g.setColour (Colour (0xffffe060).withAlpha (0.8f)); g.strokePath (pathOf (peak, false), PathStrokeType (1.0f)); }
             // krzywa korektora

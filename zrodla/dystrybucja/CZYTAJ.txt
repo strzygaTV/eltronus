@@ -62,7 +62,7 @@ CO JEST W ŚRODKU
   - Gałki: Gain, Bass, Mid, Treble, Presence, Poziom, Bramka, Tight. Boost przed piecem.
   - Kolumna i mikrofony: 11 kolumn (w tym 3 deathmetalowe), 2 mikrofony z miksem, pozycja mikrofonu na membranie,
     odległość, rezonans kolumny, low cut, high cut, wykres na żywo. Można wczytać własny plik IR (WAV).
-  - 50 gotowych brzmień: 9 "BAS" (gitara basowa), 14 "STYLE" (mięsisty death metal), 8 "NOKAUT"
+  - 57 gotowych brzmień: 9 "BAS" (gitara basowa), 14 "STYLE" (mięsisty death metal), 6 "STONER", "STAY BRUTAL", 8 "NOKAUT"
     i 19 klasycznych (sceny, style, sprzęt). Własne presety: Zapisz / Usuń.
   - Korektor i analizator widma w osobnym oknie: 8 punktów na krzywej. Złap punkt i przesuń: góra/dół = głośność
     pasma, lewo/prawo = częstotliwość, kółko myszy = szerokość, dwuklik = wyzeruj, prawy przycisk = rodzaj pasma.

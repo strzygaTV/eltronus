@@ -42,7 +42,7 @@ static float detectPitch (const float* x, int n, double sr, float* clarity = nul
     const float a2 = f2[(size_t) (bi - 1)], b2 = f2[(size_t) bi], c2 = f2[(size_t) (bi + 1)], den2 = a2 - 2.0f * b2 + c2;
     return (float) (sr / ((float) (t0 - 1 + bi) + (std::abs (den2) > 1.0e-9f ? 0.5f * (a2 - c2) / den2 : 0.0f)));
 }
-static String noteName (int midi) { static const char* n[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" }; return String (n[((midi % 12) + 12) % 12]) + String (midi / 12 - 1); }   // po polsku: H = B
+static String noteName (int midi) { static const char* n[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" }; const int k = ((midi % 12) + 12) % 12; return (k == 11 && eltlang::lang() == eltlang::langEn ? String ("B") : String (n[k])) + String (midi / 12 - 1); }   // po polsku: H = B
 static float midiToHz (float m, float refA = 440.0f) { return refA * std::pow (2.0f, (m - 69.0f) / 12.0f); }
 static float hzToMidi (float hz, float refA = 440.0f) { return 69.0f + 12.0f * std::log2 (hz / refA); }
 // Wzorzec stroju (czestotliwosc dzwieku A): do wyboru, zapamietywany w pliku stroik.txt w folderze ustawien.
@@ -106,7 +106,7 @@ public:
     {
         g.fillAll (Colour (0xff121214)); auto r = getLocalBounds().reduced (12, 8).withTrimmedTop (34);
         const auto& tu = kTunings[jlimit (0, kNumTunings - 1, tuningBox.getSelectedId() - 1)];
-        int target = -1; float cents = 0.0f; String name = "–";
+        int target = -1; float cents = 0.0f; String name = String::fromUTF8 ("–");
         if (hz > 0.0f)
         {
             const float mf = hzToMidi (hz, (float) refA());

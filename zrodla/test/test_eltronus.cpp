@@ -257,7 +257,8 @@ static void genTests()
             double v[2]; for (int g = 0; g < 2; ++g) { EltronusProcessor p; make (p, i, g); auto y = runProc (p, in, sr, 512); okF = okF && finite (y); elt::Biquad s1, s2; s1.highShelf (sr, 1500.0, 4.0); s2.highPass (sr, 38.0, 0.5); auto* w = y.getWritePointer (0); for (int k = 0; k < y.getNumSamples(); ++k) w[k] = s2.process (0, s1.process (0, w[k])); v[g] = rmsDb (w, y.getNumSamples()); }
             const double d = v[1] - v[0]; if (d < lo) { lo = d; wl = i; } if (d > hi) { hi = d; wh = i; }
         }
-        check (okF && lo > -2.5 && hi < 2.5, "glosnosc gotowych brzmien: nowe wzgledem klasycznego od " + String (lo, 1) + " (nr " + String (wl) + ") do " + String (hi, 1) + " dB (nr " + String (wh) + ")");
+        check (okF && lo > -2.6 && hi < 2.5,   /* najnizej nr 5 (Eltronus): celowo sciszony, bo jego szczyty przekraczaly 0 dBFS */
+                "glosnosc gotowych brzmien: nowe wzgledem klasycznego od " + String (lo, 1) + " (nr " + String (wl) + ") do " + String (hi, 1) + " dB (nr " + String (wh) + ")");
     }
     {   // sam wzmacniacz, ton 220 Hz: harmoniczne parzyste przy cichym graniu, dynamika, dol przed przesterem
         auto tone = [&] (int gen, int model, float gain, double f, float amp) { elt::Engine e; e.gen = gen; e.prepare (sr, 512); e.p.model = model; e.p.gain = gain; e.p.gate = 0; e.p.tight = 2; e.p.boost = 1; elt::CabSettings s; s.cab = elt::kCabNone; e.setCab (s);
@@ -356,6 +357,58 @@ static void lampTests (const String& shot)
             savePng (ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f), shot.upToLastOccurrenceOf (".", false, false) + (bass ? "_bas" : "") + String (sk) + ".png"); ed.reset(); eltlang::skinRef() = was;
         }
 }
+// Poprawki po audycie z 28.12.2026: kazda usterka ma tu swoj test.
+static void auditTests()
+{
+    std::printf ("\n== 31. Poprawki po audycie ==\n"); const double sr = 48000.0;
+    {   // limiter: scisza, a nie obcina - ton 100 Hz 6 dB ponad sufitem ma zostac tonem; galka Powrot ma dzialac
+        auto thd = [&] (float rel) { eltfx::Settings s; eltfx::Board b; b.prepare (sr); s.setOn (eltfx::pdLimiter, true); s.set (eltfx::pdLimiter, 0, 0.0f); s.set (eltfx::pdLimiter, 1, 5.0f); s.set (eltfx::pdLimiter, 2, rel);
+            std::vector<float> x (96000); for (size_t i = 0; i < x.size(); ++i) x[i] = 1.0f * (float) std::sin (6.283185307179586 * 100.0 * (double) i / sr); for (int o = 0; o < 96000; o += 480) b.processLimiter (x.data() + o, nullptr, 480, s);
+            double re = 0, im = 0, e = 0; for (int i = 48000; i < 96000; ++i) { const double w = 6.283185307179586 * 100.0 * i / sr; re += x[(size_t) i] * std::cos (w); im += x[(size_t) i] * std::sin (w); e += (double) x[(size_t) i] * x[(size_t) i]; } const double h = 2.0 * (re * re + im * im) / 48000.0; return 100.0 * std::sqrt (jmax (0.0, e - h) / h); };
+        const double a = thd (0.0f), b = thd (4.0f), c = thd (10.0f);
+        check (b < 3.0 && c < 1.0, "Limiter nie znieksztalca tonu 100 Hz (Powrot 0 / 4 / 10: " + String (a, 2) + " / " + String (b, 2) + " / " + String (c, 2) + " %)"); check (a > 2.0 * c, "Limiter: galka Powrot dziala");
+    }
+    {   // A/B i preset zmieniaja brzmienie, a perkusje, tabulature i nazwe brzmienia zostawiaja
+        EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 256); p.prepareToPlay (sr, 256); p.applyPreset (25); p.drums.on = true; p.drums.kit = 5; p.drums.bpm = 200.0f; String e; p.tabDoc.loadText ("e|---3---5---|\nB|-----------|\nG|-----------|\nD|-----------|\nA|-----------|\nE|-0---0---0-|\n", "t", e);
+        MemoryBlock full; p.getStateInformation (full); p.setStateInformation (full.getData(), (int) full.getSize()); const bool had = p.tabDoc.song != nullptr; auto preset = p.stateXml(); p.drums.kit = 3; p.drums.bpm = 180.0f; p.abToggle(); p.abToggle();
+        check (had && p.drums.on.load() && p.drums.kit.load() == 3 && std::abs ((float) p.drums.bpm.load() - 180.0f) < 0.01f && p.tabDoc.song != nullptr && p.getCurrentProgram() == 25, "A/B nie rusza perkusji, tabulatury ani nazwy brzmienia");
+        p.setStateXml (*preset, false); check (p.drums.on.load() && p.drums.kit.load() == 3 && p.tabDoc.song != nullptr, "wlasny preset nie rusza perkusji ani tabulatury"); check (! preset->hasAttribute ("tabData") && ! preset->hasAttribute ("drums"), "preset nie zawiera perkusji ani tabulatury z projektu");
+        p.tabDoc.clear(); MemoryBlock m2; p.getStateInformation (m2); EltronusProcessor q; q.setStateInformation (m2.getData(), (int) m2.getSize()); check (q.tabDoc.song == nullptr && q.drums.kit.load() == 3 && q.getCurrentProgram() == 25, "usunieta tabulatura nie wraca po otwarciu projektu, reszta projektu wraca");
+        auto x = AudioProcessor::getXmlFromBinary (m2.getData(), (int) m2.getSize()); const String st64 = MemoryBlock ("abcdef", 6).toBase64Encoding(), gone = File::getSpecialLocation (File::tempDirectory).getChildFile ("nie_ma.vst3").getFullPathName(); x->setAttribute ("vst2", gone); x->setAttribute ("vst2On", 0); x->setAttribute ("vst2State", st64); x->setAttribute ("drumPlugin", gone); x->setAttribute ("drumPluginState", st64); q.setStateXml (*x);
+        auto saved = [&] { MemoryBlock m; q.getStateInformation (m); return AudioProcessor::getXmlFromBinary (m.getData(), (int) m.getSize()); }; auto same = [&] (const XmlElement& y) { for (auto* a : { "vst2", "vst2On", "vst2State", "drumPlugin", "drumPluginState" }) if (y.getStringAttribute (a) != x->getStringAttribute (a)) return false; return true; };
+        const bool s1 = same (*saved()); q.rack.loadSaved(); q.drums.loadSavedPlugin(); check (s1 && same (*saved()), "wtyczki VST3, ktorych nie ma na tym komputerze, zostaja w projekcie (z ustawieniami)"); q.abToggle(); q.abToggle(); check (same (*saved()), "A/B nie gubi wtyczek VST3 z projektu");
+        q.rack.unload (2); check (! saved()->hasAttribute ("vst2"), "zdjeta wtyczka VST3 znika z zapisanego projektu");
+    }
+    {   // bramka PRO w trybie BAS i opoznienie po zmianie bufora
+        auto noise = [&] (bool gate) { EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 256); p.prepareToPlay (sr, 256); p.applyPreset (elt::kNumPresets); p.setParam ("bGate", 0.0f); p.engine.gateProP[ngt::pThr] = -30.0f; p.engine.gateProP[ngt::pRange] = -80.0f; p.engine.gateProP[ngt::pOn] = gate ? 1.0f : 0.0f; AudioBuffer<float> in (2, 48000); Random r (3); for (int i = 0; i < 48000; ++i) { const float v = 0.0005f * (r.nextFloat() * 2.0f - 1.0f); in.setSample (0, i, v); in.setSample (1, i, v); } const auto o = runProc (p, in, sr, 256); return rmsDb (o.getReadPointer (0) + 24000, 24000); };
+        const double off = noise (false), on = noise (true); check (on < off - 20.0, "Bramka PRO wycisza szum takze w trybie BAS (" + String (off, 1) + " -> " + String (on, 1) + " dB)");
+        EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 256); p.engine.gateProP[ngt::pOn] = 1.0f; p.engine.gateProP[ngt::pLook] = 5.0f; p.prepareToPlay (sr, 256); const int l1 = p.getLatencySamples(); p.prepareToPlay (sr, 512); check (l1 == p.getLatencySamples() && l1 == p.engine.latency() + p.engine.gateProLatency() && l1 > 240, "Opoznienie z bramka PRO poprawne po zmianie bufora (" + String (l1) + " probek)");
+    }
+    {   // wlasna IR: ta sama kolumna z pliku gra tak samo glosno; stary projekt bez zmiany glosnosci
+        const auto in = guitar (sr, 2.0); double worst = 0; for (int cab : { 0, 8, 9 })
+        {
+            EltronusProcessor a, b; for (auto* p : { &a, &b }) { p->setPlayConfigDetails (2, 2, sr, 256); p->prepareToPlay (sr, 256); p->applyPreset (19); p->setParam ("cab", (float) cab); p->refreshCab(); }
+            const auto h = elt::buildCabIR (a.cabSettings(), sr); File f = File::getSpecialLocation (File::tempDirectory).getChildFile ("elt_audyt_ir.wav"); f.deleteFile();
+            { AudioBuffer<float> d (1, (int) h.size()); d.copyFrom (0, 0, h.data(), (int) h.size()); std::unique_ptr<OutputStream> os (f.createOutputStream().release()); WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), sr, 1, 32, {}, 0)); if (w) { os.release(); w->writeFromAudioSampleBuffer (d, 0, d.getNumSamples()); } }
+            b.loadIR (f); AudioBuffer<float> z (2, 24000); z.clear(); runProc (b, z, sr, 256); Thread::sleep (500); runProc (b, z, sr, 256); Thread::sleep (200); const auto x = runProc (a, in, sr, 256), y = runProc (b, in, sr, 256); const double d = rmsDb (y.getReadPointer (0), y.getNumSamples()) - rmsDb (x.getReadPointer (0), x.getNumSamples()); if (std::abs (d) > std::abs (worst)) worst = d;
+            if (cab == 0) { MemoryBlock m; b.getStateInformation (m); auto s = AudioProcessor::getXmlFromBinary (m.getData(), (int) m.getSize()); EltronusProcessor q; q.setStateXml (*s); const bool now = ! q.engine.irLegacyLevel.load(); s->removeAttribute ("irLevel"); q.setStateXml (*s); check (now && q.engine.irLegacyLevel.load(), "Wlasna IR: stary projekt zachowuje dawna glosnosc, nowy ma wyrownana"); }
+        }
+        check (std::abs (worst) < 1.5, "Wlasna IR gra tak glosno jak ta sama kolumna wbudowana (najwieksza roznica " + String (worst, 1) + " dB)");
+    }
+    {   // teksty, stroik, gotowe brzmienia, WAH
+        String e; elttab::TabDoc d; d.loadText ("nic tu nie ma", "x", e); check (e.contains (String::fromUTF8 ("tekście")), "Komunikat o zlej tabulaturze ma polskie litery");
+        const int was = eltlang::langRef(); eltlang::langRef() = eltlang::langEn; const auto en = elttuner::noteName (35); eltlang::langRef() = eltlang::langPl; const auto pl = elttuner::noteName (35); eltlang::langRef() = was; check (en == "B1" && pl == "H1", "Stroik: H po polsku, B po angielsku");
+        for (int i : { 5, 16 }) { EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 256); p.prepareToPlay (sr, 256); p.applyPreset (i); p.refreshCab(); const auto o = runProc (p, guitar (sr, 3.0), sr, 256); const float pk = o.getMagnitude (0, o.getNumSamples()); check (pk <= 1.0f, "Gotowe brzmienie " + String (i) + " nie przekracza 0 dBFS (szczyt " + String (Decibels::gainToDecibels (pk), 1) + " dB)"); }
+        EltronusProcessor p; p.setPlayConfigDetails (2, 2, sr, 256); p.setParam ("wahPedal", 10.0f); p.prepareToPlay (sr, 256); AudioBuffer<float> z (2, 256); z.clear(); MidiBuffer m; p.processBlock (z, m); check (p.engine.pedals.v[eltfx::pdWahPedal][0].load() > 9.9f, "WAH: pozycja pedalu ustawiona przed startem dziala od razu");
+    }
+    {   // kostki wlaczane w trakcie grania: bez skoku, a po przejsciu po wylaczeniu sygnal nietkniety
+        double worst = 0; for (int id : { (int) eltfx::pdOd, (int) eltfx::pdSaw, (int) eltfx::pdTrem }) { eltfx::Settings s; eltfx::Board b; b.prepare (sr); std::vector<float> x (24000), y; for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * (float) std::sin (6.283185307179586 * 110.0 * (double) i / sr); y = x;
+            for (int o = 0; o < 24000; o += 240) { if (o == 12000) s.setOn (id, true); if (o == 18000) s.setOn (id, false); if (eltfx::kPedals[id].pre) b.processPre (y.data() + o, 240, s); else b.processPost (y.data() + o, nullptr, 240, s); }
+            for (int e : { 12000, 18000 }) worst = jmax (worst, (double) std::abs ((y[(size_t) e] - x[(size_t) e]) - (y[(size_t) e - 1] - x[(size_t) e - 1]))); for (int i = 18600; i < 24000; ++i) if (y[(size_t) i] != x[(size_t) i]) worst = 9.0; }
+        check (worst < 0.05, "Kostki wlaczane i wylaczane w trakcie grania: plynnie, po wylaczeniu sygnal nietkniety (" + String (worst, 4) + ")");
+    }
+}
+
 int main (int argc, char** argv)
 {
     std::printf ("rozmiary: procesor %d kB, silnik %d kB\n", (int) (sizeof (EltronusProcessor) / 1024), (int) (sizeof (elt::Engine) / 1024));
@@ -363,6 +416,7 @@ int main (int argc, char** argv)
     eltupd::startupDone() = true;                                                // testy nigdy nie lacza sie z internetem i nie pokazuja pytania o zgode
     eltsplash::Splash::shownOnce() = true;                                       // w testach ekran powitalny nie zaslania zrzutow okna (osobny test nizej)
     if (argc > 1 && String (argv[1]) == "--perf") return perfMain();
+    if (argc > 1 && String (argv[1]) == "--audyt") { auditTests(); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 1 && String (argv[1]) == "--modelowanie") { genTests(); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 1 && String (argv[1]) == "--lampa") { lampTests (argc > 2 ? String (argv[2]) : String()); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 2 && String (argv[1]) == "--film") return filmMain (argv[2]);
@@ -612,7 +666,7 @@ int main (int argc, char** argv)
             check (std::abs (worst) < 2.0, "Wysokosc dzwieku przy " + String ((int) srr) + " Hz: najwiekszy blad " + String (worst, 2) + " centa (" + w + ")");
         }
         { std::vector<float> z (8192, 0.0f); Random rz (2); for (auto& v : z) v = 0.0003f * (rz.nextFloat() * 2 - 1); check (elttuner::detectPitch (z.data(), 8192, 48000.0) == 0.0f, "Cisza / sam szum: stroik nic nie pokazuje"); }
-        check (elttuner::noteName (35) == "H1" && elttuner::noteName (40) == "E2" && std::abs (elttuner::midiToHz (35) - 61.74f) < 0.01f, "Nazwy nut: najgrubsza struna w stroju H = H1 (61,74 Hz)");
+        check (elttuner::noteName (35) == (eltlang::lang() == eltlang::langEn ? "B1" : "H1") && elttuner::noteName (40) == "E2" && std::abs (elttuner::midiToHz (35) - 61.74f) < 0.01f, "Nazwy nut: najgrubsza struna w stroju H = H1 (61,74 Hz)");
         {   // wszystkie stroje: kazda struna to wlasciwa nuta (kwarty, tercja G-H, drop = najgrubsza o ton nizej), wzorzec A do wyboru
             bool good = true; String bad;
             for (int t = 1; t < elttuner::kNumTunings; ++t)
@@ -1592,6 +1646,7 @@ int main (int argc, char** argv)
     }
     genTests(); lampTests ({});
     { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
+    auditTests();
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);
     return bad == 0 ? 0 : 1;
 }

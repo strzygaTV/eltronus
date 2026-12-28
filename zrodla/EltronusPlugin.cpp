@@ -188,8 +188,8 @@ public:
         const ScopedLock sl (prepLock); const SpinLock::ScopedLockType al (audioLock); prepared = false;
         try
         {
-            engine.prepare (sr, maxBlock); setLatencySamples (engine.latency()); nam.prepare (sr); room.prepare (sr);
-            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (engine.latency()); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
+            engine.prepare (sr, maxBlock); lastLatencyReported = engine.latency() + engine.gateProLatency(); setLatencySamples (lastLatencyReported); nam.prepare (sr); room.prepare (sr);
+            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (lastLatencyReported); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
         }
         catch (...) { prepared = false; }                                         // np. brak pamieci: cisza zamiast awarii
     }
@@ -228,6 +228,7 @@ public:
             if (r == nullptr) FloatVectorOperations::copy (r2, l, n);
             engine.tapIn.push (l, n);                                                     // czysty bas dla stroika
             engine.gate.process (l, n, elt::GateSettings::knobToDb (bKnob[6]->load()), engine.gateSet, 2.0f);   // ta sama bramka co dla gitary, czasy 2x dluzsze (bas dlugo wybrzmiewa)
+            engine.processGatePro (l, n);
             engine.board.processPre (l, n, engine.pedals); rack.processPre (l, n);        // kostki (i wtyczki VST3) przed wzmacniaczem dzialaja tez na bas
             FloatVectorOperations::copy (r2, l, n);
             bass.process (l, r2, n); engine.postStage (l, r, n);
@@ -267,7 +268,7 @@ public:
     void abToggle()
     {
         if (! abInit) { abSlot[0] = stateXml(); abSlot[1] = stateXml(); abInit = true; abActive = 0; }
-        abSlot[abActive] = stateXml(); abActive ^= 1; if (abSlot[abActive] != nullptr) setStateXml (*abSlot[abActive]);
+        abSlot[abActive] = stateXml(); abActive ^= 1; if (abSlot[abActive] != nullptr) setStateXml (*abSlot[abActive], false);
     }
     int lastLatencyReported = -1;                                                  // opoznienie zgloszone hostowi (oversampling + wyprzedzenie bramki PRO)
     std::atomic<bool> muted { false }; float muteG = 1.0f;                       // przycisk MUTE (wyciszenie wyjscia)
@@ -313,7 +314,7 @@ public:
     void getStateInformation (MemoryBlock& d) override
     {
         auto st = apvts.copyState(); std::unique_ptr<XmlElement> x (st.createXml());
-        x->setAttribute ("ir", irPath); x->setAttribute ("program", currentProgram); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.currentName()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
+        x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.currentName()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
     }
     void setStateInformation (const void* data, int size) override
     {
@@ -322,13 +323,16 @@ public:
         if (! CharPointer_UTF8::isValidString ((const char*) data + 8, size - 8)) return;
         if (auto x = getXmlFromBinary (data, size)) setStateXml (*x);
     }
-    void setStateXml (const XmlElement& x)
+    // project = false: preset albo A/B, czyli samo brzmienie. Perkusja, tabulatura, magnetofon i wtyczki VST3 zostaja wtedy nietkniete.
+    void setStateXml (const XmlElement& x, bool project = true)
     {
         if (! x.hasTagName (apvts.state.getType())) return;
-        apvts.replaceState (ValueTree::fromXml (x)); currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), x.getIntAttribute ("program", 0));
-        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.gateProFromString (x.getStringAttribute ("gatePro")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); if (x.hasAttribute ("multiProj")) { multi.stateName = x.getStringAttribute ("multiProj"); multi.statePending = true; } drums.load (x); rack.load (x); tabDoc.load (x); loadTabSettings (x);
+        { auto t = ValueTree::fromXml (x); t.removeAllProperties (nullptr); apvts.replaceState (t); }   // same parametry: reszta (perkusja, tabulatura, wtyczki) ma swoje miejsce i nie moze wracac z dawnego zapisu
+        currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), x.getIntAttribute ("program", project ? 0 : currentProgram));
+        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.gateProFromString (x.getStringAttribute ("gatePro")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); if (project && x.hasAttribute ("multiProj")) { multi.stateName = x.getStringAttribute ("multiProj"); multi.statePending = true; } if (project) { drums.load (x); rack.load (x); tabDoc.load (x); loadTabSettings (x); }
         if (! elt::Engine::irPathAllowed (irPath)) irPath.clear();                                // obca sciezka z projektu: tylko lokalny plik dzwiekowy, nigdy adres sieciowy
         else if (! engine.loadUserIR (File (irPath))) { /* pliku nie ma na tym komputerze - zostaje sama nazwa, kolumna gra bez IR */ }
+        engine.irLegacyLevel = irPath.isNotEmpty() && x.getIntAttribute ("irLevel", 0) < 1;
         for (auto* ap : getParameters()) if (! std::isfinite (ap->getValue())) ap->setValueNotifyingHost (ap->getDefaultValue());      // zepsuta liczba w projekcie = wartosc domyslna
         bool hasBass = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "bassMode") hasBass = true;
         bool hasGen = false; for (auto* c : x.getChildIterator()) if (c->getStringAttribute ("id") == "modelGen") hasGen = true;
@@ -341,6 +345,7 @@ public:
         loadNam (x);
         lastWah = -100.0f; forceCab = true; refreshCab();
     }
+    void saveIrLevel (XmlElement& x) const { if (irPath.isNotEmpty()) x.setAttribute ("irLevel", engine.irLegacyLevel.load() ? 0 : 1); }   // 1 = wlasna IR wyrownana do kolumn wbudowanych
     void saveNam (XmlElement& x) const { x.setAttribute ("namMode", engine.namMode.load()); nam.save (x); }
     void loadNam (const XmlElement& x)
     {   // zapis bez modelu .nam (starsza wersja, stary preset) = model wylaczony, ale wczytany plik zostaje w pamieci
@@ -356,7 +361,7 @@ public:
         tab.bpm = (float) (std::isfinite (b) ? jlimit (30.0, 400.0, b) : 120.0); tab.vol = (float) (std::isfinite (v) ? jlimit (0.0, 1.5, v) : 0.8);
         tab.startBeat = 0.0; tab.setUiData (tabDoc.playData());
     }
-    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
+    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
 private:
 public:
     void multiTimer()
@@ -366,13 +371,13 @@ public:
         if (++multiTick >= 100) { multiTick = 0; if (multi.dirty.load() && ! multi.isRecording()) { String e; multi.saveProject (e); } }      // samoczynny zapis co ok. 5 s
     }
 private:
-    void timerCallback() override { multiTimer(); refreshCab(); { const int want = engine.latency() + engine.gateProLatency(); if (want != lastLatencyReported) { lastLatencyReported = want; setLatencySamples (want); } } room.service(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
+    void timerCallback() override { multiTimer(); refreshCab(); { const int want = engine.latency() + engine.gateProLatency(); if (want != lastLatencyReported) { lastLatencyReported = want; drums.latencyCompensation (want); setLatencySamples (want); } } room.service(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
 public:
     bool safeStart = false; int armTicks = 0;                                  // tryb bezpieczny po awarii; znacznik "ryzykowna operacja" znika po 10 s spokojnej pracy
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
 private:
     std::atomic<float>* knob[8] {}; std::atomic<float>* cabKnob[6] {}; std::atomic<float>* model {}, * boost {}, * cab {}, * mic1 {}, * mic2 {};
-    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = -100.0f; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
+    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = 5.0f; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
     CriticalSection prepLock; SpinLock audioLock; std::atomic<bool> prepared { false }; bool forceCab = false;
 };
 
@@ -863,7 +868,7 @@ private:
     void choosePreset()
     {
         const int id = presetBox.getSelectedId();
-        if (id >= 1000) { if (id - 1000 < users.size()) if (auto x = UserPresets::get (users[id - 1000])) proc.setStateXml (*x); }
+        if (id >= 1000) { if (id - 1000 < users.size()) if (auto x = UserPresets::get (users[id - 1000])) proc.setStateXml (*x, false); }
         else if (id >= 1) proc.applyPreset (id - 1);
     }
     void step (int d)

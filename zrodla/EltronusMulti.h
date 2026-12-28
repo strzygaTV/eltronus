@@ -85,11 +85,11 @@ inline bool writeWav (const File& f, const Audio& a, double sr)
 inline std::shared_ptr<Audio> readAudioFile (const File& f, double sr, int newId, String& err)
 {
     if (! f.existsAsFile()) { err = "Nie ma takiego pliku."; return nullptr; }
-    if (f.getSize() > 700 * 1024 * 1024) { err = "Plik dźwiękowy jest za duży (ponad 700 MB)."; return nullptr; }
+    if (f.getSize() > 700 * 1024 * 1024) { err = String::fromUTF8 ("Plik dźwiękowy jest za duży (ponad 700 MB)."); return nullptr; }
     AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
-    if (r == nullptr || r->lengthInSamples <= 0 || r->numChannels < 1 || ! (r->sampleRate >= 8000.0 && r->sampleRate <= 768000.0)) { err = "Nie udało się odczytać tego pliku dźwiękowego."; return nullptr; }
-    const double maxSec = 3600.0; if ((double) r->lengthInSamples / r->sampleRate > maxSec) { err = "Plik dźwiękowy jest za długi (ponad godzina)."; return nullptr; }
-    const int n = (int) r->lengthInSamples; AudioBuffer<float> in ((int) jmin (2u, r->numChannels), n); if (! r->read (&in, 0, n, 0, true, true)) { err = "Nie udało się odczytać tego pliku dźwiękowego."; return nullptr; }
+    if (r == nullptr || r->lengthInSamples <= 0 || r->numChannels < 1 || ! (r->sampleRate >= 8000.0 && r->sampleRate <= 768000.0)) { err = String::fromUTF8 ("Nie udało się odczytać tego pliku dźwiękowego."); return nullptr; }
+    const double maxSec = 3600.0; if ((double) r->lengthInSamples / r->sampleRate > maxSec) { err = String::fromUTF8 ("Plik dźwiękowy jest za długi (ponad godzina)."); return nullptr; }
+    const int n = (int) r->lengthInSamples; AudioBuffer<float> in ((int) jmin (2u, r->numChannels), n); if (! r->read (&in, 0, n, 0, true, true)) { err = String::fromUTF8 ("Nie udało się odczytać tego pliku dźwiękowego."); return nullptr; }
     auto a = std::make_shared<Audio>(); const int m = (int) std::llround ((double) n * sr / r->sampleRate);
     for (int c = 0; c < 2; ++c)
     {

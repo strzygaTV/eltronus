@@ -98,7 +98,7 @@ public:
             if (allNotesOff) { allNotesOff = false; midi.addEvent (MidiMessage::allNotesOff (10), 0); }
             if (play)
             {
-                double b0 = useHost ? hostBeat - (double) latency * bps : pos; if (! std::isfinite (b0)) b0 = 0.0;
+                double b0 = useHost ? hostBeat - (double) latency.load() * bps : pos; if (! std::isfinite (b0)) b0 = 0.0;
                 schedule (b0, b0 + n * bps, bps, n);
                 if (useHost) hostBeat += n * bps; else { pos += n * bps; const double len = loopBeats(); if (pos >= len * 64.0) pos = std::fmod (pos, len); }
             }
@@ -125,8 +125,8 @@ public:
     // ---- plik MIDI
     static std::shared_ptr<MidiSeq> readMidi (InputStream& in, String& err)
     {
-        MidiFile mf; if (! mf.readFrom (in)) { err = "Nie udało się odczytać pliku MIDI."; return {}; }
-        const int tf = mf.getTimeFormat(); if (tf <= 0 || tf > 30000) { err = "Ten plik MIDI ma zapis czasu, którego automat nie obsługuje (SMPTE)."; return {}; }
+        MidiFile mf; if (! mf.readFrom (in)) { err = String::fromUTF8 ("Nie udało się odczytać pliku MIDI."); return {}; }
+        const int tf = mf.getTimeFormat(); if (tf <= 0 || tf > 30000) { err = String::fromUTF8 ("Ten plik MIDI ma zapis czasu, którego automat nie obsługuje (SMPTE)."); return {}; }
         auto seq = std::make_shared<MidiSeq>(); double lastBeat = 0.0; bool gotTempo = false, gotSig = false;
         for (int t = 0; t < mf.getNumTracks() && t < 256; ++t)
         {
@@ -221,8 +221,8 @@ public:
     {
         if (f.hasFileExtension ("txt") || f.hasFileExtension ("tab"))
         {
-            if (! f.existsAsFile()) { err = "Nie udało się otworzyć pliku."; return false; }
-            if (f.getSize() > 2 * 1024 * 1024) { err = "Plik z tabulaturą jest za duży (ponad 2 MB)."; return false; }
+            if (! f.existsAsFile()) { err = String::fromUTF8 ("Nie udało się otworzyć pliku."); return false; }
+            if (f.getSize() > 2 * 1024 * 1024) { err = String::fromUTF8 ("Plik z tabulaturą jest za duży (ponad 2 MB)."); return false; }
             return loadDrumTabText (elttext::fromFile (f), f.getFileName(), err);
         }
         return loadMidiFile (f, err);
@@ -230,8 +230,8 @@ public:
     bool loadMidiFile (const File& f, String& err)
     {
         if (! f.existsAsFile() || ! (f.hasFileExtension ("mid") || f.hasFileExtension ("midi"))) { err = "To nie jest plik MIDI (.mid)."; return false; }
-        if (f.getSize() > 4 * 1024 * 1024) { err = "Plik MIDI jest za duży (ponad 4 MB)."; return false; }
-        FileInputStream in (f); if (! in.openedOk()) { err = "Nie udało się otworzyć pliku."; return false; }
+        if (f.getSize() > 4 * 1024 * 1024) { err = String::fromUTF8 ("Plik MIDI jest za duży (ponad 4 MB)."); return false; }
+        FileInputStream in (f); if (! in.openedOk()) { err = String::fromUTF8 ("Nie udało się otworzyć pliku."); return false; }
         auto s = readMidi (in, err); if (s == nullptr) return false;
         setSeq (s); midiName = f.getFileName().substring (0, 120); mode = modeMidi; if (s->fileBpm > 0.0) bpm = (float) jlimit (40.0, 300.0, s->fileBpm); ++version; return true;
     }
@@ -261,10 +261,10 @@ public:
         pluginError.clear(); pluginDetail.clear();
         if (! Trusted::pathLooksOk (path) || ! File (path).exists()) { err = "Nie znaleziono pliku wtyczki VST3."; pluginError = err; return false; }
         OwnedArray<PluginDescription> found; for (auto* f : fm.getFormats()) if (f->fileMightContainThisPluginType (path)) f->findAllTypesForFile (found, path);
-        if (found.isEmpty()) { err = "Ten plik nie jest wtyczką VST3, którą da się wczytać."; pluginError = err; return false; }
+        if (found.isEmpty()) { err = String::fromUTF8 ("Ten plik nie jest wtyczką VST3, którą da się wczytać."); pluginError = err; return false; }
         const PluginDescription* d = found[0]; for (auto* x : found) if (x->isInstrument) { d = x; break; }
         String e2; auto inst = fm.createPluginInstance (*d, fs, blockCap, e2);
-        if (inst == nullptr) { err = "Wtyczka nie dała się uruchomić."; pluginError = err; pluginDetail = e2.substring (0, 200); return false; }
+        if (inst == nullptr) { err = String::fromUTF8 ("Wtyczka nie dała się uruchomić."); pluginError = err; pluginDetail = e2.substring (0, 200); return false; }
         setupPlugin (*inst); if (state != nullptr && state->getSize() > 0) inst->setStateInformation (state->getData(), (int) state->getSize());
         closePluginEditor();
         std::unique_ptr<AudioPluginInstance> old; { const SpinLock::ScopedLockType l (plugLock); old = std::move (plugin); plugin = std::move (inst); }
@@ -296,7 +296,9 @@ public:
         x.setAttribute ("drumGrid", g);
         if (auto sq = seqUi) { std::string m = std::to_string (sq->lenTicks) + "|" + std::to_string (sq->beatsPerBar) + "|" + std::to_string ((int) std::lround (sq->fileBpm * 1000.0)) + "|"; m.reserve (m.size() + sq->ev.size() * 14);
                                for (auto& e : sq->ev) { m += std::to_string (e.tick); m += ':'; m += std::to_string ((int) e.note); m += ':'; m += std::to_string ((int) e.vel); m += ','; } x.setAttribute ("drumMidi", String (m)); x.setAttribute ("drumMidiName", midiName); }
-        if (pluginPath.isNotEmpty()) { x.setAttribute ("drumPlugin", pluginPath); if (plugin != nullptr) { MemoryBlock mb; plugin->getStateInformation (mb); if (mb.getSize() > 0 && mb.getSize() < 3 * 1024 * 1024) x.setAttribute ("drumPluginState", mb.toBase64Encoding()); } }
+        if (savedPluginPending || pluginPath.isEmpty())                              // wtyczka jeszcze nie wczytana albo jej nie ma na tym komputerze: wpis z projektu zostaje
+        { if (savedPluginPath.isNotEmpty()) { x.setAttribute ("drumPlugin", savedPluginPath); if (savedPluginState.getSize() > 0) x.setAttribute ("drumPluginState", savedPluginState.toBase64Encoding()); } }
+        else { x.setAttribute ("drumPlugin", pluginPath); if (plugin != nullptr) { MemoryBlock mb; plugin->getStateInformation (mb); if (mb.getSize() > 0 && mb.getSize() < 3 * 1024 * 1024) x.setAttribute ("drumPluginState", mb.toBase64Encoding()); } }
     }
     // odczyt ustawien i rytmu - bezpieczny w kazdym watku; wtyczke VST3 wczytuje osobno loadSavedPlugin() w watku wiadomosci
     void load (const XmlElement& x)
@@ -344,8 +346,8 @@ public:
         if (! savedPluginPending) return true; savedPluginPending = false;
         if (savedPluginPath.isEmpty()) { if (plugin != nullptr) unloadPlugin(); return true; }
         if (savedPluginPath == pluginPath && plugin != nullptr) { if (savedPluginState.getSize() > 0) plugin->setStateInformation (savedPluginState.getData(), (int) savedPluginState.getSize()); return true; }
-        if (! Trusted::has (savedPluginPath)) { waitingPath = savedPluginPath; pluginError = "Projekt prosi o wtyczkę, której jeszcze nie wybierałeś na tym komputerze. Kliknij „Wybierz wtyczkę VST3…”."; source = srcBuiltIn; ++version; return false; }
-        String err; const bool ok = loadPlugin (savedPluginPath, err, &savedPluginState); if (! ok) source = srcBuiltIn; return ok;
+        if (! Trusted::has (savedPluginPath)) { if (plugin != nullptr) unloadPlugin(); waitingPath = savedPluginPath; pluginError = String::fromUTF8 ("Projekt prosi o wtyczkę, której jeszcze nie wybierałeś na tym komputerze. Kliknij „Wybierz wtyczkę VST3…”."); source = srcBuiltIn; ++version; return false; }
+        String err; const bool ok = loadPlugin (savedPluginPath, err, &savedPluginState); if (! ok) { if (plugin != nullptr) unloadPlugin(); source = srcBuiltIn; } return ok;
     }
     String waitingPath; bool savedPluginPending = false;
     std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>> (true) };
@@ -437,7 +439,7 @@ private:
     }
     void stopBuilder() { if (worker.joinable()) worker.join(); }
 
-    double fs = 48000.0, pos = 0.0; int blockCap = 512, latency = 0, pendingKit = -1; std::atomic<int> builtKit { -1 };
+    double fs = 48000.0, pos = 0.0; std::atomic<int> latency { 0 }; int blockCap = 512, pendingKit = -1; std::atomic<int> builtKit { -1 };
     bool wasPlaying = false, wasOn = false, allNotesOff = false; std::vector<float> tl, tr; MidiBuffer midi; int offNotes[64] {}, offCount = 0;
     SpinLock bankLock, seqLock, plugLock; std::shared_ptr<nd::Bank> pending; std::thread worker; WaitableEvent wake;
     std::shared_ptr<MidiSeq> seq, seqPending, seqUi; bool seqDirty = false;

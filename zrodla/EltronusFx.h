@@ -158,6 +158,7 @@ public:
         reverb.setSampleRate (sr); spring.setSampleRate (sr); for (auto& b : rvPre) b.assign ((size_t) (sr * 0.06) + 8, 0.0f); for (auto& b : rvTmp) b.assign (512, 0.0f); spTmp.assign (512, 0.0f);
         osF = sr <= 50000.0 ? 4 : (sr <= 100000.0 ? 2 : 1); fsD = sr * osF;                 // kostki przesterowe (bez lagodnego BLUES DRIVE) liczone gesciej (ok. 176-192 kHz): mniej szumu odbic widma (aliasingu), ta sama barwa przy kazdej czestotliwosci
         for (auto& o : osD) { o.reset(); if (osF > 1) { o = std::make_unique<dsp::Oversampling<float>> (1, (size_t) (osF == 4 ? 2 : 1), dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false); o->initProcessing ((size_t) kOsChunk); } }
+        for (auto& d : dry) d.assign (32768, 0.0f);
         harm.prep (sr * 0.12); for (auto& d : fl) d.prep (sr * 0.03); for (auto& d : f9) d.prep (sr * 0.03); for (auto& d : sch) d.prep (sr * 0.04); for (auto& d : vib) d.prep (sr * 0.03); for (auto& d : tape) d.prep (sr * 1.2);
         reset();
     }
@@ -175,8 +176,8 @@ public:
     // ---- przed wzmacniaczem (mono, czysta gitara po bramce)
     void processPre (float* x, int n, Settings& s)
     {
-        sync (s); if (! anyPre) return;
-        for (int k = 0; k < kNumPre; ++k) { const int id = pre[k]; if (! onC[id]) continue; switch (id)
+        sync (s); if (! anyPre && ! fading) return;
+        for (int k = 0; k < kNumPre; ++k) { const int id = pre[k]; if (! active (id)) continue; const bool fd = fadeBegin (id, x, nullptr, n); switch (id)
         {
             case pdComp: for (int i = 0; i < n; ++i)
                 {
@@ -258,13 +259,13 @@ public:
                     hLp += hLpA * (wet - hLp); x[i] = (in + hLp * hMix) * hLevel;
                 } break;
             default: break;
-        } }
+        } if (fd) fadeEnd (id, x, nullptr, n); }
     }
     // ---- za wzmacniaczem (l, r; r moze byc nullptr)
     void processPost (float* l, float* r, int n, Settings& s)
     {
-        sync (s); if (! anyPost) return; const int nch = r != nullptr ? 2 : 1; const float isr = 1.0f / (float) fs;
-        for (int k = 0; k < kNumPost; ++k) { const int id = post[k]; if (! onC[id]) continue; switch (id)
+        sync (s); if (! anyPost && ! fading) return; const int nch = r != nullptr ? 2 : 1; const float isr = 1.0f / (float) fs;
+        for (int k = 0; k < kNumPost; ++k) { const int id = post[k]; if (! active (id)) continue; const bool fd = fadeBegin (id, l, r, n); switch (id)
         {
             case pdChorus: for (int i = 0; i < n; ++i)
                 {
@@ -377,7 +378,7 @@ public:
                     }
                 } break;
             default: break;
-        } }
+        } if (fd) fadeEnd (id, l, r, n); }
     }
     // ---- limiter: ostatni w torze (po korektorze)
     static float ceilDb (float knob) { return -12.1f + 1.2f * knob; }                 // galka "Sufit" 0..10 -> -12.1 .. -0.1 dBFS
@@ -394,6 +395,20 @@ public:
         s.limGr.store (Decibels::gainToDecibels (minG, -60.0f), std::memory_order_relaxed);
     }
 private:
+    // Wlaczanie i wylaczanie kostki w trakcie grania: 10 ms plynnego przejscia miedzy sygnalem sprzed kostki i za nia (bez trzasku). Poza przejsciem nic nie kosztuje i nic nie zmienia.
+    bool active (int id) const { return onC[id] || mixG[id] > 0.0f; }
+    bool fadeBegin (int id, const float* l, const float* r, int n)
+    {
+        const float tg = onC[id] ? 1.0f : 0.0f; if (mixG[id] == tg) return false; if (n > (int) dry[0].size()) { mixG[id] = tg; return false; }
+        std::copy (l, l + n, dry[0].begin()); if (r != nullptr) std::copy (r, r + n, dry[1].begin()); return true;
+    }
+    void fadeEnd (int id, float* l, float* r, int n)
+    {
+        const float tg = onC[id] ? 1.0f : 0.0f, step = 1.0f / (0.010f * (float) fs); float g = mixG[id];
+        for (int i = 0; i < n; ++i) { g = tg > g ? jmin (tg, g + step) : jmax (tg, g - step); l[i] = dry[0][(size_t) i] + (l[i] - dry[0][(size_t) i]) * g; if (r != nullptr) r[i] = dry[1][(size_t) i] + (r[i] - dry[1][(size_t) i]) * g; }
+        mixG[id] = g; fading = false; for (int i = 0; i < pdCount; ++i) if (i != pdLimiter && mixG[i] != (onC[i] ? 1.0f : 0.0f)) fading = true;
+    }
+    float mixG[pdCount] {}; bool fading = false; std::vector<float> dry[2];
     struct BQ { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0; float run (float x) { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
                 void peak (double sr, double f, double db, double q) { f = jmin (f, sr * 0.45); const double A = std::pow (10.0, db / 40.0), w = 6.283185307 * f / sr, al = std::sin (w) / (2.0 * q), c = std::cos (w), a0 = 1.0 + al / A;
                     b0 = (float) ((1.0 + al * A) / a0); b1 = (float) (-2.0 * c / a0); b2 = (float) ((1.0 - al * A) / a0); a1 = (float) (-2.0 * c / a0); a2 = (float) ((1.0 - al / A) / a0); }
@@ -423,8 +438,8 @@ private:
     static float lpA (float hz, float sr) { return 1.0f - std::exp (-6.2831853f * jmin (hz, 0.45f * sr) / sr); }
     void sync (Settings& s)
     {
-        const int ver = s.version.load(); if (ver == seen) return; seen = ver; const float sr = (float) fs, srD = (float) fsD;
-        anyPre = anyPost = false; for (int i = 0; i < pdCount; ++i) { onC[i] = s.on[i].load() && (i == pdLimiter || s.placed[i].load()); if (onC[i] && i != pdLimiter) { if (kPedals[i].pre) anyPre = true; else anyPost = true; } }
+        const int ver = s.version.load(); if (ver == seen) return; const bool first = seen < 0; seen = ver; if (first) fading = false; const float sr = (float) fs, srD = (float) fsD;
+        anyPre = anyPost = false; for (int i = 0; i < pdCount; ++i) { onC[i] = s.on[i].load() && (i == pdLimiter || s.placed[i].load()); if (onC[i] && i != pdLimiter) { if (kPedals[i].pre) anyPre = true; else anyPost = true; } if (first) mixG[i] = onC[i] ? 1.0f : 0.0f; else if (mixG[i] != (onC[i] ? 1.0f : 0.0f)) fading = true; }
         for (int i = 0; i < kNumPre; ++i) pre[i] = jlimit (0, pdCount - 1, s.orderPre[i].load()); for (int i = 0; i < kNumPost; ++i) post[i] = jlimit (0, pdCount - 1, s.orderPost[i].load());
         auto V = [&s] (int p, int k) { return s.v[p][k].load(); }; auto dB = [] (float d) { return Decibels::decibelsToGain (d); };
         // kompresor: sustain = nizszy prog + wiecej makijazu; atak 1..30 ms
@@ -482,12 +497,12 @@ private:
         tpHeads = 1 + jlimit (0, 2, s.type[pdSpace].load()); tpTime = 0.07f + 0.026f * V (pdSpace, 0); tpFb = jmin (0.9f, 0.09f * V (pdSpace, 1)); tpMix = 0.08f * V (pdSpace, 2); tpRev = 0.03f * V (pdSpace, 3); tpLpA = lpA (2300.0f, sr);
         { juce::Reverb::Parameters rp; rp.roomSize = 0.62f; rp.damping = 0.45f; rp.wetLevel = 1.0f; rp.dryLevel = 0.0f; rp.width = 0.2f; spring.setParameters (rp); spF[0].highPass (fs, 380.0); spF[1].lowPass (fs, 4200.0); }
         // limiter: wzmocnienie 0..+18 dB, sufit -12..0 dB (galka 10 = 0 dB), powrot 20..500 ms
-        limIn = dB (1.8f * V (pdLimiter, 0)); limCeil = dB (ceilDb (V (pdLimiter, 1))); limRel = 1.0f - std::exp (-1.0f / ((0.02f + 0.048f * V (pdLimiter, 2)) * sr));
+        limIn = dB (1.8f * V (pdLimiter, 0)); limCeil = dB (ceilDb (V (pdLimiter, 1))); limRel = std::exp (-1.0f / ((0.02f + 0.048f * V (pdLimiter, 2)) * sr));
     }
     std::unique_ptr<dsp::Oversampling<float>> osD[7]; int osF = 1; double fsD = 48000.0;
     double fs = 48000.0; int seen = -1, pre[kNumPre] {}, post[kNumPost] {}; bool onC[pdCount] {}, anyPre = false, anyPost = false;
     float cEnv = 0, cThr = -28, cMake = 1, cAtk = 0.99f, cRel = 0.999f, odHp = 0, odHpX = 0, odHpR = 0.9f, odLp = 0, odLpA = 0.3f, odGain = 20, odLevel = 1, sawGain = 100, sawLevel = 0.3f;
-    float lfo = 0, chRate = 1, chDepth = 0.003f, chMix = 0.4f, dTime = 0.4f, dFb = 0.3f, dMix = 0.25f, dlp[2] {}, limEnv = 0, limIn = 1, limCeil = 0.89f, limRel = 0.001f;
+    float lfo = 0, chRate = 1, chDepth = 0.003f, chMix = 0.4f, dTime = 0.4f, dFb = 0.3f, dMix = 0.25f, dlp[2] {}, limEnv = 0, limIn = 1, limCeil = 0.89f, limRel = 0.999f;
     BQ sawF[4], rvF[4], mzF[6], geF[7], ocF[4], spF[2], dsHp, bdHp, fzHp; Sat sawSat, mzS1, mzS2, dsS, bdS, fzS1, fzS2; Dc sawDc, mzDc, dsDc, fzDc;
     DL chor[2], dly[2], harm, fl[2], sch[2], vib[2], tape[2]; std::vector<float> rvPre[2], rvTmp[2], spTmp; juce::Reverb reverb, spring; int rvW = 0, rvPreN = 0, tpHeads = 1; float rvMix = 0.1f, dLpA = 0.45f, wow = 0; bool dTape = false;
     float mzGain = 50, mzLevel = 0.2f, dsGain = 20, dsLp = 0, dsLp2 = 0, dsLpA = 0.1f, dsLpB = 0.2f, dsTone = 0.5f, dsLevel = 0.3f, geLevel = 1, nsEnv = 0, nsG = 1, nsThr = 0.001f, nsEnvRel = 0.99f, nsAtk = 0.9f, nsRel = 0.999f; bool nsOpen = true;

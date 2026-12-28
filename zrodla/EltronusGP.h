@@ -100,7 +100,7 @@ public:
     std::shared_ptr<Song> read (const MemoryBlock& mb, String& err)
     {
         try { return parse (mb, err); }
-        catch (Fail&) { err = "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."; return {}; }
+        catch (Fail&) { err = String::fromUTF8 ("Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."); return {}; }
     }
 private:
     int ver = 0, sub = 0; bool clip = false; BinReader* r = nullptr;
@@ -327,7 +327,7 @@ inline bool gpxUnpack (const MemoryBlock& in, MemoryBlock& gpif)
 inline std::shared_ptr<Song> readGpif (const String& xmlText, String& err)
 {
     std::unique_ptr<XmlElement> root (XmlDocument::parse (xmlText));
-    if (root == nullptr || ! root->hasTagName ("GPIF")) { err = "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."; return {}; }
+    if (root == nullptr || ! root->hasTagName ("GPIF")) { err = String::fromUTF8 ("Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."); return {}; }
     auto ints = [] (const String& s) { std::vector<int> v; StringArray a; a.addTokens (s, " ", ""); a.removeEmptyStrings(); for (auto& x : a) v.push_back (x.getIntValue()); return v; };
     auto childText = [] (const XmlElement* e, const char* tag) { auto* c = e != nullptr ? e->getChildByName (tag) : nullptr; return c != nullptr ? c->getAllSubText().trim() : String(); };
     auto byId = [] (const XmlElement* list, const char* tag) { std::map<int, const XmlElement*> m; if (list != nullptr) for (auto* c : list->getChildWithTagNameIterator (tag)) m[c->getIntAttribute ("id", -1)] = c; return m; };
@@ -423,21 +423,21 @@ inline std::shared_ptr<Song> readGpif (const String& xmlText, String& err)
 
 inline std::shared_ptr<Song> read (const MemoryBlock& mb, const String& ext, String& err)
 {
-    if (mb.getSize() < 32) { err = "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."; return {}; }
+    if (mb.getSize() < 32) { err = String::fromUTF8 ("Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."); return {}; }
     const auto* d = (const uint8*) mb.getData();
     if (d[0] == 'P' && d[1] == 'K')                                           // .gp (Guitar Pro 7/8): zip z Content/score.gpif
     {
         MemoryInputStream in (mb, false); ZipFile zf (in);
         if (const auto* e = zf.getEntry ("Content/score.gpif"))
         {
-            if (e->uncompressedSize > 64 * 1024 * 1024) { err = "Plik z tabulaturą jest za duży (ponad 8 MB)."; return {}; }
+            if (e->uncompressedSize > 64 * 1024 * 1024) { err = String::fromUTF8 ("Plik z tabulaturą jest za duży (ponad 8 MB)."); return {}; }
             std::unique_ptr<InputStream> s (zf.createStreamForEntry (*e)); if (s != nullptr) return readGpif (elttext::fromStream (*s), err);
         }
-        err = "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."; return {};
+        err = String::fromUTF8 ("Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."); return {};
     }
     if (std::memcmp (d, "BCF", 3) == 0)                                       // .gpx (Guitar Pro 6)
     {
-        MemoryBlock x; if (! gpxUnpack (mb, x)) { err = "Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."; return {}; }
+        MemoryBlock x; if (! gpxUnpack (mb, x)) { err = String::fromUTF8 ("Ten plik Guitar Pro jest uszkodzony albo ma nieznaną wersję."); return {}; }
         return readGpif (elttext::fromBlock (x), err);
     }
     (void) ext; GP345 g; return g.read (mb, err);

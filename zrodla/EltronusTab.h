@@ -135,7 +135,7 @@ inline std::shared_ptr<Song> parseAsciiTab (const String& text, String& err)
     {
         // moze to sama perkusja?
         String e2; if (auto d = eltdrums::Machine::readDrumTab (text, e2)) { Track dt; dt.name = "Perkusja"; dt.drums = true; dt.drumEv = d->ev; song->tracks.push_back (dt); song->bpm = findBpm (text); song->beatsPerBar = 4; song->finish(); return song; }
-        err = "Nie znaleziono tabulatury w tekście. Oczekiwane wiersze typu: e|---3---5h7---|"; return {};
+        err = String::fromUTF8 ("Nie znaleziono tabulatury w tekście. Oczekiwane wiersze typu: e|---3---5h7---|"); return {};
     }
     std::sort (evs.begin(), evs.end(), [] (const Ev& a, const Ev& b) { return a.col < b.col; });
     // ile znakow na szesnastke: z odstepu miedzy kreskami taktowymi (16 szesnastek w takcie 4/4), inaczej z najmniejszego odstepu miedzy dzwiekami
@@ -302,9 +302,9 @@ public:
 
     bool loadFile (const File& f, String& err)
     {
-        if (! f.existsAsFile()) { err = "Nie udało się otworzyć pliku."; return false; }
-        if (f.getSize() > 8 * 1024 * 1024) { err = "Plik z tabulaturą jest za duży (ponad 8 MB)."; return false; }
-        MemoryBlock mb; if (! f.loadFileAsData (mb)) { err = "Nie udało się otworzyć pliku."; return false; }
+        if (! f.existsAsFile()) { err = String::fromUTF8 ("Nie udało się otworzyć pliku."); return false; }
+        if (f.getSize() > 8 * 1024 * 1024) { err = String::fromUTF8 ("Plik z tabulaturą jest za duży (ponad 8 MB)."); return false; }
+        MemoryBlock mb; if (! f.loadFileAsData (mb)) { err = String::fromUTF8 ("Nie udało się otworzyć pliku."); return false; }
         return loadData (mb, f.getFileExtension().toLowerCase().trimCharactersAtStart ("."), f.getFileName(), err);
     }
     bool loadText (const String& text, const String& nm, String& err) { MemoryBlock mb (text.toRawUTF8(), text.getNumBytesAsUTF8()); return loadData (mb, "txt", nm, err); }
