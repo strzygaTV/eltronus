@@ -253,7 +253,7 @@ struct Bq
 static inline int groupOf (int p) { return p == dKick ? 0 : (p == dSnare || p == dSide || p == dClap) ? 1 : (p >= dTom1 && p <= dTom4) ? 2 : (p == dHatC || p == dHatP || p == dHatO) ? 3 : 4; }
 
 // ---------------- silnik: glosy, choke, pan, tlumienie, pogloss
-struct Voice { const Smp* s = nullptr; double pos = 0; float gl = 0, gr = 0, rate = 1, damp = 1.0f, env = 1.0f; int piece = 0, delay = 0; bool active = false, choke = false; int ageSamples = 0; };
+struct Voice { std::shared_ptr<Bank> bank; const Smp* s = nullptr; int chokeDelay = 0; double pos = 0; float gl = 0, gr = 0, rate = 1, damp = 1.0f, env = 1.0f; int piece = 0, delay = 0; bool active = false, choke = false; int ageSamples = 0; };
 
 class DrumsDSP
 {
@@ -283,12 +283,12 @@ public:
         float v = (float) vel; if (humanize > 0.0f) { rngS = rngS * 1664525u + 1013904223u; v *= 1.0f + humanize * 0.25f * ((float) ((rngS >> 8) & 0xffff) / 32768.0f - 1.0f); }
         const int iv = std::max (1, std::min (127, (int) v)); int ri = 0; if (bank->rr[p] > 1) { rngS = rngS * 1664525u + 1013904223u; ri = (lastRR[p] + 1 + (int) ((rngS >> 12) % (uint32_t) (bank->rr[p] - 1))) % bank->rr[p]; lastRR[p] = ri; }   // losowe round-robin bez powtorzen (bez efektu karabinu)
         ++counter; const Smp* s = bank->pickRR (p, iv, ri); if (s == nullptr || s->n() == 0) return;
-        if (p == dHatC || p == dHatP) for (auto& o : voices) if (o.active && o.piece == dHatO) o.choke = true;       // zamkniecie hi-hata dusi otwarty
+        if (p == dHatC || p == dHatP) for (auto& o : voices) if (o.active && o.piece == dHatO && ! o.choke) { o.choke = true; o.chokeDelay = delay; }       // zamkniecie hi-hata dusi otwarty
         Voice* vv = nullptr; for (auto& o : voices) if (! o.active) { vv = &o; break; }
         if (vv == nullptr) { int best = 0; for (int i = 1; i < kMaxVoices; ++i) if (voices[i].ageSamples > voices[best].ageSamples) best = i; vv = &voices[best]; }
         const float g = std::pow (v / 127.0f, 0.85f) * level[p]; const float pn = std::max (-1.0f, std::min (1.0f, pan[p])); const float a = (pn + 1.0f) * 0.7853981634f;
-        vv->s = s; vv->pos = 0; vv->gl = g * std::cos (a) * 1.41421356f * 0.7071f; vv->gr = g * std::sin (a) * 1.41421356f * 0.7071f; rngS = rngS * 1664525u + 1013904223u; const float jit = ((float) ((rngS >> 8) & 0xffff) / 32768.0f - 1.0f); vv->rate = std::pow (2.0f, (tune[p] + jit * 0.06f * (1.0f + humanize * 2.0f)) / 12.0f) * rateBase; vv->piece = p; vv->delay = delay;
-        const float d = damping[p]; vv->damp = d <= 0.001f ? 1.0f : (float) std::exp (-1.0 / (fs * (0.02 + 1.2 * (1.0 - d) * (1.0 - d)))); vv->env = 1.0f; vv->active = true; vv->choke = false; vv->ageSamples = 0;
+        vv->bank = bank; vv->s = s; vv->pos = 0; vv->gl = g * std::cos (a) * 1.41421356f * 0.7071f; vv->gr = g * std::sin (a) * 1.41421356f * 0.7071f; rngS = rngS * 1664525u + 1013904223u; const float jit = ((float) ((rngS >> 8) & 0xffff) / 32768.0f - 1.0f); vv->rate = std::pow (2.0f, (tune[p] + jit * 0.06f * (1.0f + humanize * 2.0f)) / 12.0f) * rateBase; vv->piece = p; vv->delay = delay;
+        const float d = damping[p]; vv->damp = d <= 0.001f ? 1.0f : (float) std::exp (-1.0 / (fs * (0.02 + 1.2 * (1.0 - d) * (1.0 - d)))); vv->env = 1.0f; vv->active = true; vv->choke = false; vv->chokeDelay = 0; vv->ageSamples = 0;
         lastHit[p] = std::min (1.0f, 0.3f + v / 160.0f);
     }
     // wejscie: bufory stereo (wyczyszczone), n probek; zdarzenia MIDI podaje wywolujacy przez trigger() z opoznieniem
@@ -301,14 +301,16 @@ public:
             const Smp& s = *v.s; const int len = s.n(); auto& gl = gb[groupOf (v.piece)][0]; auto& gr = gb[groupOf (v.piece)][1];
             for (int i = 0; i < n; ++i)
             {
+                const bool damp = v.choke && v.chokeDelay <= 0; if (v.chokeDelay > 0) --v.chokeDelay;          // duszenie zaczyna sie razem z uderzeniem zamknietego hi-hata, nie na poczatku bufora
                 if (v.delay > 0) { --v.delay; continue; }
                 const int ip = (int) v.pos; if (ip >= len - 1) { v.active = false; break; }
                 float xl, xr; if (v.rate == 1.0f) { xl = s.l[(size_t) ip]; xr = s.r[(size_t) ip]; }
                 else { const float fr = (float) (v.pos - ip); xl = s.l[(size_t) ip] + fr * (s.l[(size_t) ip + 1] - s.l[(size_t) ip]); xr = s.r[(size_t) ip] + fr * (s.r[(size_t) ip + 1] - s.r[(size_t) ip]); }
-                v.pos += v.rate; v.env *= v.damp; if (v.choke) { v.env *= 0.9965f; if (v.env < 0.003f) { v.active = false; break; } }
+                v.pos += v.rate; v.env *= v.damp; if (damp) { v.env *= 0.9965f; if (v.env < 0.003f) { v.active = false; break; } }
                 gl[(size_t) i] += xl * v.gl * v.env; gr[(size_t) i] += xr * v.gr * v.env; ++v.ageSamples;
             }
         }
+        for (auto& v : voices) if (! v.active && v.bank != nullptr) { v.bank.reset(); v.s = nullptr; }      // glos trzyma swoj zestaw, dopoki brzmi; ostatni egzemplarz zwalnia watek liczacy zestawy
         for (auto& h : lastHit) h *= 0.9992f;
     }
     // zestaw -> master -> pogloss pomieszczen -> limiter
@@ -323,7 +325,7 @@ public:
             for (int g = 0; g < 5; ++g)
             {
                 float xl = gb[g][0][(size_t) i], xr = gb[g][1][(size_t) i];
-                if (shape && g <= 2) { const float dr = g == 0 ? 1.5f : 1.25f; xl = (std::tanh (xl * dr + 0.18f) - 0.1781f) / dr; xr = (std::tanh (xr * dr + 0.18f) - 0.1781f) / dr; }   // lekkie nasycenie (asymetria = parzyste harmoniczne)
+                if (shape && g <= 2) { const float dr = g == 0 ? 1.5f : 1.25f; xl = (std::tanh (xl * dr + 0.18f) - 0.17808087f) / dr; xr = (std::tanh (xr * dr + 0.18f) - 0.17808087f) / dr; }   // lekkie nasycenie (asymetria = parzyste harmoniczne)
                 if (shape) for (int e = 0; e < 3; ++e) { xl = eq[g][e][0].process (xl); xr = eq[g][e][1].process (xr); }
                 if (g == 0) kk = 0.5f * (xl + xr); else if (g == 1) sn = 0.5f * (xl + xr); else if (g == 2) tm = 0.5f * (xl + xr);
                 sl += xl; sr += xr;
@@ -340,11 +342,17 @@ public:
             }
             L[i] = sl * master; R[i] = sr * master;
         }
-        if (roomOn)
+        // Pogloss jest najdrozsza czescia automatu: nie liczymy go, gdy miks = 0 albo gdy od sekundy nic nie gra i pogloss wybrzmial (ponizej -120 dB).
+        const bool dryOnly = roomMixOverride == 0.0f; float inPk = 0.0f; for (int i = 0; i < n; ++i) inPk = std::max (inPk, std::max (std::abs (L[i]), std::abs (R[i])));
+        if (dryOnly) { if (dryN < (int) fs) dryN += n; } else dryN = 0;
+        const bool sleepDry = dryN >= (int) fs; if (sleepDry && ! wasDry) room.reset(); wasDry = sleepDry;       // sekunda zapasu: galka miksu ma czas dojsc do zera
+        if (inPk > 1.0e-6f) quietN = 0;
+        if (roomOn && ! sleepDry && quietN < (int) fs)
         {
             int roomSafe = roomPreset; if (roomSafe < 0) roomSafe = 0; if (roomSafe > nr::kNumPresets - 1) roomSafe = nr::kNumPresets - 1; float p[nr::pCount]; std::memcpy (p, nr::kPresets[roomSafe].v, sizeof (p));
             if (roomMixOverride >= 0.0f) { p[nr::pMix] = roomMixOverride; }
             p[nr::pDecay] = std::max (0.2f, std::min (4.0f, p[nr::pDecay] * roomTime)); room.setParams (p); room.process (L, R, n);
+            float outPk = 0.0f; for (int i = 0; i < n; ++i) outPk = std::max (outPk, std::max (std::abs (L[i]), std::abs (R[i]))); if (outPk > 1.0e-6f) quietN = 0; else quietN += n;
         }
         for (int i = 0; i < n; ++i) { L[i] = std::tanh (L[i]); R[i] = std::tanh (R[i]); }
     }
@@ -365,10 +373,11 @@ public:
         atkG = (float) (1.0 - std::exp (-1.0 / (fs * 0.006))); relG = (float) (1.0 - std::exp (-1.0 / (fs * 0.14))); atkP = (float) (1.0 - std::exp (-1.0 / (fs * 0.001))); relP = (float) (1.0 - std::exp (-1.0 / (fs * 0.09)));
     }
     bool anyActive() const { for (auto& v : voices) if (v.active) return true; return false; }
-    void reset() { for (auto& v : voices) v.active = false; room.reset(); }
+    bool roomAsleep() const { return ! roomOn || wasDry || quietN >= (int) fs; }                    // (testy)
+    void reset() { for (auto& v : voices) v.active = false; room.reset(); quietN = dryN = 0; wasDry = false; }
     nr::RoomDSP room;
 private:
-    double fs = 44100.0; int kit = 0; Voice voices[kMaxVoices]; int counter = 0; uint32_t rngS = 12345; bool roomDirty = false;
+    double fs = 44100.0; int kit = 0; Voice voices[kMaxVoices]; int counter = 0; int quietN = 0, dryN = 0; bool wasDry = false; uint32_t rngS = 12345; bool roomDirty = false;
     std::array<std::shared_ptr<Bank>, 8> bankCache; std::vector<float> bufL, bufR;
 };
 } // namespace nd

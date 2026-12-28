@@ -75,7 +75,7 @@ public:
     }
     void latencyCompensation (int samples) { latency = jmax (0, samples); }
     bool kitReady() const { return builtKit.load() == kit.load(); }
-    void buildNow() { const int k = kit.load(); nd::Synth s (48000.0); auto b = s.build (k); { const SpinLock::ScopedLockType l (bankLock); pending = b; pendingKit = k; } }      // testy
+    void buildNow() { const int k = kit.load(); nd::Synth s (48000.0); auto b = s.build (k); { const SpinLock::ScopedLockType l (bankLock); keep.push_back (b); pending = b; pendingKit = k; } }      // testy
 
     // ---- dzwiek: dodaje bebny do l/r (r moze byc nullptr = mono)
     struct HostPos { bool valid = false, playing = false; double ppq = 0.0, bpm = 120.0; };
@@ -84,7 +84,7 @@ public:
         hostValid = hp.valid; hostPlaying = hp.playing; hostBpm = (float) hp.bpm;
         if (! on.load()) { if (wasOn) { wasOn = false; dsp.reset(); allNotesOff = true; } return; }
         wasOn = true;
-        { const SpinLock::ScopedTryLockType tlk (bankLock); if (tlk.isLocked() && pending != nullptr && pendingKit == kit.load()) { std::swap (dsp.synthBank, pending); builtKit = pendingKit; } }
+        { const SpinLock::ScopedTryLockType tlk (bankLock); if (tlk.isLocked() && pending != nullptr && pendingKit == kit.load()) { dsp.synthBank = std::move (pending); pending = nullptr; builtKit = pendingKit; pendingKit = -1; } }
         double hostBeat = hp.ppq;
         for (int off = 0; off < total; off += blockCap)
         {
@@ -432,8 +432,11 @@ private:
             {
                 const int k = kit.load(); bool need = false;
                 if (on.load()) { const SpinLock::ScopedLockType l (bankLock); need = builtKit.load() != k && pendingKit != k; }
-                if (need) { nd::Synth sy (48000.0); auto b = sy.build (k, flag.get()); if (! flag->load()) break; const SpinLock::ScopedLockType l (bankLock); pending = b; pendingKit = k; }
+                if (need) { nd::Synth sy (48000.0); auto b = sy.build (k, flag.get()); if (! flag->load()) break; const SpinLock::ScopedLockType l (bankLock); keep.push_back (b); pending = b; pendingKit = k; }
                 else wake.wait (100);
+                std::vector<std::shared_ptr<nd::Bank>> dead;                      // stary zestaw zwalniamy tutaj (nie w watku dzwieku) i dopiero, gdy nie trzyma go zaden brzmiacy glos
+                { const SpinLock::ScopedLockType l (bankLock); for (size_t i = keep.size(); i-- > 0;) if (keep[i].use_count() == 1) { dead.push_back (std::move (keep[i])); keep.erase (keep.begin() + (std::ptrdiff_t) i); } }
+                std::atomic_thread_fence (std::memory_order_acquire);
             }
         });
     }
@@ -441,7 +444,7 @@ private:
 
     double fs = 48000.0, pos = 0.0; std::atomic<int> latency { 0 }; int blockCap = 512, pendingKit = -1; std::atomic<int> builtKit { -1 };
     bool wasPlaying = false, wasOn = false, allNotesOff = false; std::vector<float> tl, tr; MidiBuffer midi; int offNotes[64] {}, offCount = 0;
-    SpinLock bankLock, seqLock, plugLock; std::shared_ptr<nd::Bank> pending; std::thread worker; WaitableEvent wake;
+    SpinLock bankLock, seqLock, plugLock; std::shared_ptr<nd::Bank> pending; std::vector<std::shared_ptr<nd::Bank>> keep; std::thread worker; WaitableEvent wake;
     std::shared_ptr<MidiSeq> seq, seqPending, seqUi; bool seqDirty = false;
     AbstractFifo audFifo { 64 }; int audBuf[64] {};
     AudioPluginFormatManager fm; std::unique_ptr<AudioPluginInstance> plugin; AudioBuffer<float> plugBuf; std::unique_ptr<DocumentWindow> plugWin;
