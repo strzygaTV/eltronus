@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdint>
+#include <complex>
+#include <optional>
 
 namespace nr
 {
@@ -55,6 +57,26 @@ static inline Geo makeGeo (const float* p)
     return g;
 }
 
+// Sprezyna: petla = 32 filtry wszechprzepustowe + opoznienie + pasmo (od 130 Hz do 3800 Hz / tlumienie). Te same wzory licza dzwiek i czasy pokazywane w oknie.
+struct SpringLoop
+{
+    static constexpr int K = 32; static constexpr float a = 0.62f;
+    double len = 1000, g = 0.8, cLp = 0.3, cHp = 0.02, fs = 48000;
+    SpringLoop (double rate, double ms, double seconds, double damp) : fs (rate)
+    {
+        const double pi = 3.141592653589793; len = std::max (16, (int) (ms * 0.001 * fs)); const double Dtot = len + K * (1.0 + a) / (1.0 - a) * 0.6;
+        g = std::pow (10.0, -3.0 * Dtot * 0.64 / (fs * seconds)); cLp = 1.0 - std::exp (-2.0 * pi * std::min (3800.0 / damp, 0.45 * fs) / fs); cHp = 1.0 - std::exp (-2.0 * pi * 130.0 / fs);
+    }
+    double gain (double f) const                               // wzmocnienie jednego obiegu
+    {
+        const double w = 2.0 * 3.141592653589793 * f / fs, c = std::cos (w), pl = 1.0 - cLp, ph = 1.0 - cHp;
+        return g * cLp / std::sqrt (1.0 - 2.0 * pl * c + pl * pl) * ph * std::sqrt ((2.0 - 2.0 * c) / (1.0 - 2.0 * ph * c + ph * ph));
+    }
+    double time (double f) const { const double w = 2.0 * 3.141592653589793 * f / fs, d = len + K * (1.0 - a * a) / (1.0 - 2.0 * a * std::cos (w) + a * a); return -3.0 * d / (fs * std::log10 (std::min (0.9999, gain (f)))); }
+};
+static inline float springBand (const SpringLoop& s, double f) { double t = 0.0; for (int k = -2; k <= 2; ++k) t = std::max (t, s.time (f * std::pow (2.0, k * 0.25))); return (float) t; }      // najdluzej brzmiace miejsce oktawy, bo ono decyduje, co slychac na koncu
+static inline float springSeconds (const float* p) { return clampf (2.4f * p[pDecay], 0.05f, 30.0f); }
+
 static inline void roomInfo (const float* p, Info& o)
 {
     static const float mAir[4] = { 0.0f, 0.0005f, 0.0029f, 0.030f };            // pochlanianie powietrza [1/m]
@@ -80,8 +102,8 @@ static inline void roomInfo (const float* p, Info& o)
     }
     else
     {
-        const float base = type == 1 ? 2.2f : 2.4f; static const float sc[2][4] = { { 1.0f, 1.0f, 0.95f, 0.75f }, { 1.2f, 1.0f, 0.6f, 0.25f } };
-        for (int b = 0; b < 4; ++b) o.rt[b] = clampf (base * decay * sc[type - 1][b] / (b >= 2 ? damp : 1.0f), 0.05f, 30.0f);
+        static const float sc[4] = { 1.0f, 1.0f, 0.95f, 0.75f }, hz[4] = { 125.0f, 500.0f, 2000.0f, 8000.0f }; const SpringLoop sp (48000.0, 34.5, springSeconds (p), damp);
+        for (int b = 0; b < 4; ++b) o.rt[b] = clampf (type == 1 ? 2.2f * decay * sc[b] / (b >= 2 ? damp : 1.0f) : springBand (sp, hz[b]), 0.05f, 30.0f);
         o.V = 0; o.S = 0; o.mfp = 0; o.crit = 0; o.r0 = 1; o.ratio = 1;
     }
 }
@@ -96,7 +118,7 @@ public:
         fs = sampleRate;
         const int erLen = pow2 ((int) (fs * 0.80)); erMask = erLen - 1;
         for (int c = 0; c < 2; ++c) for (int b = 0; b < 2; ++b) { erBuf[c][b].assign ((size_t) erLen, 0.0f); }
-        const int preLen = pow2 ((int) (fs * 0.6)); preMask = preLen - 1; pre.assign ((size_t) preLen, 0.0f);
+        const int preLen = pow2 ((int) (fs * 0.6)); preMask = preLen - 1; pre.assign ((size_t) preLen, 0.0f); preR.assign ((size_t) preLen, 0.0f);
         const int ll = pow2 ((int) (fs * 0.55) + 64); lineMask = ll - 1; for (auto& l : line) l.assign ((size_t) ll, 0.0f);
         const int sl = pow2 ((int) (fs * 0.2)); for (auto& s : spr) { s.dl.assign ((size_t) sl, 0.0f); s.mask = sl - 1; }
         for (auto& t : taps) { t.assign (kMaxTaps, Tap {}); } cand.reserve (4000);
@@ -107,11 +129,12 @@ public:
     void reset()
     {
         for (int c = 0; c < 2; ++c) for (int b = 0; b < 2; ++b) std::fill (erBuf[c][b].begin(), erBuf[c][b].end(), 0.0f);
-        std::fill (pre.begin(), pre.end(), 0.0f); for (auto& l : line) std::fill (l.begin(), l.end(), 0.0f);
+        std::fill (pre.begin(), pre.end(), 0.0f); std::fill (preR.begin(), preR.end(), 0.0f); for (auto& l : line) std::fill (l.begin(), l.end(), 0.0f);
         for (auto& a : ap) { std::fill (a.buf.begin(), a.buf.end(), 0.0f); a.w = 0; }
-        for (int i = 0; i < 8; ++i) lpS[i] = lsS[i] = 0.0f;
+        for (int i = 0; i < 8; ++i) { lpS[i] = lsS[i] = 0.0f; for (auto& q : loss[i].z) q = 0.0f; } quiet = 0; asleep = false; feedG = 1.0f; spPh = 0.0f;
         for (auto& s : spr) { std::fill (s.dl.begin(), s.dl.end(), 0.0f); std::memset (s.z, 0, sizeof (s.z)); s.fb = s.lp = s.hp = 0.0f; s.w = 0; }
         erW = preW = lineW = 0; xoL[0] = xoL[1] = 0.0f; hpS[0] = hpS[1] = lpS2[0] = lpS2[1] = 0.0f; env = 0.0f; hold = 0; gGain = 1.0f; tailAtk = 0.0f;
+        const double r = 48000.0 / fs; smA = (float) (1.0 - std::pow (0.998, r)); gateUp = (float) (1.0 - std::pow (0.98, r)); envRel = (float) std::pow (0.9995, r);      // te same czasy przy kazdej czestotliwosci
     }
     void setParams (const float* p)
     {
@@ -122,7 +145,9 @@ public:
     }
     void build() { if (dirty) update(); }                // przeliczenie geometrii poza watkiem dzwieku
     const Info& info() const { return inf; }
-    bool levelComp = false;                              // true: suwaki odbic i ogona nie zmieniaja glosnosci calosci (modul ROOM); automat perkusyjny zostaje przy dawnym wyrownaniu
+    // true = modul ROOM: glosnosc calosci wyrownana z policzonej mocy odbic i ogona, czasy poglosu dokladne w czterech pasmach, brama trzyma tyle, ile ustawiono, w ciszy bez liczenia.
+    // false = automat perkusyjny: brzmienie bez zmian.
+    bool levelComp = false;
 
     // wejscie/wyjscie moga byc tymi samymi buforami (przetwarzanie w miejscu)
     void process (float* l, float* r, int n)
@@ -132,12 +157,70 @@ public:
 
 private:
     struct Tap { int d = 1; float gl = 0.0f, gh = 0.0f; };
-    struct AP { std::vector<float> buf; int len = 8, w = 0; };
+    struct AP { std::vector<float> buf; int len = 8, w = 0; float g = 0.55f; };
     struct Spring { std::vector<float> dl; int mask = 0, w = 0, len = 1000; float z[40] {}; float a = 0.6f, fb = 0.0f, lp = 0.0f, hp = 0.0f, g = 0.8f, cLp = 0.3f, cHp = 0.02f; int K = 32; };
+    struct Loss { float g = 0.9f, b0[3] { 1, 1, 1 }, b1[3] {}, a1[3] {}, z[3] {}; double x[4] {}; };      // tlumienie jednej linii: poziom + trzy lagodne polki (250 Hz, 1 kHz, 4 kHz)
     static constexpr int kMaxTaps = 200;
     static int pow2 (int v) { int p = 1; while (p < v) p <<= 1; return p; }
     static bool isPrime (int n) { if (n < 2) return false; for (int i = 2; i * i <= n; ++i) if (n % i == 0) return false; return true; }
     static int nearPrime (int n) { if (n < 3) return 3; for (int d = 0; d < 200; ++d) { if (isPrime (n + d)) return n + d; if (n - d > 2 && isPrime (n - d)) return n - d; } return n; }
+
+    // polka: ponizej f poziom bez zmian, powyzej db; zwraca dB w punkcie w (gdy w >= 0)
+    static void shelf (double fs, double f, double db, double& b0, double& b1, double& a1)
+    { const double k = std::tan (3.141592653589793 * f / fs), q = std::pow (10.0, db / 40.0), n = 1.0 / q + k; b0 = (q + k) / n; b1 = (k - q) / n; a1 = (k - 1.0 / q) / n; }
+    double lossDb (const double* x, double f) const
+    {
+        static const double fc[3] = { 250.0, 1000.0, 4000.0 }; const double c = std::cos (2.0 * 3.141592653589793 * f / fs); double r = x[0];
+        for (int k = 0; k < 3; ++k) { double b0, b1, a1; shelf (fs, fc[k], x[k + 1], b0, b1, a1); r += 10.0 * std::log10 ((b0 * b0 + b1 * b1 + 2.0 * b0 * b1 * c) / (1.0 + a1 * a1 + 2.0 * a1 * c)); }
+        return r;
+    }
+    void designLoss()                                                                        // kazda linia ma w 125 / 500 / 2000 / 8000 Hz dokladnie takie tlumienie, jakie wynika z czasow poglosu
+    {
+        static const double fb[4] = { 125.0, 500.0, 2000.0, 8000.0 }, fc[3] = { 250.0, 1000.0, 4000.0 }; double inv[4][8] {};
+        for (int r = 0; r < 4; ++r) { for (int c = 0; c < 4; ++c) { double e[4] {}; e[c] = 1.0; inv[r][c] = lossDb (e, fb[r]); } inv[r][4 + r] = 1.0; }
+        for (int c = 0; c < 4; ++c)                                                          // odwrocenie macierzy 4x4
+        {
+            int pv = c; for (int r = c + 1; r < 4; ++r) if (std::abs (inv[r][c]) > std::abs (inv[pv][c])) pv = r; for (int k = 0; k < 8; ++k) std::swap (inv[c][k], inv[pv][k]);
+            const double d = inv[c][c]; for (int k = 0; k < 8; ++k) inv[c][k] /= d; for (int r = 0; r < 4; ++r) if (r != c) { const double m = inv[r][c]; for (int k = 0; k < 8; ++k) inv[r][k] -= m * inv[c][k]; }
+        }
+        for (int i = 0; i < 8; ++i)
+        {
+            auto& L = loss[i]; const double D = (double) len[i] / fs; double x[4] { -60.0 * D / inf.rt[1], 0.0, 0.0, 0.0 };
+            for (int it = 0; it < 6; ++it) { double e[4]; for (int b = 0; b < 4; ++b) e[b] = -60.0 * D / inf.rt[b] - lossDb (x, fb[b]); for (int r = 0; r < 4; ++r) { double a = 0.0; for (int b = 0; b < 4; ++b) a += inv[r][4 + b] * e[b]; x[r] = std::max (-60.0, std::min (r == 0 ? 0.0 : 40.0, x[r] + a)); } }
+            double top = -1.0e9; for (int k = 0; k <= 28; ++k) top = std::max (top, lossDb (x, std::min (20.0 * std::pow (1000.0, k / 28.0), 0.49 * fs))); const double lim = -60.0 * D / 40.0; if (top > lim) x[0] -= top - lim;      // nigdzie dluzej niz 40 s: petla zawsze gasnie
+            L.g = (float) std::pow (10.0, x[0] / 20.0); for (int k = 0; k < 3; ++k) { double b0, b1, a1; shelf (fs, fc[k], x[k + 1], b0, b1, a1); L.b0[k] = (float) b0; L.b1[k] = (float) b1; L.a1[k] = (float) a1; } for (int k = 0; k < 4; ++k) L.x[k] = x[k];
+        }
+        const float rmin = std::min (std::min (inf.rt[0], inf.rt[1]), std::min (inf.rt[2], inf.rt[3])); for (auto& a : ap) a.g = std::min (0.55f, std::pow (10.0f, -3.0f * (float) a.len / ((float) fs * 0.5f * rmin)));      // rozpraszacze nie moga wybrzmiewac dluzej niz sam pokoj
+    }
+    // Moc odbic i ogona w pasmach (ton o rownej mocy w kazdej oktawie, gitara jednakowa w obu kanalach): z tego liczy sie wyrownanie glosnosci.
+    static constexpr int kPow = 96;
+    double powHz (int k) const { return std::min (45.0 * std::pow (11000.0 / 45.0, (double) k / (kPow - 1)), 0.45 * fs); }
+    void measure()
+    {
+        const double pi2 = 6.283185307179586; const double xa = 1.0 - std::exp (-pi2 * 1200.0 / fs);
+        for (int k = 0; k < kPow; ++k)
+        {
+            const double f = powHz (k), w = pi2 * f / fs; std::complex<double> h[2] { { 0, 0 }, { 0, 0 } };
+            if (type == 0)
+            {
+                const std::complex<double> lo = xa / (1.0 - (1.0 - xa) * std::polar (1.0, -w)), hi = 1.0 - lo;
+                for (int s = 0; s < 2; ++s) for (int m = 0; m < 2; ++m) for (int t = 0; t < nTaps[s * 2 + m]; ++t) { const Tap& tp = taps[s * 2 + m][(size_t) t]; h[m] += std::polar (1.0, -w * tp.d) * ((double) tp.gl * lo + (double) tp.gh * hi); }
+            }
+            erMid[k] = 0.5 * (h[0] + h[1]); erSide[k] = std::norm (0.5 * (h[0] - h[1])); double e = 0.0;
+            if (type == 2) for (int c = 0; c < 2; ++c) { const double g = spLoop[c]->gain (f); e += 0.5 * springGain * springGain / (1.0 - g * g); }
+            else { double q = 0.0; for (int i = 0; i < 8; ++i) q += 0.125 * (1.0 - std::pow (10.0, lossDb (loss[i].x, f) / 10.0)); e = 0.125 * tailGain * tailGain / q; }
+            tlPow[k] = e;
+        }
+    }
+    void weigh()                                                                             // po zmianie filtrow toru mokrego
+    {
+        pMid = pSide = pTl = pCross = 0.0f;
+        for (int k = 0; k < kPow; ++k)
+        {
+            const std::complex<double> z = std::polar (1.0, -6.283185307179586 * powHz (k) / fs), f = (1.0 - cHp) * (1.0 - z) / (1.0 - (1.0 - cHp) * z) * (double) cLp / (1.0 - (1.0 - cLp) * z); const double p = 1.0 / kPow;      // obciecie dolu i gory ma sciszac jak kazdy filtr, wiec moc liczy sie bez niego
+            pMid += (float) (std::norm (erMid[k]) * p); pSide += (float) (erSide[k] * p); pTl += (float) (tlPow[k] * p); pCross += (float) ((erMid[k] * f).real() / kPow);
+        }
+    }
 
     void update()
     {
@@ -206,6 +289,7 @@ private:
             if (r > 0.9995f) pHF[i] = 0.0f;
             else { const float a = 1.0f - r * r, b = -2.0f + 2.0f * r * r * c4; pHF[i] = clampf ((-b - std::sqrt (std::max (0.0f, b * b - 4.0f * a * a))) / (2.0f * a), 0.0f, 0.995f); }
         }
+        if (levelComp && type != 2) designLoss();
         // poziom ogona: energia odpowiedzi impulsowej FDN ~ RT*fs / (13.8 * suma opoznien); celem jest stosunek energii pola rozproszonego do bezposredniego
         const float Eir = inf.rt[1] * (float) fs / (13.8f * sumD);
         const float target = type == 0 ? clampf (inf.ratio * 0.6f, 0.02f, 20.0f) : 1.0f;
@@ -219,13 +303,13 @@ private:
             static const float ms[2] = { 31.3f, 37.7f };
             for (int c = 0; c < 2; ++c)
             {
-                auto& s = spr[c]; s.len = std::max (16, (int) (ms[c] * 0.001f * (float) fs)); s.K = 32; s.a = 0.62f;
-                const float Dtot = (float) s.len + (float) s.K * (1.0f + s.a) / (1.0f - s.a) * 0.6f;
-                s.g = std::pow (10.0f, -3.0f * Dtot * 0.64f / ((float) fs * inf.rt[1])); s.cLp = 1.0f - std::exp (-2.0f * 3.14159265f * 3800.0f / (float) fs); s.cHp = 1.0f - std::exp (-2.0f * 3.14159265f * 130.0f / (float) fs);
+                auto& s = spr[c]; spLoop[c].emplace (fs, (double) ms[c], (double) springSeconds (cur), (double) cur[pDamp]); const auto& q = *spLoop[c];
+                s.len = (int) q.len; s.K = SpringLoop::K; s.a = SpringLoop::a; s.g = (float) q.g; s.cLp = (float) q.cLp; s.cHp = (float) q.cHp;
             }
-            const float Eir2 = inf.rt[1] * (float) fs / (13.8f * (float) spr[0].len); springGain = std::sqrt (4.5f / std::max (1.0e-9f, Eir2));
+            const float Eir2 = springSeconds (cur) * (float) fs / (13.8f * (float) spr[0].len); springGain = std::sqrt (4.5f / std::max (1.0e-9f, Eir2));
         }
         // --- filtry toru mokrego
+        if (levelComp) measure();
         filters();
         xo = 1.0f - std::exp (-2.0f * 3.14159265f * 1200.0f / (float) fs);
     }
@@ -233,6 +317,7 @@ private:
     void filters()
     {
         cHp = 1.0f - std::exp (-2.0f * 3.14159265f * clampf (cur[pLow], 20.0f, 1000.0f) / (float) fs); cLp = 1.0f - std::exp (-2.0f * 3.14159265f * clampf (cur[pHigh], 1000.0f, 20000.0f) / (float) fs);
+        if (levelComp) weigh();
     }
 
     void chunk (float* inL, float* inR, int n)
@@ -240,9 +325,16 @@ private:
         if (dirty) update();
         float wetL[kChunk], wetR[kChunk], erL[kChunk], erR[kChunk];
         std::fill (erL, erL + n, 0.0f); std::fill (erR, erR + n, 0.0f);
-        const float* in[2] = { inL, inR };
+        const float mixv = clampf (cur[pMix], 0.0f, 1.0f); const float* in[2] = { inL, inR }; float fedL[kChunk], fedR[kChunk];
+        if (levelComp)                                                                       // cisza albo miks 0: gdy poglos wybrzmial ponizej -120 dB, nie ma czego liczyc
+        {
+            const float ft = mixv > 0.0f || wG > 1.0e-4f ? 1.0f : 0.0f; float pk = 0.0f;
+            for (int i = 0; i < n; ++i) { feedG = ft > feedG ? std::min (1.0f, feedG + 2.0f * smA) : std::max (0.0f, feedG - 2.0f * smA); fedL[i] = inL[i] * feedG; fedR[i] = inR[i] * feedG; pk = std::max (pk, std::max (std::abs (fedL[i]), std::abs (fedR[i]))); }
+            in[0] = fedL; in[1] = fedR; if (pk > 1.0e-6f) { quiet = 0; asleep = false; }
+        }
+        const bool work = ! asleep;
         // ---- wczesne odbicia
-        if (type == 0)
+        if (type == 0 && work)
         {
             for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i)
             {
@@ -262,18 +354,21 @@ private:
         }
         // ---- ogon
         if (erS < 0.0f) { erS = cur[pEr]; tailS = cur[pTail]; }
-        const float erStep = (cur[pEr] - erS) / (float) n, tailStep = (cur[pTail] - tailS) / (float) n, md = cur[pMod] * 0.0009f * (float) fs;
-        for (int i = 0; i < n; ++i)
+        const float erStep = (cur[pEr] - erS) / (float) n, tailStep = (cur[pTail] - tailS) / (float) n, md = cur[pMod] * 0.0009f * (float) fs; float wetPk = 0.0f;
+        if (! work) { std::fill (wetL, wetL + n, 0.0f); std::fill (wetR, wetR + n, 0.0f); }
+        else for (int i = 0; i < n; ++i)
         {
-            const float mono = 0.5f * (inL[i] + inR[i]); float yl = 0.0f, yr = 0.0f;
+            const float mono = 0.5f * (in[0][i] + in[1][i]); float yl = 0.0f, yr = 0.0f;
             if (type == 2)
             {
-                yl = springStep (spr[0], inL[i] * 0.5f + mono * 0.5f) * springGain; yr = springStep (spr[1], inR[i] * 0.5f + mono * 0.5f) * springGain;
+                const size_t w = (size_t) ((preW + i) & preMask), rd = (size_t) ((preW + i - preS) & preMask); pre[w] = in[0][i] * 0.5f + mono * 0.5f; preR[w] = in[1][i] * 0.5f + mono * 0.5f;
+                float m0 = 0.0f, m1 = 0.0f; if (md > 0.0f) { spPh += 4.4f / (float) fs; if (spPh > 6.2831853f) spPh -= 6.2831853f; m0 = 0.35f * md * (1.0f + std::sin (spPh)); m1 = 0.35f * md * (1.0f + std::cos (spPh)); }
+                yl = springStep (spr[0], pre[rd], m0) * springGain; yr = springStep (spr[1], preR[rd], m1) * springGain;
             }
             else
             {
                 pre[(size_t) ((preW + i) & preMask)] = mono; float x = pre[(size_t) ((preW + i - tailPre) & preMask)];
-                for (int k = 0; k < 4; ++k) { auto& a = ap[k]; const float d = a.buf[(size_t) a.w]; const float v = x - 0.55f * d; a.buf[(size_t) a.w] = v; x = d + 0.55f * v; if (++a.w >= a.len) a.w = 0; }
+                for (int k = 0; k < 4; ++k) { auto& a = ap[k]; const float d = a.buf[(size_t) a.w]; const float q = levelComp ? a.g : 0.55f, v = x - q * d; a.buf[(size_t) a.w] = v; x = d + q * v; if (++a.w >= a.len) a.w = 0; }
                 const float xin = x;
                 float v[8];
                 for (int k = 0; k < 8; ++k)
@@ -284,7 +379,11 @@ private:
                     v[k] = a0 + 0.5f * fr * (a1 - am + fr * (2.0f * am - 5.0f * a0 + 4.0f * a1 - a2 + fr * (3.0f * (a0 - a1) + a2 - am)));      // interpolacja szescienna (Catmull-Rom): liniowa tlumila gore przy kazdym obiegu petli
                 }
                 float y[8], sum = 0.0f;
-                for (int k = 0; k < 8; ++k)
+                if (levelComp) for (int k = 0; k < 8; ++k)
+                {
+                    auto& L = loss[k]; float t = L.g * v[k]; for (int q = 0; q < 3; ++q) { const float o = L.b0[q] * t + L.z[q]; L.z[q] = L.b1[q] * t - L.a1[q] * o; t = o; } y[k] = t; sum += t;
+                }
+                else for (int k = 0; k < 8; ++k)
                 {
                     float t = gm[k] * v[k]; lpS[k] = (1.0f - pHF[k]) * t + pHF[k] * lpS[k]; t = lpS[k];
                     lsS[k] = (1.0f - plS[k]) * t + plS[k] * lsS[k]; y[k] = t + kls[k] * lsS[k]; sum += y[k];
@@ -295,47 +394,53 @@ private:
                 yl = 0.5f * (v[0] - v[2] + v[4] - v[6]) * tailGain; yr = 0.5f * (v[1] + v[3] - v[5] - v[7]) * tailGain;
             }
             erS += erStep; tailS += tailStep;                                                                    // poziomy bez skokow przy ruszaniu suwakiem
-            wetL[i] = erL[i] * erS + yl * tailS; wetR[i] = erR[i] * erS + yr * tailS;
+            wetL[i] = erL[i] * erS + yl * tailS; wetR[i] = erR[i] * erS + yr * tailS; wetPk = std::max (wetPk, std::max (std::abs (erL[i]) + std::abs (erR[i]), std::max (std::abs (yl), std::abs (yr))));
         }
+        if (levelComp && work) { if (wetPk > 1.0e-6f) quiet = 0; else if ((quiet += n) > (int) (1.2 * fs)) asleep = true; }      // 1,2 s = wiecej niz najdluzsze opoznienie w srodku
         erS = cur[pEr]; tailS = cur[pTail];
         preW = (preW + n) & preMask;
         // ---- brama (gated reverb), filtry, szerokosc, mix
         const bool gateOn = cur[pGate] > 0.5f; const float holdS = cur[pHold] * 0.001f * (float) fs, relC = std::exp (-1.0f / (std::max (1.0f, cur[pRel]) * 0.001f * (float) fs));
-        const float mixv = clampf (cur[pMix], 0.0f, 1.0f), dryT = mixv <= 0.5f ? 1.0f : 2.0f * (1.0f - mixv), wetT = mixv <= 0.5f ? 2.0f * mixv : 1.0f, wid = cur[pWidth];
+        const float dryT = mixv <= 0.5f ? 1.0f : 2.0f * (1.0f - mixv), wetT = mixv <= 0.5f ? 2.0f * mixv : 1.0f, wid = cur[pWidth];
         const float kE = cur[pEr], kT = cur[pTail], levT = ! levelComp ? 1.0f : std::max (0.05f, type == 0 ? 0.35f * kE * kE + 0.65f * kT * kT : kT * kT); if (widS < 0.0f) { widS = wid; levS = levT; }
+        const float pAll = pMid + pSide + pTl, powT = std::max (0.05f * pAll, kE * kE * (pMid + wid * wid * pSide) + kT * kT * pTl * 0.5f * (1.0f + wid * wid)), croT = kE * pCross; if (powS < 0.0f) { powS = powT; croS = croT; }
         for (int i = 0; i < n; ++i)
         {
             const float dl = inL[i], dr = inR[i];
             if (gateOn)
             {
-                const float a = std::abs (0.5f * (dl + dr)); env = a > env ? a : env * 0.9995f;
+                const float a = std::abs (0.5f * (dl + dr)); env = levelComp || a > env ? a : env * envRel;                     // ROOM: trzymanie liczy sie od konca uderzenia
                 if (env > 0.01f) hold = (int) holdS; else if (hold > 0) --hold;
-                if (hold > 0) gGain += 0.02f * (1.0f - gGain); else gGain *= relC;
+                if (hold > 0) gGain += gateUp * (1.0f - gGain); else gGain *= relC;
             } else gGain = 1.0f;
             float wl = wetL[i] * gGain, wr = wetR[i] * gGain;
             hpS[0] += cHp * (wl - hpS[0]); wl -= hpS[0]; hpS[1] += cHp * (wr - hpS[1]); wr -= hpS[1];
             lpS2[0] += cLp * (wl - lpS2[0]); wl = lpS2[0]; lpS2[1] += cLp * (wr - lpS2[1]); wr = lpS2[1];
             const float m = 0.5f * (wl + wr), s = 0.5f * (wl - wr) * widS; wl = m + s; wr = m - s;
-            widS += 0.002f * (wid - widS); levS += 0.002f * (levT - levS); dG += 0.002f * (dryT - dG); wG += 0.002f * (wetT - wG);
-            const float nrm = 1.0f / std::sqrt (dG * dG + wG * wG * wetPow * levS + 1.0e-6f);                             // stala glosnosc calosci niezaleznie od pokoju i miksu
+            widS += smA * (wid - widS); levS += smA * (levT - levS); dG += smA * (dryT - dG); wG += smA * (wetT - wG); powS += smA * (powT - powS); croS += smA * (croT - croS);
+            const float nrm = 1.0f / std::sqrt ((levelComp ? std::max (0.05f * (dG * dG + wG * wG * powS), dG * dG + 2.0f * dG * wG * croS + wG * wG * powS) : dG * dG + wG * wG * wetPow * levS) + 1.0e-6f);                             // stala glosnosc calosci niezaleznie od pokoju i miksu
             inL[i] = (dl * dG + wl * wG) * nrm; inR[i] = (dr * dG + wr * wG) * nrm;
         }
     }
-    float springStep (Spring& s, float x)
+    float springStep (Spring& s, float x, float mod)
     {
         float u = x + s.fb;
         for (int k = 0; k < s.K; ++k) { const float yy = -s.a * u + s.z[k]; s.z[k] = u + s.a * yy; u = yy; }
-        s.dl[(size_t) (s.w & s.mask)] = u; const float d = s.dl[(size_t) ((s.w - s.len) & s.mask)]; ++s.w;
+        s.dl[(size_t) (s.w & s.mask)] = u; float d = s.dl[(size_t) ((s.w - s.len) & s.mask)];
+        if (mod > 0.0f) { const int m = (int) mod; const float fr = mod - (float) m; auto at = [&] (int k) { return s.dl[(size_t) ((s.w - s.len - m - k) & s.mask)]; }; const float am = at (-1), a0 = at (0), a1 = at (1), a2 = at (2); d = a0 + 0.5f * fr * (a1 - am + fr * (2.0f * am - 5.0f * a0 + 4.0f * a1 - a2 + fr * (3.0f * (a0 - a1) + a2 - am))); }
+        ++s.w;
         s.lp += s.cLp * (d - s.lp); s.hp += s.cHp * (s.lp - s.hp); s.fb = s.g * (s.lp - s.hp);
         return d;
     }
 
     double fs = 48000.0; float cur[pCount] {}; bool dirty = true; int type = 0; Info inf;
-    std::vector<float> erBuf[2][2], pre, line[8]; int erMask = 0, preMask = 0, lineMask = 0, erW = 0, preW = 0, lineW = 0, preS = 0, tailPre = 0;
+    std::vector<float> erBuf[2][2], pre, preR, line[8]; int erMask = 0, preMask = 0, lineMask = 0, erW = 0, preW = 0, lineW = 0, preS = 0, tailPre = 0;
     std::vector<Tap> taps[4]; std::vector<Tap> cand; int nTaps[4] {};
     AP ap[4]; Spring spr[2]; float springGain = 1.0f;
     int len[8] {}; float gm[8] {}, kls[8] {}, plS[8] {}, pHF[8] {}, lpS[8] {}, lsS[8] {}, ph[8] { 0, 0.8f, 1.6f, 2.4f, 3.2f, 4.0f, 4.8f, 5.6f }, dph[8] {}; float tailGain = 1.0f, tailAtk = 0.0f, wetPow = 1.0f;
     float erS = -1.0f, tailS = 0.0f, widS = -1.0f, levS = 1.0f; float xo = 0.1f, xoL[2] {}, cHp = 0.01f, cLp = 0.9f, hpS[2] {}, lpS2[2] {}, env = 0.0f, gGain = 1.0f, dG = 1.0f, wG = 0.0f; int hold = 0;
+    Loss loss[8]; std::optional<SpringLoop> spLoop[2]; std::complex<double> erMid[kPow]; double erSide[kPow] {}, tlPow[kPow] {}; float pMid = 0, pSide = 0, pTl = 1, pCross = 0, powS = -1.0f, croS = 0;
+    float smA = 0.002f, gateUp = 0.02f, envRel = 0.9995f, feedG = 1.0f, spPh = 0.0f; int quiet = 0; bool asleep = false;
 };
 
 // ---- Presety (kolejnosc pol jak w enum). Nazwy opisowe - bez nazw handlowych.

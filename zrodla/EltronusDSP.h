@@ -24,10 +24,10 @@ using namespace juce;
 inline float safeNum (float v, float def) { return std::isfinite (v) ? v : def; }
 struct Biquad                                                    // filtry wg "Audio EQ Cookbook" (RBJ)
 {
-    float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] { 0, 0 }, z2[2] { 0, 0 };
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] { 0, 0 }, z2[2] { 0, 0 };          // double: przy 192 kHz i niskich czestotliwosciach float byl za malo dokladny
     void set (double nb0, double nb1, double nb2, double na0, double na1, double na2)
-    { b0 = (float) (nb0 / na0); b1 = (float) (nb1 / na0); b2 = (float) (nb2 / na0); a1 = (float) (na1 / na0); a2 = (float) (na2 / na0); }
-    float process (int ch, float x) { const float y = b0 * x + z1[ch]; z1[ch] = b1 * x - a1 * y + z2[ch]; z2[ch] = b2 * x - a2 * y; return y; }
+    { b0 = nb0 / na0; b1 = nb1 / na0; b2 = nb2 / na0; a1 = na1 / na0; a2 = na2 / na0; }
+    float process (int ch, float x) { const double y = b0 * x + z1[ch]; z1[ch] = b1 * x - a1 * y + z2[ch]; z2[ch] = b2 * x - a2 * y; return (float) y; }
     void identity() { b0 = 1; b1 = b2 = a1 = a2 = 0; }
     void reset() { z1[0] = z1[1] = z2[0] = z2[1] = 0; }
     static double W (double sr, double f) { return 2.0 * MathConstants<double>::pi * jlimit (10.0, sr * 0.49, f) / sr; }
@@ -512,26 +512,46 @@ public:
     double magnitude (double sr, double f) const
     {
         double m = 1.0; if (! enabled.load()) return m;
-        for (auto& b : band) if (b.on.load() && std::abs (b.gain.load()) > 0.01f) { Biquad q; design (q, b.type.load(), sr, b.freq.load(), b.gain.load(), b.q.load()); m *= q.magnitude (2.0 * MathConstants<double>::pi * f / sr); }
+        for (auto& b : band) if (b.on.load() && std::abs (b.gain.load()) > 0.01f) { const double r = sr / rateDiv (sr); Biquad q; design (q, b.type.load(), r, b.freq.load(), b.gain.load(), b.q.load()); m *= q.magnitude (2.0 * MathConstants<double>::pi * f / r); }
         return m;
     }
-    void prepare (double sr) { sampleRate = sr; seen = -1; for (auto& f : flt) f.reset(); }
+    void prepare (double sr) { sampleRate = sr; rateM = rateDiv (sr); seen = -1; for (auto& f : flt) f.setM (rateM); }
     void clearState() { for (auto& f : flt) f.reset(); }
+    // Zmiany nastaw dochodza plynnie (ok. 10 ms), a wlaczanie i wylaczanie pasma to przejscie wzmocnienia do 0 dB i z powrotem: bez trzaskow.
+    // Filtry licza jak RateBiquad, wiec korektor brzmi tak samo przy 48, 96 i 192 kHz.
     void process (float* l, float* r, int n)                                              // watek audio
     {
-        const int v = version.load(); const bool en = enabled.load();
+        const int v = version.load(); const bool en = enabled.load(), snap = seen < 0;
         if (v != seen || en != seenEn)
         {
-            seen = v; seenEn = en; active = 0;
+            seen = v; seenEn = en;
             for (int i = 0; i < kEqBands; ++i)
             {
-                auto& b = band[i]; const bool use = en && b.on.load() && std::abs (b.gain.load()) > 0.01f;
-                if (use) { design (flt[i], b.type.load(), sampleRate, b.freq.load(), b.gain.load(), b.q.load()); ++active; } else { flt[i].identity(); }
-                used[i] = use;
+                auto& b = band[i]; auto& c = cur[i]; const bool use = en && b.on.load() && std::abs (b.gain.load()) > 0.01f; const float f = b.freq.load(), q = b.q.load(); const int t = b.type.load();
+                c.tg = use ? b.gain.load() : 0.0f; if (use || ! c.run) { c.tf = std::log (f); c.tq = q; c.tt = t; }
+                if (snap || ! c.run) { c.f = c.tf; c.q = c.tq; c.t = c.tt; c.g = snap ? c.tg : 0.0f; if (use) { c.run = true; design (flt[i].b[0], c.t, sampleRate / rateM, std::exp (c.f), c.g, c.q); flt[i].spread(); } else if (snap) c.run = false; }
+                c.move = c.run && (c.g != c.tg || c.f != c.tf || c.q != c.tq || c.t != c.tt);
             }
         }
-        if (active == 0) return;
-        for (int i = 0; i < kEqBands; ++i) if (used[i]) { auto& f = flt[i]; for (int k = 0; k < n; ++k) l[k] = f.process (0, l[k]); if (r != nullptr) for (int k = 0; k < n; ++k) r[k] = f.process (1, r[k]); }
+        const float a = 1.0f - std::exp (-(float) kStep / (0.003f * (float) sampleRate));
+        for (int i = 0; i < kEqBands; ++i)
+        {
+            auto& c = cur[i]; if (! c.run) continue; auto& f = flt[i];
+            for (int o = 0; o < n; )
+            {
+                const int m = c.move ? jmin ((int) kStep, n - o) : n - o;
+                if (c.move)
+                {
+                    auto go = [a] (float& x, float t, float eps) { x += (t - x) * a; if (std::abs (t - x) < eps) x = t; return x == t; };
+                    const bool swap = c.t != c.tt, g = go (c.g, swap ? 0.0f : c.tg, 0.01f), fr = go (c.f, c.tf, 1.0e-4f), q = go (c.q, c.tq, 1.0e-3f);      // zmiana rodzaju pasma przechodzi przez 0 dB
+                    if (swap && g) c.t = c.tt; c.move = ! (g && fr && q && c.t == c.tt && c.g == c.tg);
+                    design (f.b[0], c.t, sampleRate / rateM, std::exp (c.f), c.g, c.q); f.spread();
+                    if (! c.move && c.g == 0.0f) { c.run = false; f.reset(); break; }
+                }
+                if (r != nullptr) for (int k = o; k < o + m; ++k) l[k] = f.process2 (l[k], r[k]); else for (int k = o; k < o + m; ++k) l[k] = f.process (l[k]);
+                o += m;
+            }
+        }
     }
     // zapis / odczyt do tekstu (stan wtyczki)
     String toString() const
@@ -548,7 +568,9 @@ public:
         ++version;
     }
 private:
-    double sampleRate = 48000.0; int seen = -1, active = 0; bool seenEn = true, used[kEqBands] {}; Biquad flt[kEqBands];
+    static constexpr int kStep = 16;
+    struct Cur { float g = 0, f = 0, q = 1, tg = 0, tf = 0, tq = 1; int t = 0, tt = 0; bool run = false, move = false; } cur[kEqBands];      // nastawa slyszalna teraz i docelowa
+    double sampleRate = 48000.0; int seen = -1, rateM = 1; bool seenEn = true; RateBiquad flt[kEqBands];
 };
 // Bufor kolowy na probki wyjsciowe - okno analizatora czyta z niego ostatnie probki (bez blokad; drobne wyscigi nie szkodza obrazowi).
 struct SpectrumTap
@@ -596,7 +618,7 @@ public:
         imgLp[0].lowPass (sr, 21500.0, 0.5412); imgLp[1].lowPass (sr, 21500.0, 1.3066); imgLp[0].reset(); imgLp[1].reset();   // przy 88,2+ kHz: ucina odbicia widma powyzej slyszalnego pasma
         sagUp = 1.0f - std::pow (1.0f - 0.002f, (float) (48000.0 / sr)); sagDn = 1.0f - std::pow (1.0f - 0.0004f, (float) (48000.0 / sr));   // ugiecie zasilacza: te same czasy przy kazdej czestotliwosci
         for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
-        cacheValid = false; sag = 0.0f; mode = 0; pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.prepare (sr); board.prepare (sr);
+        toneSnap = true; for (auto& v2 : cutMix) v2 = 0.0f; sag = 0.0f; mode = 0; pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.prepare (sr); board.prepare (sr);
         tightHp.reset(); boostF.reset(); for (auto* b : { &bassF, &midF, &trebF, &presF, &meatF, &fizzLp, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) b->reset();
     }
     // Wywolywac poza watkiem audio (watek wiadomosci). Kolumny wbudowane: IR liczona i wstawiana od razu. Wlasna IR: dsp::Convolution, stereo.
@@ -678,7 +700,7 @@ private:
     eltlamp::Stage lamp;
     void processChunk (float* l, float* r, int n)
     {
-        update();
+        beginTone();
         const auto& m = kAmpModels[jlimit (0, kNumModels - 1, p.model)];
         const bool boostOn = p.boost == 0 ? m.boost : p.boost == 2;
         for (int i = 0; i < n; ++i)
@@ -699,6 +721,7 @@ private:
         {
         for (int i = 0; i < n; ++i)
         {
+            if ((i & (kToneStep - 1)) == 0 && tight.move) moveTight();
             float x = mono2[(size_t) i];
             x = tightHp.process (0, x); if (boostOn) x = boostF.process (0, x);
             mono[(size_t) i] = x;
@@ -707,7 +730,8 @@ private:
         auto up = os->processSamplesUp (blk); auto* u = up.getChannelPointer (0); const int un = (int) up.getNumSamples();
         {   // galka GAIN wygladzana (bez trzaskow przy krecaniu i automatyce)
             if (gainSm < 0.0f) gainSm = p.gain; const float g0 = gainSm, dg = (p.gain - g0) / (float) jmax (1, un);
-            if (gn != 0) tube.process (u, un, g0, dg);                                        // nowe modelowanie: caly tor nieliniowy razem z koncowka mocy
+            if (gn != 0 && toneMoves()) for (int o = 0; o < un; o += kToneStep * osFactor) { moveTone (true); const int k = jmin (kToneStep * osFactor, un - o); tube.process (u + o, k, g0 + dg * (float) o, dg); }
+            else if (gn != 0) tube.process (u, un, g0, dg);                                        // nowe modelowanie: caly tor nieliniowy razem z koncowka mocy
             else if (std::abs (dg) < 1.0e-9f) for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0); else for (int i = 0; i < un; ++i) u[i] = preamp (u[i], g0 + dg * (float) (i + 1));
             lamp.process (u, un, p.lamp);                                                     // galka LAMPA (0 = pominiete)
             gainSm = p.gain;
@@ -716,6 +740,7 @@ private:
         const bool elt = p.model == 5;
         if (gn == 0) for (int i = 0; i < n; ++i)
         {
+            if ((i & (kToneStep - 1)) == 0 && toneMoves()) moveTone (false);
             float y = mono[(size_t) i];
             y = bassF.process (y); y = midF.process (y); y = trebF.process (y); y = presF.process (y);
             y = meatF.process (y);
@@ -747,8 +772,12 @@ private:
         for (int i = 0; i < n; ++i)
         {
             float y = mono[(size_t) i], y2 = md == 2 ? mono2[(size_t) i] : y;
-            for (auto& f : lcF) y = f.process2 (y, y2);
-            for (auto& f : hcF) y = f.process2 (y, y2);
+            if ((i & (kToneStep - 1)) == 0) { if (cut[0].move) moveCut (0); if (cut[1].move) moveCut (1); }
+            for (int c = 0; c < 2; ++c)                                                          // ciecie dolu i gory; polozenie "wylaczone" to przejscie na sygnal bez filtra
+            {
+                if (cutMix[c] == 0.0f && ! cutOn[c]) continue; float w = y, w2 = y2; for (auto& f : c == 0 ? lcF : hcF) w = f.process2 (w, w2);
+                const float mx = cutMix[c]; y += mx * (w - y); y2 += mx * (w2 - y2); cutMix[c] = cutOn[c] ? jmin (1.0f, mx + cutStep) : jmax (0.0f, mx - cutStep); if (cutMix[c] == 0.0f) for (auto& f : c == 0 ? lcF : hcF) f.reset();
+            }
             if (rateM > 1) for (auto& f : imgLp) { y = f.process (0, y); y2 = f.process (1, y2); }
             if (md != 2) y2 = y;
             const float outGain = og0 + dOg * (float) (i + 1);
@@ -768,23 +797,35 @@ private:
         }
         return x;
     }
-    void update()
+    // Galki barwy dochodza do nowej wartosci plynnie (ok. 15 ms) krokami po 16 probek; skok wspolczynnikow raz na bufor slychac bylo jako trzaski.
+    struct Knob { float v = 0, t = 0; bool move = false; void aim (float x, bool snap) { t = x; if (snap) v = x; move = v != t; } void step (float a) { v += (t - v) * a; if (std::abs (t - v) < 0.004f) v = t; move = v != t; } };
+    static constexpr int kToneStep = 16;
+    bool toneMoves() const { for (auto& k : tone) if (k.move) return true; return false; }
+    void beginTone()
     {
-        const float cur[11] = { p.gain, p.bass, p.mid, p.treble, p.presence, p.tight, (float) p.model, p.lowCut, p.highCut, 0, 0 };
-        if (cacheValid && std::equal (cur, cur + 9, cache)) return;
-        std::copy (cur, cur + 9, cache); cacheValid = true; const double sr = sampleRate / rateM, srFull = sampleRate; const int mi = jlimit (0, kNumModels - 1, p.model); const auto& m = kAmpModels[mi];
-        bassF.lowShelf (sr, 100.0, (p.bass - 5.0) * 2.4); midF.peak (sr, m.midHz, (p.mid - 5.0) * 2.4 + m.midDb, 0.9);
-        trebF.highShelf (sr, 3200.0, (p.treble - 5.0) * 2.4); presF.highShelf (sr, 6500.0, (p.presence - 5.0) * 2.4, 0.5);
-        tightHp.highPass (srFull, 60.0 + 18.0 * p.tight); boostF.peak (srFull, 800.0, 5.0, 0.9);
+        const int mi = jlimit (0, kNumModels - 1, p.model); const bool snap = toneSnap, fresh = snap || mi != toneModel; toneSnap = false; toneModel = mi;
+        toneA = 1.0f - std::exp (-(float) kToneStep / (0.004f * (float) sampleRate)); cutStep = 1.0f / (0.01f * (float) sampleRate);
+        const float want[4] = { p.bass, p.mid, p.treble, p.presence }; for (int i = 0; i < 4; ++i) tone[i].aim (want[i], snap); tight.aim (p.tight, snap);
+        const float w[2] = { p.lowCut, p.highCut }; const bool on[2] = { lowCutHz (p.lowCut) > 20.5, highCutHz (p.highCut) < 19500.0 };
+        for (int c = 0; c < 2; ++c) { const bool idle = cutMix[c] == 0.0f; if (on[c]) { cut[c].aim (w[c], snap || idle); if (snap || idle) setCut (c); } else cut[c].move = false; cutOn[c] = on[c]; if (snap) cutMix[c] = on[c] ? 1.0f : 0.0f; }
+        if (! fresh) return; const double sr = sampleRate / rateM; setTone (true); setTone (false); setTight(); boostF.peak (sampleRate, 800.0, 5.0, 0.9);
         if (mi == 5) { meatF.lowShelf (sr, 100.0, 4.0); fizzLp.lowPass (sr, 12500.0); }
         else if (mi == 6) { meatF.peak (sr, 190.0, 3.5, 0.7); fizzLp.lowPass (sr, 9000.0); }            // NOKAUT: wiecej "miesa" 150-250 Hz, mniej zgrzytu
         else { meatF.peak (sr, 170.0, mi == 0 ? 1.0 : 2.5, 0.8); fizzLp.lowPass (sr, 9500.0); }
-        tube.set (mi, p.bass, p.mid, p.treble, p.presence, m.midHz);
-        const double lc = lowCutHz (p.lowCut), hc = highCutHz (p.highCut);
-        for (auto& f : lcF) { if (lc <= 20.5) f.identity(); else f.highPass (sr, lc, 0.707); }
-        for (auto& f : hcF) { if (hc >= 19500.0) f.identity(); else f.lowPass (sr, hc, 0.707); }
     }
-    double sampleRate = 48000.0; int blockMax = 2048; bool cacheValid = false; float cache[11] {};
+    void moveTone (bool nowe) { for (auto& k : tone) if (k.move) k.step (toneA); setTone (nowe); if (! toneMoves()) setTone (! nowe); }
+    void moveTight() { tight.step (toneA); setTight(); }
+    void moveCut (int c) { cut[c].step (toneA); setCut (c); }
+    void setTight() { tightHp.highPass (sampleRate, 60.0 + 18.0 * tight.v); }
+    void setCut (int c) { const double sr = sampleRate / rateM; if (c == 0) for (auto& f : lcF) f.highPass (sr, lowCutHz (cut[0].v), 0.707); else for (auto& f : hcF) f.lowPass (sr, highCutHz (cut[1].v), 0.707); }
+    void setTone (bool nowe)                                                                 // nowe modelowanie ma swoje filtry w srodku lampy
+    {
+        const auto& m = kAmpModels[toneModel]; const double sr = sampleRate / rateM; if (nowe) { tube.set (toneModel, tone[0].v, tone[1].v, tone[2].v, tone[3].v, m.midHz); return; }
+        bassF.lowShelf (sr, 100.0, (tone[0].v - 5.0) * 2.4); midF.peak (sr, m.midHz, (tone[1].v - 5.0) * 2.4 + m.midDb, 0.9);
+        trebF.highShelf (sr, 3200.0, (tone[2].v - 5.0) * 2.4); presF.highShelf (sr, 6500.0, (tone[3].v - 5.0) * 2.4, 0.5);
+    }
+    Knob tone[4], tight, cut[2]; float cutMix[2] {}, toneA = 0.1f, cutStep = 0.002f; bool cutOn[2] {}, toneSnap = true; int toneModel = -1;
+    double sampleRate = 48000.0; int blockMax = 2048;
     std::atomic<int> mode { 0 }; bool userIR = false; PartConv cabConv;
     float sag = 0.0f, pwHist[4] {}, sagUp = 0.002f, sagDn = 0.0004f; int rateM = 1, pwPos = 0; RateBiquad meatF, fizzLp; Biquad imgLp[2]; float lpA = 0.1f, dcR = 0.9998f, gainSm = -1.0f, outSm = -1.0f, dcX[4] {}, dcY[4] {}, lp[4] {};
     Biquad tightHp, boostF; RateBiquad bassF, midF, trebF, presF, lcF[2], hcF[2]; std::vector<float> mono, mono2;

@@ -60,7 +60,7 @@ public:
     bool idle() { const ScopedLock l (cs); return ! wantImg && ! wantCrv && ! working; }
     static Curve measure (const float* p, const std::function<bool()>& stop)      // prawdziwy silnik pobudzony jednym impulsem
     {
-        Curve c; const double fs = 24000.0; nr::RoomDSP d; float q[nr::pCount]; std::memcpy (q, p, sizeof (q)); q[nr::pMix] = 1.0f; q[nr::pMod] = 0.0f; nr::Info in; nr::roomInfo (q, in); c.secs = jlimit (0.12f, 6.0f, 0.75f * jmax (in.rt[0], in.rt[1]) + q[nr::pPre] * 0.001f + 0.02f);
+        Curve c; const double fs = 24000.0; nr::RoomDSP d; d.levelComp = true; float q[nr::pCount]; std::memcpy (q, p, sizeof (q)); q[nr::pMix] = 1.0f; q[nr::pMod] = 0.0f; nr::Info in; nr::roomInfo (q, in); c.secs = jlimit (0.12f, 6.0f, 0.75f * jmax (in.rt[0], in.rt[1]) + q[nr::pPre] * 0.001f + 0.02f);
         d.prepare (fs); d.setParams (q); float l[256], r[256]; for (int k = 0; k < 16; ++k) { zeromem (l, sizeof (l)); zeromem (r, sizeof (r)); d.process (l, r, 256); }
         const int nb = 220; const double tot = c.secs * fs; std::vector<double> e ((size_t) nb, 0.0); const int n = (int) tot; for (int o = 0; o < n; o += 256) { if (stop && stop()) return {}; zeromem (l, sizeof (l)); zeromem (r, sizeof (r)); if (o == 0) l[0] = r[0] = 1.0f; d.process (l, r, 256); for (int i = 0; i < 256 && o + i < n; ++i) e[(size_t) jmin (nb - 1, (int) ((o + i) * nb / tot))] += (double) l[i] * l[i] + (double) r[i] * r[i]; }
         double mx = 1e-20; for (double v : e) mx = jmax (mx, v); for (double v : e) c.db.push_back ((float) jmax (-60.0, 10.0 * std::log10 (v / mx + 1e-12))); c.ok = true; return c;

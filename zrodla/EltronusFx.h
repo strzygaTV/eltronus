@@ -159,7 +159,7 @@ public:
         osF = sr <= 50000.0 ? 4 : (sr <= 100000.0 ? 2 : 1); fsD = sr * osF;                 // kostki przesterowe (bez lagodnego BLUES DRIVE) liczone gesciej (ok. 176-192 kHz): mniej szumu odbic widma (aliasingu), ta sama barwa przy kazdej czestotliwosci
         for (auto& o : osD) { o.reset(); if (osF > 1) { o = std::make_unique<dsp::Oversampling<float>> (1, (size_t) (osF == 4 ? 2 : 1), dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false); o->initProcessing ((size_t) kOsChunk); } }
         for (auto& d : dry) d.assign (32768, 0.0f);
-        harm.prep (sr * 0.12); for (auto& d : fl) d.prep (sr * 0.03); for (auto& d : f9) d.prep (sr * 0.03); for (auto& d : sch) d.prep (sr * 0.04); for (auto& d : vib) d.prep (sr * 0.03); for (auto& d : tape) d.prep (sr * 1.2);
+        harm.prep (sr); for (auto& d : fl) d.prep (sr * 0.03); for (auto& d : f9) d.prep (sr * 0.03); for (auto& d : sch) d.prep (sr * 0.04); for (auto& d : vib) d.prep (sr * 0.03); for (auto& d : tape) d.prep (sr * 1.2);
         reset();
     }
     void reset()
@@ -169,7 +169,7 @@ public:
         lfo = 0; dlp[0] = dlp[1] = 0; limEnv = 0; reverb.reset(); spring.reset(); for (auto& b : rvPre) std::fill (b.begin(), b.end(), 0.0f); for (auto& b : rvF) b = {}; rvW = 0; wow = 0; seen = -1; sawDc = {};
         for (auto& b : mzF) b = {}; mzS1 = mzS2 = {}; mzDc = {}; dsHp = {}; dsS = {}; dsDc = {}; dsLp = dsLp2 = 0; for (auto& b : geF) b = {}; nsEnv = 0; nsG = 1; nsOpen = true;
         for (auto& b : ocF) b = {}; ocEnv = 0; ocPos = false; ocFf1 = ocFf2 = false; bdHp = {}; bdS = {}; bdLp = 0; fzHp = {}; fzS1 = fzS2 = {}; fzDc = {}; fzLp = fzLp2 = 0;
-        awEnv = 0; awLp = awBp = 0; wpLp = wpBp = 0; wpPos = wpTarget; sgEnv = 0; sgG = 1; sgArmed = false; harm.clear(); hPh = 0; hLp = 0;
+        awEnv = 0; awLp = awBp = 0; wpLp = wpBp = 0; wpPos = wpTarget; sgEnv = 0; sgG = 1; sgArmed = false; harm.clear(); hLp = 0; dSm = tpSm = -1.0f; dXf = 0;
         for (auto& d : fl) d.clear(); for (auto& d : f9) d.clear(); f9Lfo = 0; f9Lp[0] = f9Lp[1] = 0; for (auto& b : d9F) b = {}; d9S1 = d9S2 = {}; d9Dc = {}; d9Lp = d9Lp2 = 0; for (auto& d : sch) d.clear(); for (auto& d : vib) d.clear(); for (auto& d : tape) d.clear(); flLfo = phLfo = trLfo = scLfo = vbLfo = tpWow = 0; flFb[0] = flFb[1] = 0;
         for (auto& c : phZ) for (auto& z : c) z = 0; phFb[0] = phFb[1] = 0; scLp[0] = scLp[1] = 0; tpLp[0] = tpLp[1] = 0; for (auto& b : spF) b = {};
     }
@@ -253,9 +253,8 @@ public:
                     x[i] *= sgG;
                 } break;
             case pdHarm: for (int i = 0; i < n; ++i)
-                {   // styl PS-6: dwa "okna" czytajace linie opoznienia z inna predkoscia, plynnie przenikane
-                    const float in = x[i]; harm.push (in); hPh += hInc; if (hPh >= 1.0f) hPh -= 1.0f; if (hPh < 0.0f) hPh += 1.0f; float p2 = hPh + 0.5f; if (p2 >= 1.0f) p2 -= 1.0f;
-                    const float w1 = 0.5f - 0.5f * std::cos (6.2831853f * hPh), w2 = 1.0f - w1; const float wet = harm.tap (2.0f + hPh * hWin) * w1 + harm.tap (2.0f + p2 * hWin) * w2;
+                {   // styl PS-6: druga gitara w interwale
+                    const float in = x[i], wet = harm.run (in, hRatio);
                     hLp += hLpA * (wet - hLp); x[i] = (in + hLp * hMix) * hLevel;
                 } break;
             default: break;
@@ -278,17 +277,20 @@ public:
                 } break;
             case pdDelay:
                 {
-                    const float dnF = jlimit (2.0f, (float) dly[0].size() - 4.0f, dTime * (float) fs);
+                    // galka Czas bez trzaskow: tasma plynnie przyspiesza albo zwalnia, echo cyfrowe przenika ze starego czasu w nowy
+                    const float dnF = jlimit (2.0f, (float) dly[0].size() - 4.0f, dTime * (float) fs), glide = 1.0f - std::exp (-isr / 0.08f); const int xfN = (int) (0.025 * fs); if (dSm < 0.0f) dSm = dnF;
                     for (int i = 0; i < n; ++i)
                     {
+                        if (dTape) { dSm += (dnF - dSm) * glide; dXf = 0; } else if (dXf == 0 && dSm != dnF) { dOld = dSm; dSm = dnF; dXf = xfN; }
                         wow += 0.7f * isr; if (wow >= 1.0f) wow -= 1.0f;
-                        const float dl = dTape ? dnF * (1.0f + 0.0035f * std::sin (6.2831853f * wow)) : dnF;                  // tasma lekko "plywa"
+                        const float dl = dTape ? dSm * (1.0f + 0.0035f * std::sin (6.2831853f * wow)) : dSm, xg = (float) dXf / (float) xfN;                  // tasma lekko "plywa"
                         for (int c = 0; c < nch; ++c)
                         {
-                            float* ch = c == 0 ? l : r; const float in = ch[i]; const float echo = dly[c].tap (dl);
+                            float* ch = c == 0 ? l : r; const float in = ch[i]; float echo = dly[c].tap (dl); if (dXf > 0) echo += xg * (dly[c].tap (dOld) - echo);
                             dlp[c] += dLpA * (echo - dlp[c]); const float fb = dTape ? std::tanh (dlp[c] * 1.4f) * 0.714f : dlp[c];           // tasma: powtorki ciemniejsze i lekko przesterowane
                             dly[c].push (in + fb * dFb); ch[i] = in + (dTape ? dlp[c] : echo) * dMix;
                         }
+                        if (dXf > 0) --dXf;
                     }
                 } break;
             case pdReverb:
@@ -360,15 +362,16 @@ public:
                 } break;
             case pdSpace:
                 {   // styl RE-2: tasma z 1-3 glowicami (co 1x, 2x, 3x czasu), ciemne i lekko przesterowane powtorki + poglos sprezynowy
+                    const float glide = 1.0f - std::exp (-isr / 0.08f); if (tpSm < 0.0f) tpSm = tpTime;              // galka Czas: tasma plynnie zmienia predkosc
                     for (int o = 0; o < n; o += 512)
                     {
                         const int m = jmin (512, n - o); float* sp = spTmp.data();
                         for (int i = 0; i < m; ++i)
                         {
-                            tpWow += 0.55f * isr; if (tpWow >= 1.0f) tpWow -= 1.0f; const float wv = 1.0f + 0.004f * std::sin (6.2831853f * tpWow); float mono = 0.0f;
+                            tpSm += (tpTime - tpSm) * glide; tpWow += 0.55f * isr; if (tpWow >= 1.0f) tpWow -= 1.0f; const float wv = 1.0f + 0.004f * std::sin (6.2831853f * tpWow); float mono = 0.0f;
                             for (int c = 0; c < nch; ++c)
                             {
-                                float* ch = c == 0 ? l : r; const float in = ch[o + i]; const float t1 = tpTime * wv * (float) fs; float echo = tape[c].tap (t1), last = echo;
+                                float* ch = c == 0 ? l : r; const float in = ch[o + i]; const float t1 = tpSm * wv * (float) fs; float echo = tape[c].tap (t1), last = echo;
                                 if (tpHeads > 1) { last = tape[c].tap (2.0f * t1); echo += 0.8f * last; } if (tpHeads > 2) { last = tape[c].tap (3.0f * t1); echo += 0.65f * last; }
                                 tpLp[c] += tpLpA * (last - tpLp[c]); tape[c].push (in + std::tanh (tpLp[c] * 1.3f) * 0.77f * tpFb); ch[o + i] = in + echo * tpMix; mono += in + echo * tpMix * 0.5f;
                             }
@@ -425,6 +428,37 @@ private:
                                             // interpolacja szescienna (Catmull-Rom): liniowa tlumila gore przy kazdym odczycie (echo, chorus, flanger tracily blask)
                                             const float pm = b[(size_t) ((i0 + sz - 1) % sz)], p0 = b[(size_t) (i0 % sz)], p1 = b[(size_t) ((i0 + 1) % sz)], p2 = b[(size_t) ((i0 + 2) % sz)];
                                             return p0 + 0.5f * fr * (p1 - pm + fr * (2.0f * pm - 5.0f * p0 + 4.0f * p1 - p2 + fr * (3.0f * (p0 - p1) + p2 - pm))); } };
+    // Harmonizer: jedna glowica czyta linie opoznienia szybciej albo wolniej, a gdy dojdzie do konca zapasu, przeskakuje o wielokrotnosc okresu dzwieku
+    // (miejsce najbardziej podobne do tego, co wlasnie gra). Dwa sztywne okna, jak dawniej, psuly stroj i drzaly.
+    struct Shifter
+    {
+        DL ring; std::vector<float> lo; int dec = 4, lw = 0, cnt = 0, xf = 0, xfN = 384, tN = 180, lMin = 144, lMax = 540; float acc = 0, d = 4, old = 4;
+        void prep (double sr)
+        {
+            ring.prep (sr * 0.12); dec = jmax (1, (int) std::lround (sr / 12000.0)); const double r = sr / dec; lo.assign ((size_t) (0.12 * r) + 8, 0.0f);
+            xfN = (int) (0.008 * sr); tN = (int) (0.015 * r); lMin = (int) (0.012 * r); lMax = (int) (0.045 * r); clear();
+        }
+        void clear() { ring.clear(); std::fill (lo.begin(), lo.end(), 0.0f); lw = cnt = xf = 0; acc = 0; d = old = 4.0f; }
+        float loAt (int k) const { const int sz = (int) lo.size(); int i = lw - 1 - k; while (i < 0) i += sz; return lo[(size_t) i]; }
+        float ringAt (int k) const { const int sz = ring.size(); int i = ring.w - k; while (i < 0) i += sz; return ring.b[(size_t) i]; }
+        template <class At> static double likeness (At&& at, int a, int b, int count, int step) { double c = 0, e = 1.0e-12, g = 1.0e-12; for (int k = 0; k < count; ++k) { const double u = at (a + k * step), v = at (b + k * step); c += u * v; e += u * u; g += v * v; } return c / std::sqrt (e * g); }
+        void jump (int dir)
+        {
+            const int a = (int) (d / (float) dec), top = dir > 0 ? lMax : jmin (lMax, a - 2); int best = top; double score = -2.0;
+            for (int L = jmin (lMin, top); L <= top; ++L) { const double s = likeness ([this] (int k) { return loAt (k); }, a, a + dir * L, tN, 1) + 0.02 * (double) L / lMax; if (s > score) { score = s; best = L; } }
+            const int A = (int) d, mid = best * dec; double v[3] { 0, -2, 0 }; int fine = mid;                                     // dokladnie: pelna czestotliwosc, wokol wyniku zgrubnego
+            auto at = [this] (int k) { return ringAt (k); }; for (int L = mid - 2 * dec; L <= mid + 2 * dec; ++L) { const double s = likeness (at, A, A + dir * L, tN, dec); if (s > v[1]) { v[1] = s; fine = L; } }
+            v[0] = likeness (at, A, A + dir * (fine - 1), tN, dec); v[2] = likeness (at, A, A + dir * (fine + 1), tN, dec); const double q = v[0] - 2.0 * v[1] + v[2], sub = q < -1.0e-12 ? jlimit (-0.5, 0.5, 0.5 * (v[0] - v[2]) / q) : 0.0;
+            old = d; d += (float) dir * (float) (fine + sub); xf = xfN;
+        }
+        float run (float x, float ratio)
+        {
+            ring.push (x); acc += x; if (++cnt >= dec) { lo[(size_t) lw] = acc / (float) dec; if (++lw >= (int) lo.size()) lw = 0; acc = 0; cnt = 0; }
+            const float inc = 1.0f - ratio; d += inc; old += inc;
+            if (xf == 0) { if (inc < 0.0f && d < 6.0f - inc * (float) xfN) jump (1); else if (inc > 0.0f && d > (float) ((lMax + 4) * dec)) jump (-1); }
+            float y = ring.tap (d); if (xf > 0) { const float g = (float) xf / (float) xfN; y += g * (ring.tap (old) - y); --xf; } return y;
+        }
+    };
     static constexpr int kOsChunk = 1024;
     template <class Fn> void osRun (int slot, float* x, int n, Fn&& fn)                     // kostka przesterowa w gestszym probkowaniu (osF razy), potem z powrotem
     {
@@ -474,7 +508,7 @@ private:
         // smyczek
         sgThr = dB (-62.0f + 4.0f * V (pdSlow, 0)); sgRel = std::exp (-1.0f / (0.03f * sr)); sgFall = 1.0f - std::exp (-1.0f / (0.02f * sr)); sgStep = 1.0f / ((0.05f + 0.1f * V (pdSlow, 1)) * sr);
         // harmonizer
-        { const float semi = kHarmSemis[jlimit (0, kNumHarmTypes - 1, s.type[pdHarm].load())], ratio = std::pow (2.0f, semi / 12.0f); hWin = 0.045f * sr; hInc = (1.0f - ratio) / hWin;
+        { const float semi = kHarmSemis[jlimit (0, kNumHarmTypes - 1, s.type[pdHarm].load())], ratio = std::pow (2.0f, semi / 12.0f); hRatio = ratio;
           hMix = 0.2f * V (pdHarm, 0); hLevel = dB ((V (pdHarm, 1) - 5.0f) * 2.4f - 0.3f * V (pdHarm, 0)); hLpA = lpA (5500.0f, sr); }
         // chorus, delay, poglos
         chRate = 0.15f + 0.45f * V (pdChorus, 0); chDepth = 0.0004f + 0.0007f * V (pdChorus, 1); chMix = 0.09f * V (pdChorus, 2);
@@ -504,13 +538,13 @@ private:
     float cEnv = 0, cThr = -28, cMake = 1, cAtk = 0.99f, cRel = 0.999f, odHp = 0, odHpX = 0, odHpR = 0.9f, odLp = 0, odLpA = 0.3f, odGain = 20, odLevel = 1, sawGain = 100, sawLevel = 0.3f;
     float lfo = 0, chRate = 1, chDepth = 0.003f, chMix = 0.4f, dTime = 0.4f, dFb = 0.3f, dMix = 0.25f, dlp[2] {}, limEnv = 0, limIn = 1, limCeil = 0.89f, limRel = 0.999f;
     BQ sawF[4], rvF[4], mzF[6], geF[7], ocF[4], spF[2], dsHp, bdHp, fzHp; Sat sawSat, mzS1, mzS2, dsS, bdS, fzS1, fzS2; Dc sawDc, mzDc, dsDc, fzDc;
-    DL chor[2], dly[2], harm, fl[2], sch[2], vib[2], tape[2]; std::vector<float> rvPre[2], rvTmp[2], spTmp; juce::Reverb reverb, spring; int rvW = 0, rvPreN = 0, tpHeads = 1; float rvMix = 0.1f, dLpA = 0.45f, wow = 0; bool dTape = false;
+    DL chor[2], dly[2], fl[2], sch[2], vib[2], tape[2]; std::vector<float> rvPre[2], rvTmp[2], spTmp; juce::Reverb reverb, spring; Shifter harm; float dSm = -1, dOld = 0, tpSm = -1; int dXf = 0; int rvW = 0, rvPreN = 0, tpHeads = 1; float rvMix = 0.1f, dLpA = 0.45f, wow = 0; bool dTape = false;
     float mzGain = 50, mzLevel = 0.2f, dsGain = 20, dsLp = 0, dsLp2 = 0, dsLpA = 0.1f, dsLpB = 0.2f, dsTone = 0.5f, dsLevel = 0.3f, geLevel = 1, nsEnv = 0, nsG = 1, nsThr = 0.001f, nsEnvRel = 0.99f, nsAtk = 0.9f, nsRel = 0.999f; bool nsOpen = true;
     float ocEnv = 0, ocRel = 0.999f, ocL1 = 1, ocL2 = 0, ocDry = 1; bool ocPos = false, ocFf1 = false, ocFf2 = false;
     float bdGain = 5, bdLp = 0, bdLpA = 0.3f, bdLevel = 0.7f, fzGain = 100, fzLp = 0, fzLp2 = 0, fzLpA = 0.05f, fzLpB = 0.2f, fzTone = 0.4f, fzLevel = 0.15f;
     float wpLp = 0, wpBp = 0, wpPos = 0.5f, wpTarget = 0.5f, wpSmooth = 0.002f, wpLo = 360, wpRatio = 6, wpDamp = 0.2f, wpBpGain = 1, wpLevel = 1;
     float awEnv = 0, awLp = 0, awBp = 0, awAtk = 0.9f, awRel = 0.999f, awSens = 30, awBase = 400, awMax = 3500, awDamp = 0.2f, awOut = 1, sgEnv = 0, sgG = 1, sgThr = 0.01f, sgRel = 0.999f, sgFall = 0.01f, sgStep = 0.0001f; bool sgArmed = false;
-    float hPh = 0, hInc = 0, hWin = 2000, hMix = 1, hLevel = 1, hLp = 0, hLpA = 0.5f;
+    float hRatio = 1, hMix = 1, hLevel = 1, hLp = 0, hLpA = 0.5f;
     BQ d9F[7]; Sat d9S1, d9S2; Dc d9Dc; DL f9[2]; float d9Gain = 50, d9Lp = 0, d9Lp2 = 0, d9LpA = 0.1f, d9LpB = 0.2f, d9Tone = 0.5f, d9Level = 0.3f, f9Lfo = 0, f9Base = 0.002f, f9Depth = 0.002f, f9Rate = 0.3f, f9Res = 0.5f, f9LpA = 0.5f, f9Lp[2] {};
     float flLfo = 0, flBase = 0.002f, flDepth = 0.002f, flRate = 0.3f, flRes = 0.5f, flFb[2] {}, phLfo = 0, phRate = 0.5f, phSpan = 10, phMix = 1, phRes = 0.3f, phZ[2][4] {}, phFb[2] {};
     float trLfo = 0, trRate = 5, trDepth = 0.6f, trK = 1, trKn = 1.3f, scLfo = 0, scRate = 0.6f, scDepth = 0.002f, scLp[2] {}, scLpA = 0.5f, scMix = 0.5f, vbLfo = 0, vbRate = 5, vbDepth = 0.001f;
