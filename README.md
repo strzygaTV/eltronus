@@ -13,6 +13,12 @@ Suma kontrolna SHA-256 pliku ZIP: `125ee11d288a97570a3d082de864a05de806ceb70eaad
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
+## ☕ [Postaw mi kawę: buycoffee.to/strzygatv](https://buycoffee.to/strzygatv)
+
+Podoba Ci się ta wtyczka? Postaw mi kawę. Będę bardzo wdzięczny, bo każda kawa pomaga mi w dalszym rozwoju wtyczki. To dobrowolne, program jest i zostanie darmowy.
+
+**English:** do you like this plugin? [Buy me a coffee](https://buycoffee.to/strzygatv). I will be very grateful, every coffee helps me develop it further. It is voluntary, the program is free and will stay free.
+
 ![Ron Cyanide – ekran powitalny](ekran_powitalny.png)
 
 ![NAPIERDALATOR – Eltronus](zrzut_okna.png)
@@ -88,9 +94,9 @@ Specjalne pozdrowienia dla: Kurczak Niszczyciel, Death Reich, Imprecation, Salig
 ## Podoba się?
 
 Zaobserwuj **FEKALIA DIABŁA** na Facebooku – to najlepsze podziękowanie: https://www.facebook.com/share/1BoDjJRAUF/
-
-☕ Program jest i zostanie darmowy. Jeśli Ci się przydał, możesz **postawić autorowi kawę**: https://buycoffee.to/strzygatv
 Tam też zgłaszaj pomysły.
+
+☕ Jestem bardzo wdzięczny za każdą kawę, pomaga mi rozwijać tę wtyczkę: https://buycoffee.to/strzygatv
 
 ## Zgłaszanie błędów
 
