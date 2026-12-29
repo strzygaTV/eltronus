@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 wzmacniacz gitarowy do death metalu z pedalboardem i automatem perkusyjnym: wtyczka VST3 + osobny program (Windows 10/11, 64-bit)
-WERSJA 2.6.1 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
+WERSJA 3.0 – wersja stabilna (audyt bezpieczeństwa: plik AUDYT.txt). Polski program, zrobiony w Polsce.
 
 KTO JEST KTO
   Pomysł, koncepcja, brzmienia, nazwy, testy:  Ron Cyanide / FEKALIA DIABŁA
@@ -60,9 +60,9 @@ JĘZYK I WYGLĄD
 CO JEST W ŚRODKU
   - 7 modeli wzmacniacza, w tym Eltronus (tranzystor, PRL), Buzzsaw (szwedzka piła), Brutal Death i NOKAUT.
   - Gałki: Gain, Bass, Mid, Treble, Presence, Poziom, Bramka, Tight. Boost przed piecem.
-  - Kolumna i mikrofony: 11 kolumn (w tym 3 deathmetalowe), 2 mikrofony z miksem, pozycja mikrofonu na membranie,
+  - Kolumna i mikrofony: 12 kolumn (w tym 3 deathmetalowe), 2 mikrofony z miksem, pozycja mikrofonu na membranie,
     odległość, rezonans kolumny, low cut, high cut, wykres na żywo. Można wczytać własny plik IR (WAV).
-  - 57 gotowych brzmień: 9 "BAS" (gitara basowa), 14 "STYLE" (mięsisty death metal), 6 "STONER", "STAY BRUTAL", 8 "NOKAUT"
+  - 58 gotowych brzmień: 9 "BAS" (gitara basowa), 14 "STYLE" (mięsisty death metal), 6 "STONER", "STAY BRUTAL", "SOCZYSTY ZESTAW", 8 "NOKAUT"
     i 19 klasycznych (sceny, style, sprzęt). Własne presety: Zapisz / Usuń.
   - Korektor i analizator widma w osobnym oknie: 8 punktów na krzywej. Złap punkt i przesuń: góra/dół = głośność
     pasma, lewo/prawo = częstotliwość, kółko myszy = szerokość, dwuklik = wyzeruj, prawy przycisk = rodzaj pasma.
@@ -144,6 +144,7 @@ UCZCIWIE
     Program nie jest powiązany z żadnym producentem sprzętu ani przez żadnego firmowany.
   - Zbudowano na bibliotece JUCE 8 (Raw Material Software). VST jest znakiem towarowym Steinberg Media Technologies GmbH.
 
+  3.0 (29.12.2026) – nowa fotorealistyczna skórka analogowa (własny render 3D: głośniki z membranami, metalowe gałki z podświetloną skalą, wskaźnik mocy, lampka PIK, mikrofony i obudowy kostek); mikrofony przesuwa się myszką przy paczce: w bok, bliżej i dalej, każdy osobno, a prawy przycisk odstawia je na miejsce; nowy zestaw SOCZYSTY (brytyjska głowa z grubym środkiem, ciężka kolumna 4x12 i gotowe brzmienie „SOCZYSTY ZESTAW”); dwie nowe kostki: STREFA METALU 2 (gęsty przester z przestrajanym środkiem, tryb klasyczny i ciasny) i MGŁAWICA (butikowy phaser stereo na 4, 6 albo 8 filtrach). Poprawki: magnetofon nie traci nagrania po nieudanym zapisie projektu, przełączanie trybu BAS i modelowania bez trzasku, bezpieczniejsze wczytywanie tabulatur, nieucięte napisy po węgiersku i rosyjsku. Stare projekty brzmią jak dotąd. Uwaga: jeśli Twój program muzyczny automatyzuje wybór wzmacniacza albo kolumny, sprawdź te ścieżki, bo listy są dłuższe. Brzmienie sprawdzone pomiarami, nie odsłuchem.
   2.6.1 (28.12.2026) – duże poprawki po przeglądzie całego programu, bez nowych funkcji:
     Dźwięk: LIMITER ścisza zamiast obcinać i działa jego gałka Powrót; HARMONIZER stroi, także w akordach; ROOM po włączeniu prawie nie zmienia głośności, a brama, sprężyna i czasy pogłosu są zgodne z ustawieniem; korektor brzmi tak samo przy 48, 96 i 192 kHz; własna impulsówka (IR) jest tak głośna jak kolumny wbudowane; bramka PRO działa też w trybie BAS.
     Trzaski: bez trzasków przy włączaniu korektora, przy gałkach LOW CUT, HIGH CUT i TREBLE oraz przy gałce Czas w DELAY i ECHO TAŚMOWE.

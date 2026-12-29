@@ -1,13 +1,13 @@
 # NAPIERDALATOR Eltronus™
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 25 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v2.6.1/NAPIERDALATOR_Eltronus_2.6.1.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 27 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v3.0.0/NAPIERDALATOR_Eltronus_3.0.0.zip)**, unpack it and read `README_EN.txt`.
 
 **Symulator wzmacniacza i paczki gitarowej do death metalu, z pedalboardem i automatem perkusyjnym (dodatek: magnetofon): wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 2.6.1** – z automatem perkusyjnym, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 3.0** – nowa fotorealistyczna skórka, mikrofony przesuwane myszką, zestaw SOCZYSTY i dwie nowe kostki, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_2.6.1.zip](https://github.com/strzygaTV/eltronus/releases/download/v2.6.1/NAPIERDALATOR_Eltronus_2.6.1.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_3.0.0.zip](https://github.com/strzygaTV/eltronus/releases/download/v3.0.0/NAPIERDALATOR_Eltronus_3.0.0.zip)
 
 Suma kontrolna SHA-256 pliku ZIP: `125ee11d288a97570a3d082de864a05de806ceb70eaadc27e1ed9532ddcfd5c3`
 
@@ -62,8 +62,8 @@ Windows może pokazać niebieskie okno „System Windows ochronił ten komputer�
 
 - 7 modeli wzmacniacza, w tym Eltronus (tranzystor, PRL), Buzzsaw (szwedzka piła), Brutal Death i NOKAUT.
 - Gałki: Gain, Bass, Mid, Treble, Presence, Poziom, Bramka, Tight. Boost przed piecem.
-- Kolumna i mikrofony: 11 kolumn (w tym 3 deathmetalowe), 2 mikrofony z miksem, pozycja mikrofonu na membranie, odległość, rezonans kolumny, low cut, high cut, wykres na żywo. Można wczytać własny plik IR (WAV).
-- 57 gotowych brzmień: 9 „BAS” (gitara basowa), 14 „STYL” (mięsisty death metal), 8 „NOKAUT”, 6 „STONER”, „STAY BRUTAL” i 19 klasycznych. Własne presety: Zapisz / Usuń.
+- Kolumna i mikrofony: 12 kolumn (w tym 3 deathmetalowe), 2 mikrofony z miksem, pozycja mikrofonu na membranie, odległość, rezonans kolumny, low cut, high cut, wykres na żywo. Można wczytać własny plik IR (WAV).
+- 58 gotowych brzmień: 9 „BAS” (gitara basowa), 14 „STYL” (mięsisty death metal), 8 „NOKAUT”, 6 „STONER”, „STAY BRUTAL”, „SOCZYSTY ZESTAW” i 19 klasycznych. Własne presety: Zapisz / Usuń.
 - Tryb BAS: przycisk „Tryb: GITARA / BAS” u góry przełącza wzmacniacz na basowy. Wpinasz gitarę basową tak jak gitarę, bez oktawera. 6 głów basowych, 8 paczek, przester, blend, kompresor, korektor, bramka.
 - Stroik pod niskie stroje (H, A, dropy, 7 strun, bas 4 i 5 strun) z wyciszeniem na czas strojenia.
 - Bramka szumów z pełnymi ustawieniami (przycisk „Bramka”), na zły, szumiący sprzęt: próg, redukcja, atak, podtrzymanie, zanikanie, histereza, filtr przydźwięku sieci 50/60 Hz, odszumianie góry, „Naucz się szumu”, 6 gotowych ustawień.
@@ -114,6 +114,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **3.0** (29.12.2026) – nowa fotorealistyczna skórka analogowa (własny render 3D: głośniki z membranami, metalowe gałki z podświetloną skalą, wskaźnik mocy, lampka PIK, mikrofony i obudowy kostek); mikrofony przesuwa się myszką przy paczce: w bok, bliżej i dalej, każdy osobno, a prawy przycisk odstawia je na miejsce; nowy zestaw SOCZYSTY (brytyjska głowa z grubym środkiem, ciężka kolumna 4x12 i gotowe brzmienie „SOCZYSTY ZESTAW”); dwie nowe kostki: STREFA METALU 2 (gęsty przester z przestrajanym środkiem, tryb klasyczny i ciasny) i MGŁAWICA (butikowy phaser stereo na 4, 6 albo 8 filtrach). Poprawki: magnetofon nie traci nagrania po nieudanym zapisie projektu, przełączanie trybu BAS i modelowania bez trzasku, bezpieczniejsze wczytywanie tabulatur, nieucięte napisy po węgiersku i rosyjsku. Stare projekty brzmią jak dotąd. Uwaga: jeśli Twój program muzyczny automatyzuje wybór wzmacniacza albo kolumny, sprawdź te ścieżki, bo listy są dłuższe. Brzmienie sprawdzone pomiarami, nie odsłuchem.
 - **2.6.1** (28.12.2026) – duże poprawki po przeglądzie całego programu, bez nowych funkcji: LIMITER ścisza zamiast obcinać, HARMONIZER stroi także w akordach, ROOM prawie nie zmienia głośności i w ciszy nie obciąża procesora, korektor brzmi tak samo przy 48, 96 i 192 kHz, mniej trzasków przy kręceniu gałkami, magnetofon nie gubi nagrań, A/B nie wyłącza perkusji. Stare projekty z LIMITEREM, HARMONIZEREM albo ROOM zabrzmią inaczej, a korektor przy 96 i 192 kHz zagra jak przy 48. Sprawdzone pomiarami, nie odsłuchem. Test na Windows przy budowaniu: 540 OK.
 - **2.6.0** (26.12.2026) – nowa gałka LAMPA: brud rozgrzanego pieca lampowego przy prawie tej samej głośności. W oknie lampa za metalową siatką świeci tym jaśniej, im wyżej ustawisz gałkę. Na zerze dźwięk jest taki jak dotąd, stare projekty mają zero. Nie działa w trybie BAS ani z modelem .nam. Sprawdzone pomiarami, nie odsłuchem. Test na Windows przy budowaniu: 495 OK.
 - **2.5.0** (25.12.2026) – nowe modelowanie wzmacniacza, kolumn i przesterów, dobrane przez porównanie z pomiarami prawdziwego sprzętu (nie odsłuchem); poprawione kostki OVERDRIVE, DISTORTION i SZWEDZKA PIŁA. Stare projekty i własne presety brzmią jak dawniej; wybór: Opcje > „Nowe modelowanie wzmacniacza i kolumn”. Test na Windows przy budowaniu: 483 OK.

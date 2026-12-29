@@ -203,7 +203,7 @@ public:
                     float y = sawDc.run (sawSat.run (x[i] * sawGain + (gen2 ? 0.2f : 0.0f))); for (auto& b : sawF) y = b.run (y); x[i] = y * sawLevel;
                 } }); break;
             case pdMetal: osRun (2, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
-                {   // styl MT-2: filtr przed przesterem (bez dolu, garb ~900 Hz), dwa stopnie obciecia, potem korektor: dol, przestrajany srodek, gora
+                {   // filtr przed przesterem (bez dolu, garb ~900 Hz), dwa stopnie obciecia, potem korektor: dol, przestrajany srodek, gora
                     float y = mzF[1].run (mzF[0].run (x[i])); y = mzS1.run (y * mzGain); y = mzDc.run (mzS2.run (y * 3.0f));
                     y = mzF[5].run (mzF[4].run (mzF[3].run (mzF[2].run (y)))); x[i] = y * mzLevel;
                 } }); break;
@@ -219,7 +219,7 @@ public:
                     d9Lp += d9LpA * (y - d9Lp); y = d9Lp + (y - d9Lp) * (0.4f + 1.1f * d9Tone); y = d9F[6].run (d9F[5].run (d9F[4].run (y))); x[i] = d9F[3].run (y) * d9Level;
                 } }); break;
             case pdMetal2: osRun (5, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
-                {   // kolejnosc jak w analizie ukladu MT-2: waskie, mocne podbicie ok. 1 kHz przed przesterem, stopien do 252x, ktory sam sie obcina, potem diody (twardo),
+                {   // kolejnosc z analizy ukladow takich kostek: waskie, mocne podbicie ok. 1 kHz przed przesterem, stopien do 252x, ktory sam sie obcina, potem diody (twardo),
                     // zmiekczenie gory, dwa stale garby (105 Hz i 4,9 kHz), DOL i GORA, przestrajany SRODEK
                     float y = m2F[2].run (m2F[1].run (m2F[0].run (x[i]))); m2Lp += m2LpA * (y - m2Lp); y = m2S1.run (m2Lp * m2Gain); y = m2S2.run (y * 6.0f + 0.10f); y = m2Dc.run (y);
                     for (int k = 3; k < 10; ++k) y = m2F[k].run (y); y *= m2Level; const float ay = std::abs (y); x[i] = ay <= 2.0f ? y : (y < 0.0f ? -1.0f : 1.0f) * (2.0f + 2.0f * std::tanh ((ay - 2.0f) * 0.5f));      // wyjscie kostki tez ma swoj sufit
