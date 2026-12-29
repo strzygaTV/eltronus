@@ -358,6 +358,58 @@ static void lampTests (const String& shot)
         }
 }
 // Poprawki po audycie z 28.12.2026: kazda usterka ma tu swoj test.
+// 3.0: przesuwane mikrofony (takze myszka w oknie), zestaw SOCZYSTY, dwie nowe kostki, stare projekty. Osobno: EltronusTest --trzy
+static void v3Tests()
+{
+    std::printf ("\n== 33. Wersja 3.0: mikrofony, SOCZYSTY, STREFA METALU 2, MGLAWICA ==\n");
+    const double sr = 48000.0; const auto in = guitar (sr, 1.5);
+    auto diff = [] (const AudioBuffer<float>& a, const AudioBuffer<float>& b) { float d = 0; for (int i = 0; i < a.getNumSamples(); ++i) d = jmax (d, std::abs (a.getSample (0, i) - b.getSample (0, i))); return d; };
+    auto finite = [] (const AudioBuffer<float>& a) { for (int c = 0; c < a.getNumChannels(); ++c) for (int i = 0; i < a.getNumSamples(); ++i) if (! std::isfinite (a.getSample (c, i))) return false; return true; };
+    auto par = [] (EltronusProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
+    auto src = Desktop::getInstance().getMainMouseSource();
+    for (int skin = 0; skin < 2; ++skin)
+    {   // myszka na obrazku paczki
+        const int skWas = eltlang::skinRef(); const String nm = skin ? " (nowoczesna)" : " (analogowa)";
+        EltronusProcessor p; p.prepareToPlay (sr, 512); p.applyPreset (elt::kJuicy); p.refreshCab(); auto ui = std::make_unique<EltronusUI> (p); eltlang::skinRef() = skin; const auto gr = eltskin::grilleRect ({ 20, 352, 300, 400 });
+        auto ev = [&] (juce::Point<float> at, juce::Point<float> from, int mods, bool drag) { const auto t = Time::getCurrentTime(); return MouseEvent (src, at, ModifierKeys (mods), 0.5f, 0, 0, 0, 0, ui.get(), ui.get(), t, from, t, 1, drag); };
+        auto drag = [&] (juce::Point<float> a, juce::Point<float> b) { ui->mouseDown (ev (a, a, ModifierKeys::leftButtonModifier, false)); for (int k = 1; k <= 8; ++k) ui->mouseDrag (ev (a + (b - a) * ((float) k / 8.0f), a, ModifierKeys::leftButtonModifier, true)); ui->mouseUp (ev (b, a, 0, true)); };
+        auto first = [&] (int slot, bool second) { for (auto& m : ui->micsNow()) if (m.slot == slot && m.second == second) return m; return eltskin::MicDraw(); };
+        auto m = first (0, false); const float pos0 = par (p, "micPos"), dist0 = par (p, "micDist"); drag ({ m.at.x, m.at.y }, { m.at.x + 14.0f, m.at.y + 18.0f });
+        check (par (p, "micPos") > pos0 + 1.0f && par (p, "micDist") > dist0 + 2.0f && p.micMask.load() == 1, "przeciagniecie jedynego mikrofonu przekreca galki POZYCJA i ODLEGLOSC" + nm);
+        const auto m1 = first (0, false); check (std::abs (m1.at.x - m.at.x - 14.0f) < 1.0f && std::abs (m1.at.y - m.at.y - 18.0f) < 1.0f, "mikrofon stoi dokladnie tam, gdzie go puszczono" + nm);
+        float cx, cy, r; eltskin::speakerCentre (gr, 4, 0, cx, cy, r); drag ({ m1.at.x, m1.at.y }, { cx - 0.5f * r, m1.at.y }); check ((p.micLeft.load() & 1) == 1 && first (0, false).at.x < cx, "mikrofon przechodzi na lewa strone membrany" + nm);
+        const auto two = first (0, true); const float bx = p.mic2Dx.load(); drag ({ two.at.x, two.at.y }, { two.at.x - 10.0f, two.at.y + 12.0f }); check (std::abs (p.mic2Dx.load() - bx) > 0.5f && p.mic2Dd.load() > 1.0f, "drugi mikrofon z pary przesuwa sie osobno" + nm);
+        eltskin::speakerCentre (gr, 4, 3, cx, cy, r); const juce::Point<float> c4 (cx - 0.55f * r, cy - 0.55f * r); ui->mouseDown (ev (c4, c4, ModifierKeys::leftButtonModifier, false)); ui->mouseUp (ev (c4, c4, 0, false)); check (p.micMask.load() == 9, "klikniecie w glosnik stawia drugi mikrofon" + nm);
+        const float pp = par (p, "micPos"); const auto m4 = first (3, false); drag ({ m4.at.x, m4.at.y }, { m4.at.x + 9.0f, m4.at.y + 9.0f }); check (par (p, "micPos") == pp && p.micDd[3].load() > 0.8f && p.micDd[0].load() == 0.0f, "przy kilku mikrofonach rusza sie tylko ten zlapany" + nm);
+        MemoryBlock mb; p.getStateInformation (mb); EltronusProcessor q; q.prepareToPlay (sr, 512); q.setStateInformation (mb.getData(), (int) mb.getSize()); check (q.micsToString() == p.micsToString() && q.micMask.load() == 9, "ustawienie mikrofonow zapisuje sie w projekcie" + nm);
+        const auto moved = runProc (p, in, sr, 512); const juce::Point<float> any (gr.getX() + 20.0f, gr.getCentreY()); ui->mouseDown (ev (any, any, ModifierKeys::rightButtonModifier, false)); ui->mouseUp (ev (any, any, 0, false));
+        check (p.micDd[3].load() == 0.0f && p.mic2Dd.load() == 0.0f && p.micLeft.load() == 0, "prawy przycisk odstawia mikrofony na miejsce" + nm); const auto home = runProc (p, in, sr, 512); check (finite (moved) && diff (moved, home) > 0.01f, "przesuniecie mikrofonow slychac" + nm);
+        p.applyPreset (elt::kNumPresets); const auto bm = first (0, false); const float b0 = par (p, "bMic"); drag ({ bm.at.x, bm.at.y }, { bm.at.x - 8.0f, bm.at.y }); check (par (p, "bMic") > b0 + 0.5f, "tryb BAS: przeciagniecie mikrofonu przekreca galke MIKROFON" + nm);
+        ui.reset(); eltlang::skinRef() = skWas;
+    }
+    {   // projekt sprzed 3.0: numery brzmien basowych i mikrofony
+        EltronusProcessor p; p.prepareToPlay (sr, 512); p.applyPreset (19); p.micMask = 5; p.refreshCab(); auto x = p.stateXml(); x->removeAttribute ("micMove"); x->removeAttribute ("programs"); x->setAttribute ("program", elt::kNumPresets26 + 2);
+        EltronusProcessor o; o.prepareToPlay (sr, 512); o.micDx[0] = 3.0f; o.micLeft = 1; o.setStateXml (*x); check (o.micsToString() == EltronusProcessor().micsToString() && o.micMask.load() == 5, "projekt sprzed 3.0 otwiera sie z mikrofonami na dawnych miejscach");
+        o.refreshCab(); p.refreshCab(); check (diff (runProc (p, in, sr, 512), runProc (o, in, sr, 512)) == 0.0f, "projekt sprzed 3.0 brzmi co do probki tak samo");
+        x->setAttribute ("micMove", "nan,1e9,-99,x,,,,,,,,,777777"); o.setStateXml (*x); o.refreshCab(); check (finite (runProc (o, in, sr, 512)), "zepsuty zapis mikrofonow nie szkodzi");
+    }
+    for (int rate : { 44100, 96000, 192000 })
+    {   // nowe kostki: skrajne galki, wszystkie rodzaje, rozne probkowanie
+        bool okF = true; float pk = 0; const auto g = guitar (rate, 0.4);
+        for (int pd : { (int) eltfx::pdMetal2, (int) eltfx::pdPhaser2 }) for (int t = 0; t < eltfx::numTypes (pd); ++t) for (int mask = 0; mask < (1 << eltfx::kPedals[pd].nKnobs); mask += 3)
+        {
+            eltfx::Settings s; eltfx::Board b; b.prepare (rate); for (int k = 0; k < eltfx::kPedals[pd].nKnobs; ++k) s.set (pd, k, ((mask >> k) & 1) ? 10.0f : 0.0f); s.setType (pd, t); s.setOn (pd, true); AudioBuffer<float> y; y.makeCopyOf (g); if (y.getNumChannels() < 2) y.setSize (2, y.getNumSamples(), true, true);
+            for (int o = 0; o + 256 <= y.getNumSamples(); o += 256) if (eltfx::kPedals[pd].pre) b.processPre (y.getWritePointer (0, o), 256, s); else b.processPost (y.getWritePointer (0, o), y.getWritePointer (1, o), 256, s);
+            okF = okF && finite (y); pk = jmax (pk, y.getMagnitude (0, y.getNumSamples()));
+        }
+        check (okF && pk < 40.0f, "STREFA METALU 2 i MGLAWICA na skrajnych galkach, " + String (rate) + " Hz: bez bledow, najwyzszy szczyt " + String (pk, 2));
+    }
+    {   // stopa i strzalki na nowych kostkach w oknie
+        EltronusProcessor p; for (int i = 0; i < eltfx::pdCount; ++i) p.engine.pedals.setOn (i, false); eltpedal::PedalPanel pan (p.engine.pedals); const auto t = Time::getCurrentTime();
+        for (int pd : { (int) eltfx::pdMetal2, (int) eltfx::pdPhaser2 }) for (auto e : pan.slots()) if (e.kind == 0 && e.pedal == pd)
+        { const auto at = juce::Point<int> (e.r.getCentreX(), e.r.getBottom() - 34).toFloat(); const MouseEvent me (src, at, ModifierKeys (ModifierKeys::leftButtonModifier), 0.5f, 0, 0, 0, 0, &pan, &pan, t, at, t, 1, false); pan.mouseDown (me); const bool a = p.engine.pedals.on[pd].load(); pan.mouseDown (me); check (a && ! p.engine.pedals.on[pd].load(), String ("stopa wlacza i wylacza: ") + String::fromUTF8 (eltfx::kPedals[pd].name)); }
+    }
+}
 static void auditTests()
 {
     std::printf ("\n== 31. Poprawki po audycie ==\n"); const double sr = 48000.0;
@@ -493,6 +545,7 @@ int main (int argc, char** argv)
     eltsplash::Splash::shownOnce() = true;                                       // w testach ekran powitalny nie zaslania zrzutow okna (osobny test nizej)
     if (argc > 1 && String (argv[1]) == "--perf") return perfMain();
     if (argc > 1 && String (argv[1]) == "--audyt") { auditTests(); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
+    if (argc > 1 && String (argv[1]) == "--trzy") { v3Tests(); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 1 && String (argv[1]) == "--modelowanie") { genTests(); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 1 && String (argv[1]) == "--lampa") { lampTests (argc > 2 ? String (argv[2]) : String()); std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad); return bad == 0 ? 0 : 1; }
     if (argc > 2 && String (argv[1]) == "--film") return filmMain (argv[2]);
@@ -643,7 +696,7 @@ int main (int argc, char** argv)
 
     std::printf ("\n== 7. Presety jako programy wtyczki, zapis/odczyt stanu, wlasne presety ==\n");
     {
-        EltronusProcessor p; check (p.getNumPrograms() == 57, "57 gotowych brzmien (19 klasycznych + 8 NOKAUT + 14 STYLE + 6 STONER + STAY BRUTAL + 9 BAS): " + String (p.getNumPrograms()));
+        EltronusProcessor p; check (p.getNumPrograms() == 58, "58 gotowych brzmien (19 klasycznych + 8 NOKAUT + 14 STYLE + 6 STONER + STAY BRUTAL + SOCZYSTY + 9 BAS): " + String (p.getNumPrograms()));
         p.setCurrentProgram (5); check ((int) p.apvts.getRawParameterValue ("model")->load() == 5 && (int) p.apvts.getRawParameterValue ("cab")->load() == 5, "Program 6 = Eltronus (model Eltronus, kolumna Eltronus 60/Tonsil)");
         p.setCurrentProgram (22); p.setParam ("gain", 3.3f);
         MemoryBlock mb; p.getStateInformation (mb);
@@ -668,7 +721,7 @@ int main (int argc, char** argv)
             check (inst != nullptr, "Instancja wtyczki utworzona " + err);
             if (inst)
             {
-                check (inst->getNumPrograms() == 57 && inst->getProgramName (19).startsWith ("NOKAUT"), "Host widzi 57 presetow, np. " + inst->getProgramName (19));
+                check (inst->getNumPrograms() == 58 && inst->getProgramName (19).startsWith ("NOKAUT"), "Host widzi 58 presetow, np. " + inst->getProgramName (19));
                 check (inst->getParameters().size() >= 19, "Host widzi " + String (inst->getParameters().size()) + " parametrow do automatyki");
                 inst->setCurrentProgram (19); inst->prepareToPlay (sr, 512); Thread::sleep (400);
                 AudioBuffer<float> b (2, in.getNumSamples()); b.copyFrom (0, 0, in, 0, 0, in.getNumSamples()); b.copyFrom (1, 0, in, 0, 0, in.getNumSamples()); MidiBuffer mb;
@@ -875,12 +928,25 @@ int main (int argc, char** argv)
             check (tw < calm * 3.0f + 0.01f, "Krecenie GAIN i POZIOM w trakcie grania bez trzaskow (najwiekszy skok " + String (tw, 4) + ", bez krecenia " + String (calm, 4) + ")");
         }
         {   // przelaczanie gitara <-> bas w trakcie grania: bez trzasku (miekkie wejscie)
-            EltronusProcessor p; p.applyPreset (19); p.setParam ("gate", 0.0f); p.setParam ("bGate", 0.0f); p.setPlayConfigDetails (2, 2, sr, 256); p.prepareToPlay (sr, 256); MidiBuffer mm; float jump = 0, prev = 0; bool fin2 = true;
+            EltronusProcessor p; p.applyPreset (19); p.setParam ("gate", 0.0f); p.setParam ("bGate", 0.0f); p.setPlayConfigDetails (2, 2, sr, 256); p.prepareToPlay (sr, 256); MidiBuffer mm; float jump = 0, calm = 0, prev = 0; bool fin2 = true;
             for (int blk = 0; blk < 200; ++blk) { AudioBuffer<float> b (2, 256); for (int i = 0; i < 256; ++i) { const float v = 0.1f * (float) std::sin (2.0 * MathConstants<double>::pi * 82.4 * (blk * 256 + i) / sr); b.setSample (0, i, v); b.setSample (1, i, v); }
                 if (blk == 60 || blk == 140) p.setParam ("bassMode", 1.0f); if (blk == 100 || blk == 180) p.setParam ("bassMode", 0.0f);
-                p.processBlock (b, mm); const bool sw = blk == 60 || blk == 100 || blk == 140 || blk == 180; if (sw) jump = jmax (jump, std::abs (b.getSample (0, 0)), std::abs (b.getSample (0, 1) - b.getSample (0, 0))); (void) prev;
+                p.processBlock (b, mm); const bool sw = blk >= 60 && blk % 40 >= 20 && blk % 40 < 26; for (int i = 0; i < 256; ++i) { const float x = b.getSample (0, i); if (blk > 20) (sw ? jump : calm) = jmax (sw ? jump : calm, std::abs (x - prev)); prev = x; }
                 if (! std::isfinite (b.getMagnitude (0, 256))) fin2 = false; }
-            check (fin2 && jump < 0.02f, "Przelaczanie gitara/bas w trakcie grania: start od ciszy, bez trzasku (" + String (jump, 4) + ")");
+            check (fin2 && jump < calm * 3.0f, "Przelaczanie gitara/bas w trakcie grania: najwiekszy skok probki przy przelaczeniu " + String (jump, 4) + ", w zwyklym graniu " + String (calm, 4));
+        }
+        for (int kind = 0; kind < 2; ++kind) for (int bs : { 32, 256, 2048 })   // tryb BAS i "Nowe modelowanie": trzask = to, co powyzej 9 kHz przy niskim tonie; wczesniej -11...-20 dB
+        {
+            EltronusProcessor p; p.applyPreset (19); p.setPlayConfigDetails (2, 2, sr, bs); p.prepareToPlay (sr, bs); MidiBuffer mm; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (sr, 9000.0f, i == 0 ? 0.518f : i == 1 ? 0.707f : 1.93f);
+            const int total = 96000 / bs, at = total / 2; float pk = 0, click = 0; int quiet = 0, longest = 0; long pos = 0;
+            for (int blk = 0; blk < total; ++blk)
+            {
+                AudioBuffer<float> b (2, bs); for (int i = 0; i < bs; ++i, ++pos) { const float v = 0.02f * (float) std::sin (2.0 * MathConstants<double>::pi * 110.0 * pos / sr); b.setSample (0, i, v); b.setSample (1, i, v); }
+                if (blk == at) p.setParam (kind == 0 ? "bassMode" : "modelGen", kind == 0 ? 1.0f : 0.0f);
+                p.processBlock (b, mm); for (int i = 0; i < bs; ++i) { const float x = b.getSample (0, i); float y = x; for (auto& q : f) y = q.process (0, y); if (blk < total / 4) continue; pk = jmax (pk, std::abs (x)); click = jmax (click, std::abs (y)); if (std::abs (x) < 1.0e-5f) longest = jmax (longest, ++quiet); else quiet = 0; }
+            }
+            const float d = Decibels::gainToDecibels (click / pk, -200.0f);
+            check (d < -45.0f && longest < (int) (0.02 * sr) && p.isBass() == (kind == 0), String (kind == 0 ? "Przelaczenie GITARA -> BAS" : "Przelaczenie modelowania") + ", bufor " + String (bs) + ": bez trzasku (" + String (d, 1) + " dB), cisza " + String (longest * 1000.0 / sr, 1) + " ms");
         }
         {   // szybkosc: 10 s dzwieku, bloki 128 - ile procesora
             auto cpu = [&] (int prog, double srr) { EltronusProcessor p; p.applyPreset (prog); p.setPlayConfigDetails (2, 2, srr, 128); p.prepareToPlay (srr, 128); MidiBuffer mm; auto g = guitar (srr, 5.0); AudioBuffer<float> b (2, g.getNumSamples()); b.copyFrom (0, 0, g, 0, 0, g.getNumSamples()); b.copyFrom (1, 0, g, 0, 0, g.getNumSamples());
@@ -1066,7 +1132,7 @@ int main (int argc, char** argv)
             check (fin, "Wszystkie kostki naraz: stabilnie przy 22-192 kHz i blokach 1-4096");
         }
         {   // STAY BRUTAL
-            EltronusProcessor p1; const int sb = elt::kNumPresets - 1; p1.applyPreset (sb); const auto o = runProc (p1, in, sr, 512);
+            EltronusProcessor p1; const int sb = elt::kStayBrutal; p1.applyPreset (sb); const auto o = runProc (p1, in, sr, 512);
             check (p1.getProgramName (sb).startsWith ("STAY BRUTAL") && (int) p1.apvts.getRawParameterValue ("cab")->load() == 11 && String::fromUTF8 (elt::cabDefs()[11].name).startsWith ("STAY BRUTAL"), "Preset i kolumna STAY BRUTAL sa na liscie");
             const double r = rmsOf (o), pk = Decibels::gainToDecibels (o.getMagnitude (0, 0, o.getNumSamples()));
             EltronusProcessor pn; pn.applyPreset (19); const double rn = rmsOf (runProc (pn, in, sr, 512));
@@ -1091,7 +1157,7 @@ int main (int argc, char** argv)
     }
     {
         std::printf ("\n== 19. Czy slychac gitare przy kazdej czestotliwosci karty i kazdym buforze ==\n");
-        for (int prog : { 19, elt::kNumPresets - 1, 0, elt::kNumPresets })
+        for (int prog : { 19, elt::kStayBrutal, 0, elt::kNumPresets })
         {
             String txt; bool allOk = true;
             for (double s2 : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 }) for (int bsz : { 32, 64, 480, 1024 }) for (int ch : { 1, 2 })
@@ -1116,7 +1182,7 @@ int main (int argc, char** argv)
             return fine;
         };
         // wzorcowy stan
-        std::unique_ptr<XmlElement> base; { EltronusProcessor p0; p0.applyPreset (elt::kNumPresets - 1); for (int pd = 0; pd < eltfx::pdCount; ++pd) p0.engine.pedals.setOn (pd, true); MemoryBlock mb; p0.getStateInformation (mb); base = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()); }
+        std::unique_ptr<XmlElement> base; { EltronusProcessor p0; p0.applyPreset (elt::kStayBrutal); for (int pd = 0; pd < eltfx::pdCount; ++pd) p0.engine.pedals.setOn (pd, true); MemoryBlock mb; p0.getStateInformation (mb); base = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()); }
         check (base != nullptr, "Stan wtyczki da sie odczytac jako XML");
         const char* evil[] = { "nan", "-nan", "inf", "-inf", "1e30", "-1e30", "1e-40", "", "abc", "999999999999999999999", "-999999999999999999999", "0x7fffffff", "1,5", "\xff\xfe", "%s%s%n" };
         {   // a) kazdy parametr z kazda zla wartoscia
@@ -1217,7 +1283,7 @@ int main (int argc, char** argv)
             check (badS.load() == 0, "Zmiany ustawien w trakcie grania (dwa watki, 4 s, " + String (ops) + " operacji): bez awarii i bez zepsutych probek");
         }
         {   // h) praca ciagla: 3 minuty dzwieku ze wszystkimi kostkami, potem cisza - wynik ma byc stabilny
-            EltronusProcessor q; q.applyPreset (elt::kNumPresets - 1); for (int pd = 0; pd < eltfx::pdCount; ++pd) q.engine.pedals.setOn (pd, true); q.prepareToPlay (48000.0, 512); q.refreshCab(); MidiBuffer mb; AudioBuffer<float> b (2, 512); bool fine = true; float pk = 0.0f; int t = 0;
+            EltronusProcessor q; q.applyPreset (elt::kStayBrutal); for (int pd = 0; pd < eltfx::pdCount; ++pd) q.engine.pedals.setOn (pd, true); q.prepareToPlay (48000.0, 512); q.refreshCab(); MidiBuffer mb; AudioBuffer<float> b (2, 512); bool fine = true; float pk = 0.0f; int t = 0;
             const int blocks = (int) (180.0 * 48000.0 / 512.0);
             for (int k = 0; k < blocks; ++k) { for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) b.setSample (c, i, 0.5f * std::sin (0.0108f * (float) (t + i)) * (((t + i) / 24000) % 3 == 2 ? 0.0f : 1.0f)); t += 512; q.processBlock (b, mb); const float m = b.getMagnitude (0, 512); pk = jmax (pk, m); if (! std::isfinite (m)) fine = false; }
             check (fine && pk <= 1.51f && q.engine.recoveries == 0, "Praca ciagla 3 minuty ze wszystkimi 23 kostkami: stabilnie, szczyt " + String (pk, 2) + ", napraw awaryjnych " + String (q.engine.recoveries));
@@ -1545,6 +1611,14 @@ int main (int argc, char** argv)
                 String err; (void) elttab::parseAsciiTab (elttext::fromBlock (b), err); String e2; (void) eltdrums::Machine::readDrumTab (elttext::fromBlock (b), e2);
             }
             check (fails == 0, "300 losowo zepsutych plikow tekstowych: czytanie bez awarii");
+            auto zipOf = [] (const String& x) { MemoryBlock o; ZipFile::Builder zb; zb.addEntry (new MemoryInputStream (x.toRawUTF8(), x.getNumBytesAsUTF8(), true), 6, "Content/score.gpif", Time()); MemoryOutputStream mo (o, false); zb.writeToStream (mo, nullptr); mo.flush(); return o; };
+            auto timed = [] (const MemoryBlock& m, const char* ext, bool& got) { elttab::TabDoc d; String er; const double t = Time::getMillisecondCounterHiRes(); got = d.loadData (m, ext, "x", er); return Time::getMillisecondCounterHiRes() - t; };
+            bool g1 = true, g2 = true, g3 = true, g4 = false; timed (zipOf ("<GPIF>" + String::repeatedString ("<a>", 100000)), "gp", g1); timed (zipOf ("<!DOCTYPE GPIF [<!ENTITY a \"<b>\">]><GPIF>&a;</GPIF>"), "gp", g2);
+            check (! g1 && ! g2, "Spreparowany .gp (100 000 zagniezdzen, wlasne definicje): odrzucony bez awarii");
+            String gx ("<GPIF><Tracks><Track id=\"0\"><Name>G</Name></Track></Tracks><MasterBars>"); gx << String::repeatedString ("<MasterBar><Bars>0</Bars></MasterBar>", 4000) << "</MasterBars><Bars><Bar id=\"0\"><Voices>0</Voices></Bar></Bars><Voices><Voice id=\"0\"><Beats>" << String::repeatedString ("0 ", 400)
+               << "</Beats></Voice></Voices><Beats><Beat id=\"0\"><Notes>0 0 0 0 0 0</Notes></Beat></Beats><Notes><Note id=\"0\"><Properties><Property name=\"String\"><String>1</String></Property><Property name=\"Fret\"><Fret>3</Fret></Property></Properties></Note></Notes></GPIF>";
+            const double ms3 = timed (zipOf (gx), "gp", g3); String lt; for (auto* q : { "e", "B", "G", "D", "A", "E" }) lt << q << "|" << String::repeatedString ("0-", 50000) << "|\n"; const double ms4 = timed (MemoryBlock (lt.toRawUTF8(), lt.getNumBytesAsUTF8()), "txt", g4);
+            check (! g3 && ms3 < 3000.0 && g4 && ms4 < 3000.0, "Miliony nut w malym .gp odrzucone (" + String (ms3, 0) + " ms), linia 100 000 znakow wczytana (" + String (ms4, 0) + " ms) - okno nie wisi");
         }
     }
     {
@@ -1720,7 +1794,7 @@ int main (int argc, char** argv)
         check (eltlang::eltfit::scaleFor (800, 836, 40) <= 1.0f && eltlang::eltfit::scaleFor (800, 836, 40) >= 0.4f, "dopasowanie do ekranu daje skale od 0,4 do 1");
         { eltgate::GateWindow gw (p.engine.gateSet, [] { return -50.0f; }, [] (float) {}, nullptr); check (gw.getWidth() > 300 && gw.getHeight() > 300, "okno bramki w opakowaniu skalujacym ma rozmiar (" + String (gw.getWidth()) + "x" + String (gw.getHeight()) + ")"); }
     }
-    genTests(); lampTests ({});
+    genTests(); lampTests ({}); v3Tests();
     { StringArray sh; for (int i = 14; i < argc; ++i) sh.add (argv[i]); roomTests (sh); }
     auditTests();
     std::printf ("\nWYNIK: %d OK, %d bledow\n", ok, bad);

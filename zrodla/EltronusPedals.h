@@ -54,7 +54,7 @@ public:
             {
                 auto& cb = typeBox[p]; for (int t = 0; t < eltfx::numTypes (p); ++t) cb.addItem (eltlang::tr (eltfx::typeName (p, t)), t + 1);
                 cb.setTooltip (eltlang::tr (p == eltfx::pdReverb ? "Rodzaj pogłosu: studio nagraniowe, płyta lat 70, sprężyna, hala, katedra, sala prób" : p == eltfx::pdDelay ? "Rodzaj echa: cyfrowe, taśmowe lat 70 albo krótki slapback"
-                                               : p == eltfx::pdHarm ? "Interwał drugiego głosu" : "Liczba głowic taśmy"));
+                                               : p == eltfx::pdHarm ? "Interwał drugiego głosu" : p == eltfx::pdMetal2 ? "Charakter przesteru: klasyczny albo ciasny (mniej dołu przed przesterem)" : p == eltfx::pdPhaser2 ? "Ile filtrów: im więcej, tym gęstsze falowanie" : "Liczba głowic taśmy"));
                 cb.onChange = [this, p] { if (! loading) s.setType (p, typeBox[p].getSelectedId() - 1); }; addChildComponent (cb);
             }
         }
@@ -67,23 +67,25 @@ public:
         loadChains();
         pull(); relayout(); startTimerHz (20);
     }
+    static bool ownBody (int p) { return p == eltfx::pdMetal2 || p == eltfx::pdPhaser2; }       // kostki z wlasna wyrenderowana obudowa (taka sama w obu wygladach)
     static constexpr int W = 128, H = 240, GAP = 10, X0 = 16, COLS = 6, TOP = 72, SEC = 26;
     struct Slot { int kind; int pedal; juce::Rectangle<int> r; };          // kind: 0 kostka, 1 bramka, 2 wzmacniacz, 3 korektor, 4 "dodaj" przed, 5 "dodaj" za
     const std::vector<Slot>& slots() const { return sl; }
     int sectionY (int i) const { return secY[i]; }
     void paint (Graphics& g) override
     {
-        g.setGradientFill (ColourGradient (Colour (0xff1c1c20), 0, 0, Colour (0xff0e0e11), 0, (float) getHeight(), false)); g.fillAll();
+        g.setGradientFill (ColourGradient (Colour (0xff141a28), 0, 0, Colour (0xff080b13), 0, (float) getHeight(), false)); g.fillAll();
         g.setColour (Colour (0x0cffffff)); for (int y = 0; y < getHeight(); y += 4) g.drawHorizontalLine (y, 0.0f, (float) getWidth());
         g.setColour (Colour (0xfff2efe6)); g.setFont (Font (FontOptions (17.0f, Font::bold))); g.drawText ("PEDALBOARD", X0, 8, 200, 24, Justification::centredLeft);
         g.setColour (Colour (0xffa8a49a)); g.setFont (Font (FontOptions (11.5f)));
         g.drawText (eltlang::tr ("Stopa = włącz / wyłącz.  Strzałki = kolejność.  × = zdejmij z deski.  + = dołóż kostkę.  Dwuklik na gałce = wartość domyślna."), X0, 34, getWidth() - 2 * X0, 16, Justification::centredLeft);
-        g.setFont (Font (FontOptions (11.0f, Font::bold))); g.setColour (Colour (0xffe8a040));
+        g.setFont (Font (FontOptions (11.0f, Font::bold))); g.setColour (Colour (0xff8fbcff));
         g.drawText (eltlang::tr ("GITARA  →  PRZED WZMACNIACZEM"), X0, secY[0] - 16, 400, 12, Justification::centredLeft); g.drawText (eltlang::tr ("ZA WZMACNIACZEM  →  WYJŚCIE"), X0, secY[1] - 16, 400, 12, Justification::centredLeft);
         for (size_t n = 0; n < sl.size(); ++n)
         {
             const auto& e = sl[n]; const auto r = e.r.toFloat();
-            if (n > 0 && sl[n - 1].r.getY() == e.r.getY()) { g.setColour (Colour (0xff050505)); g.drawLine ((float) sl[n - 1].r.getRight(), r.getY() + 60.0f, r.getX(), r.getY() + 60.0f, 4.0f); }          // kabel
+            if (n > 0 && sl[n - 1].r.getY() == e.r.getY()) { const float x1 = (float) sl[n - 1].r.getRight() - 2.0f, x2 = r.getX() + 2.0f, cy = r.getY() + 60.0f; ColourGradient cg (Colour (0xffb9c3d6), 0, cy - 5.0f, Colour (0xff1c2230), 0, cy + 5.0f, false); g.setGradientFill (cg); g.fillRect (x1, cy - 4.5f, 4.5f, 9.0f); g.fillRect (x2 - 4.5f, cy - 4.5f, 4.5f, 9.0f);
+                g.setColour (Colour (0xff07090e)); g.drawLine (x1, cy, x2, cy, 5.0f); g.setColour (Colour (0xff46536e)); g.drawLine (x1 + 4.5f, cy - 1.2f, x2 - 4.5f, cy - 1.2f, 1.0f); }          // kabel
             if (e.kind == 6 && host != nullptr)
             {   // miejsce na wtyczke VST3
                 const bool ld = host->loaded (e.pedal), on = ld && host->isOn (e.pedal); const String er = host->error (e.pedal);
@@ -101,26 +103,27 @@ public:
                 g.setFont (Font (FontOptions (14.0f, Font::bold))); g.setColour (Colours::white); g.drawFittedText (host->name (e.pedal), e.r.withTrimmedTop (40).withHeight (56).reduced (6, 0), Justification::centred, 3, 0.7f);
                 const auto ob = juce::Rectangle<float> (r.getX() + 14.0f, r.getY() + 106.0f, (float) W - 28.0f, 26.0f); g.setColour (Colour (0xff1c58c8)); g.fillRoundedRectangle (ob, 5.0f); g.setColour (Colours::white); g.setFont (Font (FontOptions (11.5f, Font::bold))); g.drawText (eltlang::tr ("Otwórz okno"), ob, Justification::centred);
                 if (er.isNotEmpty()) { g.setFont (Font (FontOptions (9.5f))); g.setColour (Colour (0xffffc060)); g.drawFittedText (eltlang::tr (er), e.r.withTrimmedTop (134).withHeight (34).reduced (6, 0), Justification::centred, 3); }
-                const float lx = r.getCentreX(), ly = r.getBottom() - 64.0f; g.setColour (on ? Colour (0xff3d8bff) : Colour (0xff101c3a)); g.fillEllipse (lx - 5.0f, ly - 5.0f, 10.0f, 10.0f); if (on) { g.setColour (Colour (0x403d8bff)); g.fillEllipse (lx - 10.0f, ly - 10.0f, 20.0f, 20.0f); }
-                g.setGradientFill (ColourGradient (Colour (0xffd8d8d8), lx - 14.0f, r.getBottom() - 50.0f, Colour (0xff6c6c6c), lx + 14.0f, r.getBottom() - 16.0f, false)); g.fillEllipse (lx - 17.0f, r.getBottom() - 52.0f, 34.0f, 34.0f); g.setColour (Colours::black.withAlpha (0.6f)); g.drawEllipse (lx - 17.0f, r.getBottom() - 52.0f, 34.0f, 34.0f, 1.5f);
+                const float lx = r.getCentreX(), ly = r.getBottom() - 64.0f; elt3::drawLed (g, lx, ly, 13.0f, on ? 1.0f : 0.0f); elt3::drawFoot (g, lx, r.getBottom() - 34.0f, 38.0f);
                 continue;
             }
             if (e.kind >= 4)
             {
-                g.setColour (Colour (0x30ffffff)); g.drawRoundedRectangle (r.reduced (2.0f), 10.0f, 1.5f); g.setColour (Colour (0xffe8a040)); g.setFont (Font (FontOptions (46.0f, Font::bold))); g.drawText ("+", e.r.withTrimmedBottom (50), Justification::centred);
+                g.setColour (Colour (0x30ffffff)); g.drawRoundedRectangle (r.reduced (2.0f), 10.0f, 1.5f); g.setColour (Colour (0xff8fbcff)); g.setFont (Font (FontOptions (46.0f, Font::bold))); g.drawText ("+", e.r.withTrimmedBottom (50), Justification::centred);
                 g.setFont (Font (FontOptions (12.0f, Font::bold))); g.setColour (Colour (0xffd8d4c8)); g.drawFittedText (eltlang::tr ("Dołóż kostkę"), e.r.withTrimmedTop (140).withHeight (40).reduced (6, 0), Justification::centred, 2); continue;
             }
             const bool fixed = e.kind != 0; const bool on = fixed ? true : s.on[e.pedal].load();
             const Colour body = e.kind == 2 ? Colour (0xff1a1a1c) : (fixed ? Colour (0xff4a4d57) : Colour (eltfx::kPedals[e.pedal].colour)).withMultipliedBrightness (on ? 1.0f : 0.5f);
-            g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (3.0f, 4.0f), 10.0f);
-            const bool bout = eltlang::pedSkinRef() == 1 && ! (e.kind == 0 && eltfx::isRetro90 (e.pedal));
+            const bool own = e.kind == 0 && ownBody (e.pedal), bout = eltlang::pedSkinRef() == 1 && ! own && ! (e.kind == 0 && eltfx::isRetro90 (e.pedal)); softShadow (g, r);
             Colour ink = body.getPerceivedBrightness() > 0.6f ? Colour (0xff141414) : Colours::white;
             if (bout) ink = paintBoutique (g, r, e.kind == 0 ? e.pedal : e.kind + 20, e.kind == 0 ? eltfx::kPedals[e.pedal].colour : 0xff3a4a6a, on, e.kind == 0 ? e.pedal : e.kind + 3);
-            else { g.setGradientFill (ColourGradient (body.brighter (0.15f), r.getX(), r.getY(), body.darker (0.4f), r.getX(), r.getBottom(), false)); g.fillRoundedRectangle (r, 10.0f);
-                   g.setColour (Colours::white.withAlpha (0.25f)); g.drawRoundedRectangle (r.reduced (1.0f), 10.0f, 1.5f); }
+            else if (own) { elt3::drawBody (g, img (e.pedal == eltfx::pdMetal2 ? elt3::Assets::body1 : elt3::Assets::body2), r, ! on); ink = Colours::white; }
+            else if (fixed) elt3::drawBody (g, img (elt3::Assets::body3), r, false);
+            else if (eltfx::isRetro90 (e.pedal)) elt3::drawBody (g, img.a->tinted (0xff1d1d22, ! on), r, false);
+            else elt3::drawBody (g, img.a->tinted (eltfx::kPedals[e.pedal].colour, ! on), r, false);
             const String title = e.kind == 1 ? eltlang::tr ("BRAMKA") : e.kind == 2 ? eltlang::tr ("WZMACNIACZ") : e.kind == 3 ? eltlang::tr ("KOREKTOR") : eltlang::tr (eltfx::kPedals[e.pedal].name);
             const bool retro = e.kind == 0 && eltfx::isRetro90 (e.pedal);
-            g.setColour (ink); g.setFont (Font (FontOptions (13.0f, Font::bold))); if (! retro) g.drawFittedText (title, e.r.withTrimmedTop (23).withHeight (20).reduced (4, 0), Justification::centred, 1, 0.7f);
+            g.setColour (ink); g.setFont (Font (FontOptions (13.0f, Font::bold))); if (e.kind == 0 && e.pedal == eltfx::pdPhaser2) { for (float o : { 1.6f, 0.9f }) { g.setColour (elt3::kGlow.withAlpha (on ? 0.35f : 0.1f)); for (int q = 0; q < 8; ++q) g.drawText (title, r.withTrimmedTop (22.0f).withHeight (20.0f).translated (o * std::cos ((float) q * 0.785f), o * std::sin ((float) q * 0.785f)), Justification::centred); } g.setColour (ink); }
+            if (! retro && ! (e.kind == 0 && e.pedal == eltfx::pdMetal2)) g.drawFittedText (title, e.r.withTrimmedTop (23).withHeight (20).reduced (4, 0), Justification::centred, 1, 0.7f);
             if (fixed)
             {
                 g.setFont (Font (FontOptions (11.0f))); g.setColour (Colours::white.withAlpha (0.75f));
@@ -146,7 +149,7 @@ public:
                 g.setColour (Colour (0xff17171b)); g.drawText (fl ? "03" : "04", (int) x + W - 30, (int) y + 108, 24, 12, Justification::centred);
                 const float lx = r.getCentreX(), ly = y + 148.0f; g.setColour (acc); g.fillRect (lx + 9.0f, ly - 0.5f, (float) W * 0.5f - 30.0f, 1.2f); g.setFont (Font (FontOptions (6.5f, Font::bold))); g.drawText ("CHECK", (int) lx + 22, (int) ly - 10, 32, 9, Justification::centredRight);
                 { Path a; a.addTriangle (x + 4.0f, ly, x + 12.0f, ly - 7.0f, x + 12.0f, ly + 7.0f); a.addRectangle (x + 12.0f, ly - 3.5f, 7.0f, 7.0f); g.fillPath (a); Path b; b.addTriangle (x + (float) W - 19.0f, ly, x + (float) W - 11.0f, ly - 7.0f, x + (float) W - 11.0f, ly + 7.0f); b.addRectangle (x + (float) W - 11.0f, ly - 3.5f, 7.0f, 7.0f); g.strokePath (b, PathStrokeType (1.0f)); }
-                g.setColour (Colour (0xff050506)); g.fillEllipse (lx - 6.5f, ly - 6.5f, 13.0f, 13.0f); g.setColour (on ? Colour (0xff3d8bff) : Colour (0xff101c3a)); g.fillEllipse (lx - 4.0f, ly - 4.0f, 8.0f, 8.0f); if (on) { g.setColour (Colour (0x403d8bff)); g.fillEllipse (lx - 10.0f, ly - 10.0f, 20.0f, 20.0f); }
+                elt3::drawLed (g, lx, ly, 12.0f, on ? 1.0f : 0.0f);
                 const juce::Rectangle<float> ft (x + 11.0f, y + 162.0f, (float) W - 22.0f, 68.0f);
                 g.setColour (Colour (0xff050506)); g.fillRoundedRectangle (ft.expanded (2.0f), 4.0f); g.setGradientFill (ColourGradient (Colour (0xff26262b), ft.getX(), ft.getY(), Colour (0xff101013), ft.getX(), ft.getBottom(), false)); g.fillRoundedRectangle (ft, 3.0f);
                 g.setGradientFill (ColourGradient (Colour (0xff0c0c0e), ft.getX(), ft.getY() + 44.0f, Colour (0xff1c1c20), ft.getX(), ft.getBottom(), false)); g.fillRect (ft.withTop (ft.getY() + 44.0f).reduced (1.0f, 0.0f)); g.setColour (Colour (0x22ffffff)); g.fillRect (ft.getX() + 1.0f, ft.getY() + 44.0f, ft.getWidth() - 2.0f, 1.0f);
@@ -156,10 +159,14 @@ public:
             }
             const bool eq = d.nKnobs > 6; g.setFont (Font (FontOptions (eq ? 6.8f : (d.nKnobs >= 4 ? 8.5f : 9.5f), Font::bold))); g.setColour (ink.withAlpha (0.9f));
             for (int k = 0; k < d.nKnobs; ++k) { const auto kb = knob[e.pedal][k].getBounds(); g.drawText (upper (eltlang::tr (d.knob[k])), kb.getX() - 14, kb.getBottom() - (eq ? 0 : 4), kb.getWidth() + 28, 11, Justification::centred); }
-            const float lx = r.getCentreX(), ly = r.getBottom() - 64.0f; g.setColour (on ? Colour (0xff3d8bff) : Colour (0xff101c3a)); g.fillEllipse (lx - 5.0f, ly - 5.0f, 10.0f, 10.0f);              // LED
-            if (on) { g.setColour (Colour (0x403d8bff)); g.fillEllipse (lx - 10.0f, ly - 10.0f, 20.0f, 20.0f); }
-            g.setGradientFill (ColourGradient (Colour (0xffd8d8d8), lx - 14.0f, r.getBottom() - 50.0f, Colour (0xff6c6c6c), lx + 14.0f, r.getBottom() - 16.0f, false));
-            g.fillEllipse (lx - 17.0f, r.getBottom() - 52.0f, 34.0f, 34.0f); g.setColour (Colours::black.withAlpha (0.6f)); g.drawEllipse (lx - 17.0f, r.getBottom() - 52.0f, 34.0f, 34.0f, 1.5f);  // przelacznik nozny
+            if (e.pedal == eltfx::pdMetal2)
+            {   // napis i dioda pod galkami, stopa to gumowana plyta z renderu
+                g.setFont (Font (FontOptions (12.5f, Font::bold | Font::italic))); g.setColour (Colours::black.withAlpha (0.6f)); g.drawFittedText (title, e.r.withTrimmedTop (114).withHeight (15).withTrimmedLeft (10).withTrimmedRight (26).translated (1, 1), Justification::centredLeft, 1, 0.7f);
+                g.setColour (Colour (0xffd9e8ff)); g.drawFittedText (title, e.r.withTrimmedTop (114).withHeight (15).withTrimmedLeft (10).withTrimmedRight (26), Justification::centredLeft, 1, 0.7f); elt3::drawLed (g, r.getRight() - 16.0f, r.getY() + 121.0f, 11.0f, on ? 1.0f : 0.0f); continue;
+            }
+            const float lx = r.getCentreX(), ly = r.getBottom() - 64.0f; const bool neb = e.pedal == eltfx::pdPhaser2;
+            if (neb) { g.setFont (Font (FontOptions (8.0f, Font::bold))); g.setColour (Colour (0xffcfe2ff).withAlpha (0.8f)); g.drawText ("P  H  A  S  E  R", e.r.withTrimmedTop (155).withHeight (10), Justification::centred); }
+            elt3::drawLed (g, lx, ly, neb ? 14.0f : 13.0f, ! on ? 0.0f : neb ? 0.25f + 0.75f * s.swirl.load() : 1.0f); elt3::drawFoot (g, lx, r.getBottom() - 34.0f, 38.0f);       // dioda (MGLAWICA: w rytmie falowania) i przelacznik nozny
             if (e.pedal == eltfx::pdLimiter && on) { const float gr = shownGr; g.setColour (Colours::white); g.setFont (Font (FontOptions (10.5f, Font::bold))); g.drawText (gr < -0.3f ? eltlang::tr ("tłumi ") + String (gr, 1) + " dB" : eltlang::tr ("nie tłumi"), e.r.withTrimmedTop (H - 14).withHeight (12), Justification::centred); }
         }
     }
@@ -226,7 +233,7 @@ public:
             if (r != 1 || safe == nullptr) return; const auto nm = aw->getTextEditorContents ("n").trim(); if (nm.isEmpty()) return; safe->saveChain (nm);
         }), true);
     }
-    void applyKnobSkin() { for (int p = 0; p < eltfx::pdCount; ++p) for (int k = 0; k < eltfx::kPedals[p].nKnobs; ++k) { if (eltfx::isRetro90 (p)) continue; knob[p][k].setLookAndFeel (eltlang::pedSkinRef() == 1 ? &capCream : nullptr); knob[p][k].repaint(); } }
+    void applyKnobSkin() { for (int p = 0; p < eltfx::pdCount; ++p) for (int k = 0; k < eltfx::kPedals[p].nKnobs; ++k) { if (eltfx::isRetro90 (p) || ownBody (p)) continue; knob[p][k].setLookAndFeel (eltlang::pedSkinRef() == 1 ? &capCream : nullptr); knob[p][k].repaint(); } }
     void mouseDown (const MouseEvent& ev) override
     {
         for (const auto& e : sl)
@@ -281,6 +288,7 @@ public:
         for (int k = 0; k < 4; ++k) { const float sx = (k & 1) ? r.getRight() - 12.0f : x + 12.0f, sy = (k & 2) ? r.getBottom() - 12.0f : y + 12.0f; g.setColour (Colour (0xff3a2f18)); g.fillEllipse (sx - 4.5f, sy - 4.5f, 9.0f, 9.0f); g.setGradientFill (ColourGradient (Colour (0xffe8cf8a), sx - 3.0f, sy - 3.0f, Colour (0xff7a6228), sx + 3.0f, sy + 3.0f, false)); g.fillEllipse (sx - 3.5f, sy - 3.5f, 7.0f, 7.0f); g.setColour (Colour (0xff2a2210)); g.drawLine (sx - 2.5f, sy + 1.0f, sx + 2.5f, sy - 1.0f, 1.0f); }
         return body.getPerceivedBrightness() > 0.55f ? Colour (0xff1c1608) : Colour (0xfff4ecd0);
     }
+    static void softShadow (Graphics& g, juce::Rectangle<float> r) { for (int k = 5; k > 0; --k) { g.setColour (Colours::black.withAlpha (0.13f)); g.fillRoundedRectangle (r.translated (2.5f, 4.0f).expanded ((float) k), 10.0f + (float) k); } }
     void addPedal (int id) { s.setPlaced (id, true); s.setOn (id, true); relayout(); }
     void refresh() { pull(); relayout(); }
     static String upper (const String& t) { return eltlang::upper (t); }
@@ -324,6 +332,7 @@ private:
                 juce::Rectangle<int> b;
                 if (eltfx::isRetro90 (e.pedal)) { if (d.nKnobs == 4) b = { x + 5 + k * 30, y0 + 33, 28, 28 }; else b = { x + 9 + k * 38, y0 + 30, 34, 34 }; }
                 else if (d.nKnobs > 6) b = { x + 7 + k * 14, y0 + 48, 16, 84 };
+                else if (e.pedal == eltfx::pdMetal2) b = { x + 7 + (k % 3) * 40, y0 + 27 + (k / 3) * 42, 34, 34 };
                 else if (d.nKnobs > 4) b = { x + 4 + (k % 3) * 41, y0 + 44 + (k / 3) * 52, 38, 38 };
                 else if (d.nKnobs == 4 && ty) b = { x + 18 + (k % 2) * 56, y0 + 42 + (k / 2) * 45, 36, 36 };
                 else if (d.nKnobs == 4) b = { x + 14 + (k % 2) * 56, y0 + 46 + (k / 2) * 52, 44, 44 };
@@ -331,7 +340,7 @@ private:
                 else b = { x + 14 + k * 56, y0 + 64, 44, 44 };
                 knob[e.pedal][k].setBounds (b); knob[e.pedal][k].setVisible (true);
             }
-            if (ty) { typeBox[e.pedal].setBounds (x + 5, y0 + 132, W - 10, 20); typeBox[e.pedal].setVisible (true); }
+            if (ty) { if (e.pedal == eltfx::pdMetal2) typeBox[e.pedal].setBounds (x + 24, y0 + 137, W - 48, 18); else typeBox[e.pedal].setBounds (x + 9, y0 + 132, W - 18, 20); typeBox[e.pedal].setVisible (true); }
         }
         const int w = 2 * X0 + COLS * (W + GAP) - GAP, h = y + H + 16; if (w != getWidth() || h != getHeight()) { setSize (w, h); if (onSize) onSize(); }
         repaint();
@@ -347,10 +356,11 @@ private:
         if (! isShowing()) return; if (s.version.load() != seen) { pull(); relayout(); }
         if (host != nullptr && host->version() != hostSeen) { hostSeen = host->version(); relayout(); }
         const float gr = s.limGr.load(); if (std::abs (gr - shownGr) > 0.05f) { shownGr = gr; repaint(); }
+        if (s.on[eltfx::pdPhaser2].load() && std::abs (s.swirl.load() - shownSwirl) > 0.03f) { shownSwirl = s.swirl.load(); for (const auto& e : sl) if (e.kind == 0 && e.pedal == eltfx::pdPhaser2) repaint (e.r.getCentreX() - 16, e.r.getBottom() - 80, 32, 32); }
     }
     HostRackUI* host = nullptr; int hostSeen = -1; std::unique_ptr<FileChooser> chooser;
     CapKnobLAF capBlue { Colour (0xffa9b5e2) }, capMint { Colour (0xff80d8b4) }, capCream { Colour (0xffe9dcb4) };
-    eltfx::Settings& s; Slider knob[eltfx::pdCount][eltfx::kMaxKnobs]; ComboBox typeBox[eltfx::pdCount]; TextButton resetBtn, skinBtn, chainSave, chainDel; ComboBox chainBox; std::vector<std::pair<String, String>> chains; bool loading = false; int seen = -1, secY[2] { 0, 0 }; float shownGr = 0.0f; std::vector<Slot> sl;
+    eltfx::Settings& s; Slider knob[eltfx::pdCount][eltfx::kMaxKnobs]; ComboBox typeBox[eltfx::pdCount]; TextButton resetBtn, skinBtn, chainSave, chainDel; ComboBox chainBox; std::vector<std::pair<String, String>> chains; bool loading = false; int seen = -1, secY[2] { 0, 0 }; float shownGr = 0.0f, shownSwirl = 0.0f; elt3::Use img; std::vector<Slot> sl;
 };
 
 class PedalWindow : public DocumentWindow

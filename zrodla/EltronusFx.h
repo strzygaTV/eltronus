@@ -29,6 +29,7 @@ enum PedalId { pdComp = 0, pdOd, pdSaw, pdChorus, pdDelay, pdReverb, pdLimiter,
                pdFlanger, pdPhaser, pdTrem, pdSuperCh, pdVib, pdSpace,                                 // za wzmacniaczem
                pdDist90, pdFlang90,                                                                    // czarne kostki z lat 90. (dopisane na koncu: numery starych kostek w zapisanych projektach zostaja)
                pdWahPedal,                                                                             // kaczka nozna (1.6.14)
+               pdMetal2, pdPhaser2,                                                                    // 3.0: metalowa kostka z dwoma trybami i butikowy phaser
                pdCount };
 static const int kMaxKnobs = 8;
 struct PedalDef { const char* name; const char* hint; int nKnobs; const char* knob[kMaxKnobs]; float def[kMaxKnobs]; bool pre; juce::uint32 colour; bool onBoard; };
@@ -59,8 +60,10 @@ static const PedalDef kPedals[pdCount] = {
     { "ECHO TAŚMOWE",  "Taśmowe echo z głowicami i pogłosem sprężynowym", 4, { "Czas", "Powtórki", "Echo", "Pogłos" }, { 4.0f, 4.0f, 4.0f, 2.5f }, false, 0xff2a2f2a, false },
     { "DISTORTION PLUS", "Czarna kostka z lat 90.: totalny, brudny przester do death metalu", 3, { "Poziom", "Ton", "Dist" },   { 5.0f, 5.0f, 8.0f },    true,  0xff17171b, true },
     { "FLANGER 90",    "Czarna kostka z lat 90.: ciemny, kostkowy flanger z mocnym rezonansem", 4, { "Rezon.", "Manual", "Głębia", "Tempo" }, { 6.0f, 4.0f, 6.0f, 3.0f }, false, 0xff17171b, true },
-    { "WAH",           "Kaczka nożna: gałka Pedał to pozycja stopy (pięta – palce). W programie muzycznym parametr „Wah – pedał” można sterować pedałem ekspresji MIDI albo automatyką", 4, { "Pedał", "Zakres", "Ostrość", "Poziom" }, { 5.0f, 5.0f, 6.0f, 5.0f }, true, 0xff14306e, true } };
-static const int kNumPre = 15, kNumPost = 10;
+    { "WAH",           "Kaczka nożna: gałka Pedał to pozycja stopy (pięta – palce). W programie muzycznym parametr „Wah – pedał” można sterować pedałem ekspresji MIDI albo automatyką", 4, { "Pedał", "Zakres", "Ostrość", "Poziom" }, { 5.0f, 5.0f, 6.0f, 5.0f }, true, 0xff14306e, true },
+    { "STREFA METALU 2", "Kultowy, gęsty przester lat 90. z przestrajanym środkiem; dwa tryby: klasyczny i ciasny", 6, { "Dist", "Dół", "Góra", "Środek", "Częst.", "Poziom" }, { 6.5f, 6.0f, 5.5f, 4.0f, 4.0f, 5.0f }, true, 0xff1b2338, true },
+    { "MGŁAWICA", "Butikowy phaser stereo: ciepły, głęboki wir na 4, 6 albo 8 filtrach; lampka mruga w jego tempie", 4, { "Tempo", "Głębia", "Rezon.", "Miks" }, { 3.0f, 6.5f, 4.0f, 5.0f }, false, 0xff16245c, true } };
+static const int kNumPre = 16, kNumPost = 11;
 static bool isRetro90 (int pedal) { return pedal == pdDist90 || pedal == pdFlang90; }
 
 // Rodzaje poglosu i echa (wybierane na kostce)
@@ -79,17 +82,19 @@ static const char* const kHarmTypes[] = { "Oktawa w dół", "Kwarta w dół", "M
 static const float kHarmSemis[] = { -12.0f, -5.0f, 3.0f, 4.0f, 5.0f, 7.0f, 12.0f, 0.14f };
 static const int kNumHarmTypes = 8;
 static const char* const kSpaceTypes[] = { "1 głowica", "2 głowice", "3 głowice" };
-static int numTypes (int pedal) { return pedal == pdReverb ? kNumReverbTypes : pedal == pdDelay ? kNumDelayTypes : pedal == pdHarm ? kNumHarmTypes : pedal == pdSpace ? 3 : 0; }
+static const char* const kMetal2Types[] = { "Klasyczny", "Ciasny" };
+static const char* const kPhaser2Types[] = { "4 filtry", "6 filtrów", "8 filtrów" };
+static int numTypes (int pedal) { return pedal == pdMetal2 ? 2 : pedal == pdPhaser2 ? 3 : pedal == pdReverb ? kNumReverbTypes : pedal == pdDelay ? kNumDelayTypes : pedal == pdHarm ? kNumHarmTypes : pedal == pdSpace ? 3 : 0; }
 static const char* typeName (int pedal, int t)
 {
     t = jlimit (0, jmax (0, numTypes (pedal) - 1), t);
-    return pedal == pdReverb ? kReverbTypes[t].name : pedal == pdDelay ? kDelayTypes[t] : pedal == pdHarm ? kHarmTypes[t] : pedal == pdSpace ? kSpaceTypes[t] : "";
+    return pedal == pdReverb ? kReverbTypes[t].name : pedal == pdDelay ? kDelayTypes[t] : pedal == pdHarm ? kHarmTypes[t] : pedal == pdSpace ? kSpaceTypes[t] : pedal == pdMetal2 ? kMetal2Types[t] : pedal == pdPhaser2 ? kPhaser2Types[t] : "";
 }
 
 class Settings
 {
 public:
-    std::atomic<bool> on[pdCount], placed[pdCount]; std::atomic<float> v[pdCount][kMaxKnobs]; std::atomic<int> orderPre[kNumPre], orderPost[kNumPost], type[pdCount], version { 1 }, gen { 1 }; std::atomic<float> limGr { 0.0f };
+    std::atomic<bool> on[pdCount], placed[pdCount]; std::atomic<float> v[pdCount][kMaxKnobs]; std::atomic<int> orderPre[kNumPre], orderPost[kNumPost], type[pdCount], version { 1 }, gen { 1 }; std::atomic<float> limGr { 0.0f }, swirl { 0.0f };                 // swirl: gdzie jest teraz fala phasera MGLAWICA (0-1, do lampki)
     Settings() { resetAll(); }
     void resetAll()
     {
@@ -171,7 +176,7 @@ public:
         for (auto& b : ocF) b = {}; ocEnv = 0; ocPos = false; ocFf1 = ocFf2 = false; bdHp = {}; bdS = {}; bdLp = 0; fzHp = {}; fzS1 = fzS2 = {}; fzDc = {}; fzLp = fzLp2 = 0;
         awEnv = 0; awLp = awBp = 0; wpLp = wpBp = 0; wpPos = wpTarget; sgEnv = 0; sgG = 1; sgArmed = false; harm.clear(); hLp = 0; dSm = tpSm = -1.0f; dXf = 0;
         for (auto& d : fl) d.clear(); for (auto& d : f9) d.clear(); f9Lfo = 0; f9Lp[0] = f9Lp[1] = 0; for (auto& b : d9F) b = {}; d9S1 = d9S2 = {}; d9Dc = {}; d9Lp = d9Lp2 = 0; for (auto& d : sch) d.clear(); for (auto& d : vib) d.clear(); for (auto& d : tape) d.clear(); flLfo = phLfo = trLfo = scLfo = vbLfo = tpWow = 0; flFb[0] = flFb[1] = 0;
-        for (auto& c : phZ) for (auto& z : c) z = 0; phFb[0] = phFb[1] = 0; scLp[0] = scLp[1] = 0; tpLp[0] = tpLp[1] = 0; for (auto& b : spF) b = {};
+        for (auto& c : phZ) for (auto& z : c) z = 0; phFb[0] = phFb[1] = 0; for (auto& c : p2Z) for (auto& z : c) z = 0; p2Fb[0] = p2Fb[1] = p2Lfo = 0; p2New = true; for (auto& b : m2F) b = {}; m2S1 = m2S2 = {}; m2Dc = {}; m2Lp = 0; scLp[0] = scLp[1] = 0; tpLp[0] = tpLp[1] = 0; for (auto& b : spF) b = {};
     }
     // ---- przed wzmacniaczem (mono, czysta gitara po bramce)
     void processPre (float* x, int n, Settings& s)
@@ -198,7 +203,7 @@ public:
                     float y = sawDc.run (sawSat.run (x[i] * sawGain + (gen2 ? 0.2f : 0.0f))); for (auto& b : sawF) y = b.run (y); x[i] = y * sawLevel;
                 } }); break;
             case pdMetal: osRun (2, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
-                {   // styl MT-2: filtr przed przesterem (bez dolu, garb ~900 Hz), dwa stopnie obciecia, potem korektor: dol, przestrajany srodek, gora
+                {   // filtr przed przesterem (bez dolu, garb ~900 Hz), dwa stopnie obciecia, potem korektor: dol, przestrajany srodek, gora
                     float y = mzF[1].run (mzF[0].run (x[i])); y = mzS1.run (y * mzGain); y = mzDc.run (mzS2.run (y * 3.0f));
                     y = mzF[5].run (mzF[4].run (mzF[3].run (mzF[2].run (y)))); x[i] = y * mzLevel;
                 } }); break;
@@ -212,6 +217,12 @@ public:
                 {   // tania czarna kostka z lat 90.: garb srodka przed przesterem, dwa stopnie obciecia jeden za drugim (drugi niesymetryczny), prosty ton, przyciemniona gora
                     float y = d9F[1].run (d9F[0].run (x[i])); y = d9S1.run (y * d9Gain); y = d9F[2].run (y); y = d9Dc.run (d9S2.run (y * 6.0f + 0.25f));
                     d9Lp += d9LpA * (y - d9Lp); y = d9Lp + (y - d9Lp) * (0.4f + 1.1f * d9Tone); y = d9F[6].run (d9F[5].run (d9F[4].run (y))); x[i] = d9F[3].run (y) * d9Level;
+                } }); break;
+            case pdMetal2: osRun (5, x, n, [this] (float* x, int n) { for (int i = 0; i < n; ++i)
+                {   // kolejnosc z analizy ukladow takich kostek: waskie, mocne podbicie ok. 1 kHz przed przesterem, stopien do 252x, ktory sam sie obcina, potem diody (twardo),
+                    // zmiekczenie gory, dwa stale garby (105 Hz i 4,9 kHz), DOL i GORA, przestrajany SRODEK
+                    float y = m2F[2].run (m2F[1].run (m2F[0].run (x[i]))); m2Lp += m2LpA * (y - m2Lp); y = m2S1.run (m2Lp * m2Gain); y = m2S2.run (y * 6.0f + 0.10f); y = m2Dc.run (y);
+                    for (int k = 3; k < 10; ++k) y = m2F[k].run (y); y *= m2Level; const float ay = std::abs (y); x[i] = ay <= 2.0f ? y : (y < 0.0f ? -1.0f : 1.0f) * (2.0f + 2.0f * std::tanh ((ay - 2.0f) * 0.5f));      // wyjscie kostki tez ma swoj sufit
                 } }); break;
             case pdEq7: for (int i = 0; i < n; ++i) { float y = x[i]; for (auto& b : geF) y = b.run (y); x[i] = y * geLevel; } break;
             case pdNs: for (int i = 0; i < n; ++i)
@@ -341,6 +352,30 @@ public:
                         float y = in + phFb[c] * phRes; for (auto& z : phZ[c]) { const float o = a * y + z; z = y - a * o; y = o; } phFb[c] = std::tanh (y); ch[i] = 0.6f * (in + y * phMix);
                     }
                 } break;
+            case pdPhaser2:
+                {   // MGLAWICA: 4, 6 albo 8 filtrow wszechprzepustowych, kazdy zestrojony troche inaczej (jak czesci w recznie skladanej kostce), fala o ksztalcie "oddechu",
+                    // lekko nasycone sprzezenie; wspolczynniki liczone co 16 probek i prowadzone plynnie (malo pracy dla procesora, zero schodkow)
+                    static const float det[8] = { 1.0f, 0.82f, 1.22f, 0.93f, 1.09f, 0.72f, 1.38f, 1.0f };
+                    for (int o = 0; o < n; o += 16)
+                    {
+                        const int m = jmin (16, n - o); p2Lfo += p2Rate * isr * (float) m; if (p2Lfo >= 1.0f) p2Lfo -= 1.0f; const float im = 1.0f / (float) m;
+                        for (int c = 0; c < nch; ++c)
+                        {
+                            float ph = p2Lfo + (c == 1 ? 0.18f : 0.0f); if (ph >= 1.0f) ph -= 1.0f; const float sn = 0.5f - 0.5f * std::cos (6.2831853f * ph), sw = sn * (0.55f + 0.45f * sn); if (c == 0) p2Pos = sw;
+                            const float fc = p2Lo * std::pow (p2Span, sw); float step[8], *a = p2A[c];
+                            for (int k = 0; k < p2N; ++k) { const float t = std::tan (3.14159265f * jmin (fc * det[k], 0.4f * (float) fs) * isr), tg = (t - 1.0f) / (t + 1.0f); if (p2New) a[k] = tg; step[k] = (tg - a[k]) * im; }
+                            float* ch = (c == 0 ? l : r) + o; auto* z = p2Z[c]; float fb = p2Fb[c];
+                            for (int i = 0; i < m; ++i)
+                            {
+                                const float in = ch[i]; float y = in + p2Res * fb; for (int k = 0; k < p2N; ++k) { a[k] += step[k]; const float q = a[k] * y + z[k]; z[k] = y - a[k] * q; y = q; }
+                                fb = y / (1.0f + 0.35f * std::abs (y)); ch[i] = p2Dry * in + p2Wet * y;
+                            }
+                            p2Fb[c] = fb;
+                        }
+                        p2New = false;
+                    }
+                    s.swirl.store (p2Pos, std::memory_order_relaxed);
+                } break;
             case pdTrem: for (int i = 0; i < n; ++i)
                 {
                     trLfo += trRate * isr; if (trLfo >= 1.0f) trLfo -= 1.0f; const float sh = std::tanh (std::sin (6.2831853f * trLfo) * trK) * trKn, g = (1.0f - trDepth * (0.5f + 0.5f * sh)) * (1.0f + 0.35f * trDepth);
@@ -415,6 +450,8 @@ private:
     struct BQ { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0; float run (float x) { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
                 void peak (double sr, double f, double db, double q) { f = jmin (f, sr * 0.45); const double A = std::pow (10.0, db / 40.0), w = 6.283185307 * f / sr, al = std::sin (w) / (2.0 * q), c = std::cos (w), a0 = 1.0 + al / A;
                     b0 = (float) ((1.0 + al * A) / a0); b1 = (float) (-2.0 * c / a0); b2 = (float) ((1.0 - al * A) / a0); a1 = (float) (-2.0 * c / a0); a2 = (float) ((1.0 - al / A) / a0); }
+                void highShelf (double sr, double f, double db) { f = jmin (f, sr * 0.45); const double A = std::pow (10.0, db / 40.0), w = 6.283185307 * f / sr, al = std::sin (w) / 1.414, c = std::cos (w), q = 2.0 * std::sqrt (A) * al, a0 = (A + 1) - (A - 1) * c + q;
+                    b0 = (float) (A * ((A + 1) + (A - 1) * c + q) / a0); b1 = (float) (-2 * A * ((A - 1) + (A + 1) * c) / a0); b2 = (float) (A * ((A + 1) + (A - 1) * c - q) / a0); a1 = (float) (2 * ((A - 1) - (A + 1) * c) / a0); a2 = (float) (((A + 1) - (A - 1) * c - q) / a0); }
                 void lowPass (double sr, double f) { const double w = 6.283185307 * jmin (f, sr * 0.45) / sr, al = std::sin (w) / 1.414, c = std::cos (w), a0 = 1.0 + al;
                     b0 = (float) ((1.0 - c) / 2.0 / a0); b1 = (float) ((1.0 - c) / a0); b2 = b0; a1 = (float) (-2.0 * c / a0); a2 = (float) ((1.0 - al) / a0); }
                 void highPass (double sr, double f) { const double w = 6.283185307 * jmin (f, sr * 0.45) / sr, al = std::sin (w) / 1.414, c = std::cos (w), a0 = 1.0 + al;
@@ -489,11 +526,20 @@ private:
         mzF[0].highPass (fsD, 95.0); mzF[1].peak (fsD, 900.0, 9.0, 0.7); mzGain = 5.0f * std::pow (40.0f, V (pdMetal, 0) * 0.1f);
         mzF[2].peak (fsD, 105.0, (V (pdMetal, 1) - 5.0f) * 3.0, 0.8); mzF[3].peak (fsD, 200.0 * std::pow (25.0, V (pdMetal, 3) * 0.1), (V (pdMetal, 2) - 5.0f) * 3.0, 1.0); mzF[4].peak (fsD, 5000.0, (V (pdMetal, 4) - 5.0f) * 3.0, 0.6); mzF[5].lowPass (fsD, 9000.0);
         mzLevel = dB ((V (pdMetal, 5) - 5.0f) * 3.0f - 15.0f);
+        // strefa metalu 2
+        { const bool tightM = s.type[pdMetal2].load() == 1; const double hpF = tightM ? 170.0 : 106.0;
+          m2F[0].highPass (fsD, hpF); m2F[1].peak (fsD, 1000.0, tightM ? 14.0 : 18.0, tightM ? 0.8 : 1.0); m2F[2].highPass (fsD, tightM ? 90.0 : 48.0); m2LpA = lpA (tightM ? 5200.0f : 7200.0f, srD);
+          m2Gain = 0.45f * std::pow (126.0f, V (pdMetal2, 0) * 0.1f); m2F[3].highShelf (fsD, 1700.0, tightM ? -7.0 : -9.0); m2F[4].peak (fsD, 105.0, tightM ? 6.0 : 8.0, 1.3); m2F[5].peak (fsD, 4900.0, tightM ? 6.0 : 9.0, 1.6);
+          m2F[6].peak (fsD, 105.0, (V (pdMetal2, 1) - 5.0f) * 3.0, 0.7); m2F[7].highShelf (fsD, 3200.0, (V (pdMetal2, 2) - 5.0f) * 3.0); m2F[8].peak (fsD, 240.0 * std::pow (19.6, V (pdMetal2, 4) * 0.1), (V (pdMetal2, 3) - 5.0f) * 3.0, 0.9);
+          m2F[9].lowPass (fsD, tightM ? 6800.0 : 9500.0); m2Level = dB ((V (pdMetal2, 5) - 5.0f) * 3.0f - 12.5f); }
+        // butikowy phaser
+        { const int nf = 4 + 2 * jlimit (0, 2, s.type[pdPhaser2].load()); if (nf != p2N) { p2N = nf; for (auto& c : p2Z) for (auto& z : c) z = 0; p2New = true; } p2Rate = 0.04f * std::pow (150.0f, V (pdPhaser2, 0) * 0.1f); p2Lo = 190.0f; p2Span = 1.3f * std::pow (13.0f, V (pdPhaser2, 1) * 0.1f);
+          p2Res = 0.082f * V (pdPhaser2, 2); const float mx = 0.1f * V (pdPhaser2, 3); p2Dry = std::cos (1.5707963f * mx); p2Wet = std::sin (1.5707963f * mx); }                     // Miks w polowie = najglebsze dolki, na maksa = samo plywanie wysokosci (vibe)
         // distortion, blues, fuzz
         dsHp.highPass (fsD, 70.0); dsGain = 3.0f * std::pow (30.0f, V (pdDist, 0) * 0.1f); dsLpA = lpA (900.0f, srD); dsLpB = lpA (1500.0f, srD); dsTone = 0.1f * V (pdDist, 1); dsLevel = dB ((V (pdDist, 2) - 5.0f) * 3.0f - 9.0f);
         bdHp.highPass (fs, 40.0); bdGain = std::pow (25.0f, V (pdBlues, 0) * 0.1f); bdLpA = lpA (1200.0f * std::pow (6.0f, V (pdBlues, 1) * 0.1f), sr); bdLevel = dB ((V (pdBlues, 2) - 5.0f) * 3.0f - 3.0f);
         fzHp.highPass (fsD, 35.0); fzGain = 20.0f * std::pow (20.0f, V (pdFuzz, 0) * 0.1f); fzLpA = lpA (420.0f, srD); fzLpB = lpA (1800.0f, srD); fzTone = 0.1f * V (pdFuzz, 1); fzLevel = dB ((V (pdFuzz, 2) - 5.0f) * 3.0f - 17.0f);
-        { const float r = std::exp (-0.000500125f * 48000.0f / srD); for (auto* d : { &odDc, &sawDc, &mzDc, &dsDc, &fzDc, &d9Dc }) d->r = r; }
+        { const float r = std::exp (-0.000500125f * 48000.0f / srD); for (auto* d : { &odDc, &sawDc, &mzDc, &dsDc, &fzDc, &d9Dc, &m2Dc }) d->r = r; }
         // korektor 7 pasm
         { const double f[7] = { 100, 200, 400, 800, 1600, 3200, 6400 }; for (int i = 0; i < 7; ++i) geF[i].peak (fs, f[i], (V (pdEq7, i) - 5.0f) * 3.0, 1.4); geLevel = dB ((V (pdEq7, 7) - 5.0f) * 3.0f); }
         // tlumik szumow
@@ -547,6 +593,7 @@ private:
     float hRatio = 1, hMix = 1, hLevel = 1, hLp = 0, hLpA = 0.5f;
     BQ d9F[7]; Sat d9S1, d9S2; Dc d9Dc; DL f9[2]; float d9Gain = 50, d9Lp = 0, d9Lp2 = 0, d9LpA = 0.1f, d9LpB = 0.2f, d9Tone = 0.5f, d9Level = 0.3f, f9Lfo = 0, f9Base = 0.002f, f9Depth = 0.002f, f9Rate = 0.3f, f9Res = 0.5f, f9LpA = 0.5f, f9Lp[2] {};
     float flLfo = 0, flBase = 0.002f, flDepth = 0.002f, flRate = 0.3f, flRes = 0.5f, flFb[2] {}, phLfo = 0, phRate = 0.5f, phSpan = 10, phMix = 1, phRes = 0.3f, phZ[2][4] {}, phFb[2] {};
+    BQ m2F[10]; Sat m2S1, m2S2; Dc m2Dc; float m2Lp = 0, m2LpA = 0.1f, m2Gain = 20, m2Level = 0.2f; float p2Z[2][8] {}, p2A[2][8] {}, p2Fb[2] {}, p2Lfo = 0, p2Pos = 0, p2Rate = 0.3f, p2Lo = 190, p2Span = 8, p2Res = 0.3f, p2Dry = 0.7f, p2Wet = 0.7f; int p2N = 4; bool p2New = true;
     float trLfo = 0, trRate = 5, trDepth = 0.6f, trK = 1, trKn = 1.3f, scLfo = 0, scRate = 0.6f, scDepth = 0.002f, scLp[2] {}, scLpA = 0.5f, scMix = 0.5f, vbLfo = 0, vbRate = 5, vbDepth = 0.001f;
     Dc odDc; bool gen2 = false; float odLp2 = 0, odLpB = 0.1f, dsCx = 0, dsCy = 0, dsCr = 0.99f;
     float tpWow = 0, tpTime = 0.17f, tpFb = 0.4f, tpMix = 0.3f, tpRev = 0.07f, tpLp[2] {}, tpLpA = 0.3f;

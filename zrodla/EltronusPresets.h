@@ -64,11 +64,14 @@ static const Preset kPresets[] = {
     { "STONER – riff, ciasno i soczyście", 2, 7.5f, 6.5f, 6.0f, 5.5f, 5.0f, 4.4f, 2.5f, 3.5f, 0, 2, 1, 3.0f, 5.0f, 1.5f, 6.5f, 2.5f, 7.5f, 0 },
     { "STONER – solo, pełne i śpiewne", 1, 7.5f, 5.0f, 7.0f, 5.5f, 4.5f, 5.1f, 1.0f, 1.5f, 6, 3, 2, 4.0f, 5.0f, 2.0f, 5.5f, 1.5f, 7.5f, 0 },
     // ---- STAY BRUTAL: najgrubsze brzmienie - ciemny, grobowy walec + uderzenie i czytelnosc NOKAUT-ow, wlasna kolumna
-    { "STAY BRUTAL – najgrubsza rzeźnia", 3, 8.8f, 7.5f, 5.0f, 5.5f, 5.0f, 4.4f, 4.0f, 5.5f, 11, 1, 3, 4.5f, 5.0f, 1.5f, 8.5f, 2.5f, 6.5f, 2 } };
+    { "STAY BRUTAL – najgrubsza rzeźnia", 3, 8.8f, 7.5f, 5.0f, 5.5f, 5.0f, 4.4f, 4.0f, 5.5f, 11, 1, 3, 4.5f, 5.0f, 1.5f, 8.5f, 2.5f, 6.5f, 2 },
+    // ---- SOCZYSTY ZESTAW (3.0): glowa + kolumna 4x12 z jednego kompletu, od razu gotowe do grania
+    { "SOCZYSTY ZESTAW – gruby, mięsisty riff", 7, 7.0f, 6.0f, 6.0f, 5.5f, 5.0f, 3.75f, 2.5f, 3.0f, 12, 1, 2, 4.0f, 4.5f, 1.0f, 6.0f, 2.0f, 7.5f, 0 } };
 static const int kNumPresets = (int) (sizeof (kPresets) / sizeof (kPresets[0]));
-static const int kNumClassicPresets = 19;
+static const int kNumClassicPresets = 19, kStayBrutal = 47, kJuicy = 48;
+static const int kNumPresets26 = 48;                                                           // ile bylo brzmien gitarowych do wersji 2.6.1 (za nimi stoja basowe; projekt sprzed 3.0 ma stare numery)
 // Poprawka glosnosci (dB) przy nowym modelowaniu, zmierzona (EltronusPomiary --modelowanie): brzmienie ma byc tak glosne, jak przy klasycznym (kilka najostrzej bijacych do ok. 1,5 dB ciszej, zeby szczyty nie przesterowaly wyjscia; Eltronus 4,2 dB i czysty 1,7 dB ciszej, bo przekraczaly 0 dBFS).
-static const float kNewGenTrim[] = { 0.2f, -0.2f, -0.2f, -2.9f, -1.7f, -5.3f, 0.0f, -0.2f, -0.1f, 2.0f, 0.3f, 0.4f, -0.1f, -0.1f, -0.1f, -0.5f, -1.7f, -2.5f, 1.9f, -1.0f, -0.8f, -0.5f, -0.1f, -0.8f, 0.1f, -0.4f, -1.2f, -0.9f, -0.4f, 0.3f, -0.4f, -0.8f, 0.9f, 0.0f, -0.5f, -0.1f, -0.8f, 0.7f, 1.2f, -0.6f, -0.6f, 0.6f, -0.4f, -0.1f, -0.0f, -0.4f, 1.5f, -0.8f };
+static const float kNewGenTrim[] = { 0.2f, -0.2f, -0.2f, -2.9f, -1.7f, -5.3f, 0.0f, -0.2f, -0.1f, 2.0f, 0.3f, 0.4f, -0.1f, -0.1f, -0.1f, -0.5f, -1.7f, -2.5f, 1.9f, -1.0f, -0.8f, -0.5f, -0.1f, -0.8f, 0.1f, -0.4f, -1.2f, -0.9f, -0.4f, 0.3f, -0.4f, -0.8f, 0.9f, 0.0f, -0.5f, -0.1f, -0.8f, 0.7f, 1.2f, -0.6f, -0.6f, 0.6f, -0.4f, -0.1f, -0.0f, -0.4f, 1.5f, -0.8f, 0.0f };
 static_assert (sizeof (kNewGenTrim) / sizeof (float) == sizeof (kPresets) / sizeof (kPresets[0]), "kazde brzmienie musi miec swoja poprawke");
 static float presetLevel (int i, int gen) { const float v = kPresets[i].level + (gen != 0 ? kNewGenTrim[i] / 3.0f : 0.0f); return v < 0.0f ? 0.0f : v > 10.0f ? 10.0f : v; }      // galka POZIOM: 1 = 3 dB
 } // namespace elt

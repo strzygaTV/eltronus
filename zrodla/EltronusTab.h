@@ -69,10 +69,11 @@ inline bool splitTabLine (const String& line, String& label, String& body)
 inline double findBpm (const String& text)
 {
     const auto low = text.toLowerCase(); int p = low.indexOf ("bpm");
-    if (p > 0) { int e = p - 1; while (e > 0 && low[e] == ' ') --e; int b = e; while (b > 0 && CharacterFunctions::isDigit (low[b - 1])) --b; const int v = low.substring (b, e + 1).getIntValue(); if (v >= 30 && v <= 400) return v; }
+    if (p > 0) { const String w = low.substring (jmax (0, p - 64), p); int e = w.length() - 1; while (e > 0 && w[e] == ' ') --e; int b = e; while (b > 0 && CharacterFunctions::isDigit (w[b - 1])) --b; const int v = w.substring (b, e + 1).getIntValue(); if (v >= 30 && v <= 400) return v; }
     p = low.indexOf ("tempo"); if (p >= 0) { auto r = low.substring (p + 5).trimCharactersAtStart (" :=").getIntValue(); if (r >= 30 && r <= 400) return r; }
     return 0.0;
 }
+static constexpr size_t kMaxTabNotes = 400000;                                // jak w plikach Guitar Pro
 inline std::shared_ptr<Song> parseAsciiTab (const String& text, String& err)
 {
     auto song = std::make_shared<Song>(); Track tr; tr.name = "Gitara"; auto lines = StringArray::fromLines (text);
@@ -85,32 +86,33 @@ inline std::shared_ptr<Song> parseAsciiTab (const String& text, String& err)
         const int cnt = labs.size(); if (cnt < 4 || cnt > 8) continue;
         if (blocks == 0) { nStr = cnt; for (int k = cnt - 1; k >= 0; --k) labels.add (labs[k]); }
         if (cnt != nStr) continue; ++blocks;
-        int maxLen = 0; std::vector<String> rows;
+        int maxLen = 0; std::vector<std::vector<juce_wchar>> rows;                 // znaki w tablicy: String[c] liczy od poczatku, dluga linia zawieszala okno
         for (int k = 0; k < cnt; ++k)
         {
-            const String raw = bodies[k]; String clean; int c = 0;
-            for (auto ch : raw) { if (ch == '|' || ch == ':') { if (k == 0 && c > 0) barCols.push_back (colBase + c); continue; } clean << String::charToString (ch); ++c; }
-            rows.push_back (clean); maxLen = jmax (maxLen, clean.length());
+            const String raw = bodies[k]; std::vector<juce_wchar> clean; int c = 0;
+            for (auto ch : raw) { if (ch == '|' || ch == ':') { if (k == 0 && c > 0) barCols.push_back (colBase + c); continue; } clean.push_back (ch); ++c; }
+            maxLen = jmax (maxLen, (int) clean.size()); rows.push_back (std::move (clean));
         }
         for (int k = 0; k < cnt; ++k)
         {
-            const int str = cnt - 1 - k; const String& r = rows[(size_t) k]; bool hadNote = false;
-            for (int c = 0; c < r.length(); ++c)
+            const int str = cnt - 1 - k; const auto& r = rows[(size_t) k]; const int len = (int) r.size(); bool hadNote = false;
+            auto num = [&r] (int a, int b) { int v = 0; for (int q = a; q < b; ++q) { if (! CharacterFunctions::isDigit (r[(size_t) q])) break; v = v * 10 + (int) (r[(size_t) q] - '0'); } return v; };
+            for (int c = 0; c < len && evs.size() < kMaxTabNotes; ++c)
             {
-                const juce_wchar ch = r[c];
+                const juce_wchar ch = r[(size_t) c];
                 if (CharacterFunctions::isDigit (ch))
                 {
-                    int e = c; while (e + 1 < r.length() && CharacterFunctions::isDigit (r[e + 1]) && e - c < 1) ++e;
-                    const int fret = jlimit (0, 36, r.substring (c, e + 1).getIntValue()); int tech = 0; float bend = 0.0f;
-                    const bool harm = c > 0 && r[c - 1] == '<';
+                    int e = c; while (e + 1 < len && CharacterFunctions::isDigit (r[(size_t) e + 1]) && e - c < 1) ++e;
+                    const int fret = jlimit (0, 36, num (c, e + 1)); int tech = 0; float bend = 0.0f;
+                    const bool harm = c > 0 && r[(size_t) c - 1] == '<';
                     if (harm) tech |= tHarm;
-                    if (c > 0) { const juce_wchar pc = r[c - 1]; if (pc == 'h' || pc == 'H') tech |= tHammer; else if (pc == 'p' || pc == 'P') tech |= tPull; else if (pc == '/' || pc == 's') tech |= tSlideUp; else if (pc == '\\') tech |= tSlideDown; }
-                    if (e + 1 < r.length() && r[e + 1] == 'b')
+                    if (c > 0) { const juce_wchar pc = r[(size_t) c - 1]; if (pc == 'h' || pc == 'H') tech |= tHammer; else if (pc == 'p' || pc == 'P') tech |= tPull; else if (pc == '/' || pc == 's') tech |= tSlideUp; else if (pc == '\\') tech |= tSlideDown; }
+                    if (e + 1 < len && r[(size_t) e + 1] == 'b')
                     {
-                        tech |= tBend; int e2 = e + 1; while (e2 + 1 < r.length() && CharacterFunctions::isDigit (r[e2 + 1]) && e2 - e < 2) ++e2;
-                        bend = e2 > e + 1 ? (float) (r.substring (e + 2, e2 + 1).getIntValue() - fret) : 2.0f; if (bend <= 0.0f || bend > 4.0f) bend = 2.0f; e = e2;
+                        tech |= tBend; int e2 = e + 1; while (e2 + 1 < len && CharacterFunctions::isDigit (r[(size_t) e2 + 1]) && e2 - e < 2) ++e2;
+                        bend = e2 > e + 1 ? (float) (num (e + 2, e2 + 1) - fret) : 2.0f; if (bend <= 0.0f || bend > 4.0f) bend = 2.0f; e = e2;
                     }
-                    if (e + 1 < r.length() && r[e + 1] == '~') tech |= tVibrato;
+                    if (e + 1 < len && r[(size_t) e + 1] == '~') tech |= tVibrato;
                     if ((tech & tLegato) != 0 && ! hadNote) tech &= ~tLegato;
                     evs.push_back ({ colBase + (harm ? c - 1 : c), str, fret, tech, bend }); hadNote = true; c = e;
                 }
@@ -121,10 +123,10 @@ inline std::shared_ptr<Song> parseAsciiTab (const String& text, String& err)
         for (int up = 1; up <= 2; ++up)
         {
             const int pl = li - cnt - up; if (pl < 0) break; const String l0 = lines[pl]; if (! (l0.containsIgnoreCase ("P.M") || l0.containsIgnoreCase ("PM"))) continue;
-            const String first = lines[li - cnt]; const int off = first.indexOf (first.trim()) + first.trim().indexOfAnyOf ("|:") + 1; int a = -1;
-            for (int c = 0; c <= l0.length(); ++c)
+            const String first = lines[li - cnt]; const int off = first.indexOf (first.trim()) + first.trim().indexOfAnyOf ("|:") + 1; int a = -1; std::vector<juce_wchar> lc; for (auto w : l0) lc.push_back (w); const String marks ("PpMm.-_|");
+            for (int c = 0; c <= (int) lc.size(); ++c)
             {
-                const bool mark = c < l0.length() && String ("PpMm.-_|").containsChar (l0[c]);
+                const bool mark = c < (int) lc.size() && marks.containsChar (lc[(size_t) c]);
                 if (mark && a < 0) a = c; else if (! mark && a >= 0) { pm.push_back ({ colBase + jmax (0, a - off), colBase + jmax (0, c - off) }); a = -1; }
             }
             break;
@@ -143,7 +145,7 @@ inline std::shared_ptr<Song> parseAsciiTab (const String& text, String& err)
     if (barCols.size() >= 2) { std::vector<int> d; for (size_t i = 1; i < barCols.size(); ++i) { const int w = barCols[i] - barCols[i - 1]; if (w >= 8) d.push_back (w); } if (! d.empty()) { std::sort (d.begin(), d.end()); const int w = d[d.size() / 2]; unit = jmax (1, (int) std::lround (w / 16.0)); if (std::abs (w - unit * 16) > 3) unit = 0; } }
     if (unit <= 0) { std::vector<int> cs; for (auto& e : evs) if (cs.empty() || cs.back() != e.col) cs.push_back (e.col); int mn = 1000; for (size_t i = 1; i < cs.size(); ++i) mn = jmin (mn, cs[i] - cs[i - 1]); unit = mn >= 1000 ? 2 : jlimit (1, 4, mn); }
     const double perChar = 0.25 / unit; const int col0 = barCols.empty() ? evs.front().col : jmin (evs.front().col, barCols.front() >= 0 ? 0 : 0);
-    tr.open = tuningNotes (guessTuning (labels));
+    tr.open = tuningNotes (guessTuning (labels)); std::sort (pm.begin(), pm.end()); size_t pmI = 0; int pmEnd = -1;          // zakresy P.M. po kolei, razem z dzwiekami
     for (size_t i = 0; i < evs.size(); ++i)
     {
         const auto& e = evs[i]; Note n; n.b0 = (e.col - col0) * perChar;
@@ -151,7 +153,8 @@ inline std::shared_ptr<Song> parseAsciiTab (const String& text, String& err)
         n.b1 = nextCol >= 0 ? (nextCol - col0) * perChar : n.b0 + 1.0; n.b1 = jmin (n.b1, n.b0 + 4.0);
         if (nextCol < 0 && ! barCols.empty()) { const double endB = (barCols.back() - col0) * perChar; if (endB > n.b0 + 0.05) n.b1 = jmin (n.b1, endB); }
         n.str = e.str; n.fret = e.fret; n.tech = e.tech; n.bend = e.bend;
-        for (auto& sp : pm) if (e.col >= sp.first && e.col < sp.second) n.tech |= tPM;
+        while (pmI < pm.size() && pm[pmI].first <= e.col) pmEnd = jmax (pmEnd, pm[pmI++].second);
+        if (e.col < pmEnd) n.tech |= tPM;
         tr.notes.push_back (n);
     }
     for (auto c : barCols) { const double b = (c - col0) * perChar; if (b > 0.01 && (song->bars.empty() || b - song->bars.back() > 0.5)) song->bars.push_back (b); }

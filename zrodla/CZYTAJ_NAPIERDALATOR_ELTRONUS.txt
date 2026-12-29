@@ -1,4 +1,4 @@
-NAPIERDALATOR - Eltronus   (wersja 2.6.1)
+NAPIERDALATOR - Eltronus   (wersja 3.0)
 by Ron Cyanide / FEKALIA DIABŁA - bezplatny, otwarty kod: GNU GPL v3 + warunki dodatkowe (LICENSE, LICENCJA_WARUNKI_DODATKOWE.txt)
 
 Samodzielny wzmacniacz gitarowy jako:
@@ -86,7 +86,7 @@ UCZCIWIE
 PLIKI
   EltronusDSP.h       - silnik dzwieku (wzmacniacz + kolumna/mikrofony)
   EltronusPresets.h   - 41 gotowych brzmien
-  EltronusSkin.h      - wyglad;  EltronusGfx.h - wbudowana grafika (tlo i galka, plik generowany)
+  EltronusSkin.h      - wyglad;  EltronusSkin3.h - skorka analogowa 3.0;  EltronusGfx3.h - jej obrazki (plik generowany: dystrybucja/render3d)
   EltronusEQ.h        - okno korektora i analizatora widma
   EltronusTuner.h     - stroik
   EltronusGate.h      - okno bramki szumow (wspolne z programem)

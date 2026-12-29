@@ -6,6 +6,7 @@
 // jako stare kodowanie Windows (cp1250 - polskie litery w starych plikach .txt).
 #pragma once
 #include <juce_core/juce_core.h>
+#include <vector>
 
 namespace elttext
 {
@@ -40,10 +41,10 @@ inline String fromBytes (const void* data, size_t n)
 {
     const auto* b = static_cast<const uint8*> (data); if (b == nullptr || n == 0) return {};
     n = jmin (n, (size_t) 64 * 1024 * 1024);
-    String out;
+    std::vector<juce_wchar> out; auto make = [&out] { out.push_back (0); return String (CharPointer_UTF32 (out.data())); };   // String += znak liczy dlugosc od nowa: przy duzym pliku trwalo to minuty
     if (n >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF)))             // UTF-16 z BOM
     {
-        const bool le = b[0] == 0xFF; out.preallocateBytes (n * 2);
+        const bool le = b[0] == 0xFF; out.reserve (n / 2 + 1);
         for (size_t i = 2; i + 1 < n; i += 2)
         {
             juce_wchar u = le ? (juce_wchar) (b[i] | (b[i + 1] << 8)) : (juce_wchar) ((b[i] << 8) | b[i + 1]);
@@ -53,16 +54,16 @@ inline String fromBytes (const void* data, size_t n)
                 if (u2 >= 0xDC00 && u2 < 0xE000) { u = 0x10000 + ((u - 0xD800) << 10) + (u2 - 0xDC00); i += 2; } else u = 0xFFFD;
             }
             else if (u >= 0xD800 && u < 0xE000) u = 0xFFFD;
-            if (u == 0) break; out += String::charToString (u);
+            if (u == 0) break; out.push_back (u);
         }
-        return out;
+        return make();
     }
     size_t s = 0; if (n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF) s = 3;          // UTF-8 z BOM
     size_t len = 0; while (s + len < n && b[s + len] != 0) ++len;                               // do pierwszego zera
     const char* p = reinterpret_cast<const char*> (b + s);
     if (strictUtf8 (b + s, len)) return String::fromUTF8 (p, (int) len);
-    out.preallocateBytes (len * 2); for (size_t i = 0; i < len; ++i) out += String::charToString (cp1250 (b[s + i]));
-    return out;
+    out.reserve (len + 1); for (size_t i = 0; i < len; ++i) out.push_back ((juce_wchar) cp1250 (b[s + i]));
+    return make();
 }
 inline String fromBlock (const MemoryBlock& m) { return fromBytes (m.getData(), m.getSize()); }
 inline String fromFile (const File& f) { MemoryBlock m; if (! f.loadFileAsData (m)) return {}; return fromBlock (m); }

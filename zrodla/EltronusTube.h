@@ -47,7 +47,8 @@ struct Voice
     double lp, makeup;                                                        // transformator, wyrownanie glosnosci wzgledem modelowania klasycznego (dB)
     bool solid;                                                               // tranzystorowy: symetryczny, twardszy, bez siadania
 };
-static const Voice kVoices[7] = {
+static const int kNumVoices = 8;
+static const Voice kVoices[kNumVoices] = {
     // Czysty
     { 2, { { 15, 90, 14000, 0.22 }, { 9, 40, 14000, 0.16 }, {}, {} },                      1800, 4.0, 480, -3.5, 0.6, 0.9, 0.25, 5.0, 4.0, 12000, -1.7, false },
     // Przester klasyczny
@@ -61,7 +62,10 @@ static const Voice kVoices[7] = {
     // Eltronus (Unitros, tranzystorowy)
     { 1, { { 14, 25, 20000, 0.0 }, {}, {}, {} },                                             1800, 2.5, 500, -1.5, 0.6, 1.5, 0.08, 3.0, 1.5, 13500, 3.6, true },
     // NOKAUT
-    { 3, { { 21, 280, 9500, 0.25 }, { 18, 170, 10000, 0.30 }, { 14, 40, 10500, 0.18 }, {} }, 1900, 4.0, 470, -3.5, 0.6, 1.4, 0.24, 7.0, 4.0, 9500, 0.0, false } };
+    { 3, { { 21, 280, 9500, 0.25 }, { 18, 170, 10000, 0.30 }, { 14, 40, 10500, 0.18 }, {} }, 1900, 4.0, 470, -3.5, 0.6, 1.4, 0.24, 7.0, 4.0, 9500, 0.0, false },
+    // SOCZYSTY (3.0): brytyjska glowa z grubym srodkiem - dol wchodzi w przester prawie caly (luzno, "tlusto"), malo ostrej gory przed przesterem,
+    // dolny srodek uniesiony zamiast zapadnietego, miekki zasilacz (ugina sie pod uderzeniem i oddycha)
+    { 3, { { 21, 125, 8000, 0.33 }, { 17, 90, 8500, 0.31 }, { 12, 35, 9500, 0.24 }, {} }, 1500, 2.5, 430, 1.0, 0.55, 1.6, 0.42, 5.5, 2.5, 8800, -2.6, false } };
 
 // tanh: przyblizenie wymierne (blad ponizej 0,0002), kilka razy szybsze od std::tanh
 inline double sat (double x)
@@ -84,7 +88,7 @@ public:
     // galki 0-10; wolane przy zmianie ustawien (watek audio, bez przydzialu pamieci)
     void set (int mdl, double b, double m, double t, double p, double midHz)
     {
-        if (mdl < 0) mdl = 0; if (mdl > 6) mdl = 6; if (mdl != model) { model = mdl; reset(); }
+        if (mdl < 0) mdl = 0; if (mdl >= kNumVoices) mdl = kNumVoices - 1; if (mdl != model) { model = mdl; reset(); }
         const Voice& v = kVoices[model]; const double w = 6.283185307179586 / sr;
         for (int i = 0; i < v.n; ++i)
         {

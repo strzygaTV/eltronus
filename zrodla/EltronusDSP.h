@@ -77,7 +77,7 @@ struct RateBiquad
 static int rateDiv (double sr) { return sr <= 50000.0 ? 1 : (sr <= 100000.0 ? 2 : 4); }            // 88,2/96 kHz -> 2, 176,4/192 kHz -> 4
 
 struct AmpModel { const char* name; int stages; float baseGain, bias, midDb, midHz; bool boost; };
-static const int kNumModels = 7;
+static const int kNumModels = 8;
 static const AmpModel kAmpModels[kNumModels] = {
     { "Czysty",              1,  3.0f, 1.00f,  0.0f, 500.0f, false },
     { "Przester klasyczny",  2,  7.0f, 0.88f,  1.0f, 700.0f, false },
@@ -85,7 +85,8 @@ static const AmpModel kAmpModels[kNumModels] = {
     { "Brutal Death",        4, 20.0f, 0.75f, -3.0f, 500.0f, true  },
     { "Buzzsaw (szwedzka piła)", 3, 18.0f, 0.70f, -4.0f, 650.0f, false },
     { "Eltronus (Unitros, tranzystorowy)", 1, 2.5f, 1.00f, 1.0f, 1500.0f, false },
-    { "NOKAUT (death, ciasny i mięsisty)", 3, 16.0f, 0.78f, -1.5f, 750.0f, true } };
+    { "NOKAUT (death, ciasny i mięsisty)", 3, 16.0f, 0.78f, -1.5f, 750.0f, true },
+    { "SOCZYSTY (brytyjska lampa, gruby środek)", 3, 13.5f, 0.74f, 2.0f, 480.0f, false } };
 
 //==============================================================================
 // Kolumny. 0-7 klasyczne, 8-10 kolumny deathmetalowe.
@@ -115,7 +116,10 @@ static const std::vector<CabDef>& cabDefs()
         // --- STAY BRUTAL: ciemna 4x12 + uderzenie zamknietej death 4x12 + ciasny dol kolumny oversized ---
         { "STAY BRUTAL 4x12 (najgrubsza, rzeźnia)", 4, 96.0, { { fHP, 64, 0, 1.0 }, { fHP, 64, 0, 0.6 }, { fPk, 96, 5.5, 1.5 }, { fPk, 190, 2.0, 0.9 }, { fPk, 430, -3.0, 0.9 }, { fPk, 850, 1.5, 1.0 },
                                                                { fPk, 1500, 1.5, 1.4 }, { fPk, 2500, 4.5, 1.5 }, { fPk, 3400, -1.5, 4.0 }, { fPk, 4300, 2.5, 2.2 }, { fPk, 6500, -6, 3.0 },
-                                                               { fLP, 5600, 0, 0.8 }, { fLP, 7500, 0, 0.6 }, { fLP, 11000, 0, .707 } } } };
+                                                               { fLP, 5600, 0, 0.8 }, { fLP, 7500, 0, 0.6 }, { fLP, 11000, 0, .707 } } },
+        // --- SOCZYSTA (3.0): ciezka, zamknieta skrzynia z grubej sklejki - pelny dolny srodek, malo zapadniecia, gladka gora ---
+        { "SOCZYSTA 4x12 (gruba sklejka, mięsisty środek)", 4, 102.0, { { fHP, 68, 0, 0.8 }, { fPk, 102, 4.5, 1.2 }, { fPk, 230, 2.5, 0.8 }, { fPk, 520, -1.0, 1.0 }, { fPk, 850, 1.0, 1.0 },
+                                                                        { fPk, 2200, 3.5, 1.3 }, { fPk, 3800, 1.0, 2.0 }, { fLP, 5200, 0, 0.8 }, { fLP, 6800, 0, 0.6 }, { fLP, 11000, 0, .707 } } } };
     return d;
 }
 
@@ -138,8 +142,18 @@ struct CabSettings
     int cab = 8, mic1 = 1, mic2 = 2; float mix = 3.5f, pos = 5.0f, dist = 0.0f, thump = 5.0f;
     int gen = 1;                                     // modelowanie: 0 = klasyczne (do 2.4.0), 1 = nowe (rezonans skrzyni, podzialy membrany, strome opadanie gory)
     int mics = 1;                                    // ktore mikrofony stoja: bity 0-3 = glosniki (lewy gorny, prawy gorny, lewy dolny, prawy dolny), bit 4 = srodek paczki miedzy glosnikami
+    // Mikrofony przesuniete reka (3.0): odchylka od galek POZYCJA i ODLEGLOSC, osobno dla kazdego miejsca; drugi mikrofon z pary moze stac gdzie indziej niz pierwszy.
+    // Same zera = wszystko tak, jak pokazuja galki.
+    float dx[5] {}, dd[5] {}, dx2 = 0.0f, dd2 = 0.0f; int left = 0;                 // left: bity miejsc, w ktorych mikrofon stoi po lewej stronie srodka membrany
+    bool moved() const { for (int i = 0; i < 5; ++i) if (dx[i] != 0.0f || dd[i] != 0.0f) return true; return dx2 != 0.0f || dd2 != 0.0f || left != 0; }
+    CabSettings at (int slot, bool second = false) const                             // ustawienia widziane z jednego miejsca
+    {
+        CabSettings c = *this; c.pos = jlimit (0.0f, 10.0f, pos + dx[slot] + (second ? dx2 : 0.0f)); c.dist = jlimit (0.0f, 10.0f, dist + dd[slot] + (second ? dd2 : 0.0f)); c.left = (left >> slot) & 1;
+        for (int i = 0; i < 5; ++i) c.dx[i] = c.dd[i] = 0.0f; c.dx2 = c.dd2 = 0.0f; return c;
+    }
     bool operator== (const CabSettings& o) const
-    { return cab == o.cab && mic1 == o.mic1 && mic2 == o.mic2 && mix == o.mix && pos == o.pos && dist == o.dist && thump == o.thump && mics == o.mics && gen == o.gen; }
+    { for (int i = 0; i < 5; ++i) if (dx[i] != o.dx[i] || dd[i] != o.dd[i]) return false; if (dx2 != o.dx2 || dd2 != o.dd2 || left != o.left) return false;
+      return cab == o.cab && mic1 == o.mic1 && mic2 == o.mic2 && mix == o.mix && pos == o.pos && dist == o.dist && thump == o.thump && mics == o.mics && gen == o.gen; }
     bool operator!= (const CabSettings& o) const { return ! (*this == o); }
 };
 
@@ -171,7 +185,7 @@ static double micMag (int mic, float pos, double sr, double f)
 struct Cab2 { double res, resDb, resQ, hpQ; bool closed; double dip, dipDb, dip2, dip2Db, p1, p1Db, p2, p2Db, edge; int seed; double rough; };
 static const Cab2& cab2Def (int cab)
 {
-    static const Cab2 d[12] = {
+    static const Cab2 d[13] = {
         { 116, 7.0, 1.3, 1.0, true,  480, -4.0, 1000, -3.0, 2300, 3.0, 4000,  1.0, 5700, 11, 3.4 },     // 4x12 ostra
         { 105, 3.5, 1.1, 0.7, false, 420, -1.5, 1150, -2.0, 2500, 2.5, 4100,  1.5, 6200, 23, 3.0 },     // 2x12 combo (otwarty tyl)
         { 130, 4.0, 1.2, 0.7, false, 520, -1.5, 1200, -3.0, 2700, 3.5, 3900,  1.0, 5300, 37, 3.4 },     // 1x12 vintage
@@ -182,8 +196,9 @@ static const Cab2& cab2Def (int cab)
         { 108, 7.5, 1.4, 1.0, true,  480, -4.5,  980, -2.5, 2350, 4.0, 4100,  1.5, 5700, 97, 3.2 },     // DEATH 4x12
         { 120, 6.0, 1.3, 0.9, true,  410, -3.0, 1000,  0.5, 2200, 3.5, 4300,  0.5, 5300, 113, 3.6 },    // szwedzka 4x12
         {  98, 7.0, 1.6, 1.1, true,  380, -3.5, 1050, -3.0, 2900, 3.5, 4700,  1.5, 6000, 131, 3.2 },    // US oversized
-        { 100, 7.2, 1.5, 1.0, true,  450, -4.0,  980, -1.5, 2450, 3.5, 4100,  1.0, 5400, 149, 3.0 } };  // STAY BRUTAL
-    return d[cab < 0 ? 0 : cab > 11 ? 11 : cab];
+        { 100, 7.2, 1.5, 1.0, true,  450, -4.0,  980, -1.5, 2450, 3.5, 4100,  1.0, 5400, 149, 3.0 },    // STAY BRUTAL
+        { 103, 6.0, 1.15, 0.9, true, 540, -1.8, 1080, -0.8, 2150, 3.0, 3800,  0.5, 5200, 167, 2.8 } };  // STAY BRUTAL
+    return d[cab < 0 ? 0 : cab > 12 ? 12 : cab];
 }
 static double hash01 (int seed, int i) { const double v = std::sin (seed * 12.9898 + i * 78.233) * 43758.5453; return v - std::floor (v); }
 // Kolumna 2. generacji jako lista filtrow: ksztalt ogolny + drobna struktura (podzialy membrany). Mikrofon w innym miejscu membrany slyszy
@@ -196,11 +211,11 @@ static std::vector<FSpec> cab2Specs (const CabSettings& s, int spk)
     if (c.closed) v.push_back ({ fHP, res * 0.62, 0, 0.62 });
     v.push_back ({ fHS, 3000, c.closed ? -3.0 : -2.0, 0.6 });
     if (std::abs (s.thump - 5.0f) > 1.0e-4f) v.push_back ({ fPk, res, (s.thump - 5.0) * 1.3, 1.5 });
-    const double ra = 0.085 * jlimit (0.0, 10.0, (double) s.pos), near = 1.0 - 0.45 * jlimit (0.0, 1.0, s.dist / 10.0); const int N = 26;
+    const double ra = 0.085 * jlimit (0.0, 10.0, (double) s.pos), near = 1.0 - 0.45 * jlimit (0.0, 1.0, s.dist / 10.0), skew = (s.left & 1) != 0 ? 0.40 * jmin (1.0, s.pos / 2.0) : 0.0; const int N = 26;   // skew: membrana nie jest idealnie rowna, lewa strona dzieli sie troche inaczej niz prawa
     for (int i = 0; i < N; ++i)
     {
         const double u = (i + 0.7 * (hash01 (c.seed, i) - 0.5)) / (N - 1), f = 230.0 * std::pow (c.edge * 1.12 / 230.0, jlimit (0.0, 1.0, u)) * (1.0 + (dt - 1.0) * (0.6 + hash01 (c.seed + 7, i)));
-        const double sg = (i & 1) ? 1.0 : -1.0, a = 1.75 * c.rough * (0.45 + 0.9 * hash01 (c.seed + 3, i)) * jmin (1.0, 0.45 + 0.55 * f / 1500.0), shape = f < 700.0 ? 1.0 : std::cos (ra * (0.8 + f / 1000.0) + 1.2 * (hash01 (c.seed + 9, i) - 0.5));
+        const double sg = (i & 1) ? 1.0 : -1.0, a = 1.75 * c.rough * (0.45 + 0.9 * hash01 (c.seed + 3, i)) * jmin (1.0, 0.45 + 0.55 * f / 1500.0), shape = f < 700.0 ? 1.0 : std::cos (ra * (0.8 + f / 1000.0) + 1.2 * (hash01 (c.seed + 9, i) - 0.5) + (skew != 0.0 ? skew * (hash01 (c.seed + 11, i) > 0.5 ? 1.0 : -1.0) : 0.0));
         v.push_back ({ fPk, f, sg * a * shape * near, 5.0 + 6.0 * hash01 (c.seed + 5, i) });
     }
     return v;
@@ -274,11 +289,17 @@ static int cabSpeakerSlots (int cab) { const auto& cd = cabDefs(); if (cab < 0 |
 static int micsValid (int mics, int cab)                                             // tylko mikrofony, ktore maja swoj glosnik; srodkowy od 2 glosnikow; zawsze co najmniej jeden
 { const int n = cabSpeakerSlots (cab); int m = mics & ((1 << n) - 1); if (n >= 2) m |= mics & kMicCentre; return m == 0 ? 1 : m; }
 static int micsCount (int mics) { int c = 0; for (int b = 0; b < 5; ++b) c += (mics >> b) & 1; return c; }
-static std::vector<float> buildCabIR (const CabSettings& s, double sr)
+static std::vector<float> buildCabIR (const CabSettings& all, double sr)
 {
+    const CabSettings& s0 = all;
     const int L = cabIRLength (sr);
-    const auto& cd = cabDefs(); const auto& c = cd[(size_t) jlimit (0, (int) cd.size() - 1, s.cab)];
-    const int nSpk = cabSpeakerSlots (s.cab), cols = nSpk == 4 ? 2 : nSpk, rows = nSpk == 4 ? 2 : 1, mics = micsValid (s.mics, s.cab);
+    const auto& cd = cabDefs(); const auto& c = cd[(size_t) jlimit (0, (int) cd.size() - 1, s0.cab)];
+    const int nSpk = cabSpeakerSlots (s0.cab), cols = nSpk == 4 ? 2 : nSpk, rows = nSpk == 4 ? 2 : 1, mics = micsValid (s0.mics, s0.cab);
+    CabSettings base0 = all; base0.left = 0; for (int i = 0; i < 5; ++i) base0.dx[i] = base0.dd[i] = 0.0f; base0.dx2 = base0.dd2 = 0.0f;        // wzorzec glosnosci: mikrofon tam, gdzie wskazuja galki
+    auto path = [] (const CabSettings& q) { return 0.03 + 0.30 * jlimit (0.0, 1.0, q.dist / 10.0); };                                             // metry od membrany
+    // Odpowiedz jednego mikrofonu (albo pary w tym samym miejscu) ustawionego jak w "s"; only: 0 = para wymieszana, 1 albo 2 = sam jeden mikrofon z pary
+    auto place = [&] (const CabSettings& s, int which, bool centreMic, double floorT0, double floorG0, int only)
+    {
     const double d = jlimit (0.0, 1.0, s.dist / 10.0);
     const float trim2 = s.gen != 0 ? (float) cab2Trim (s) : 1.0f;
     auto speakerIR = [&] (int spk)                                                       // odpowiedz samego glosnika w paczce (spk 0 = wzorcowy, bez odchylek)
@@ -300,7 +321,7 @@ static std::vector<float> buildCabIR (const CabSettings& s, double sr)
             if (std::abs (e) > 1.0e-6) runSpecs (h, { { fPk, 4500, -4.5 * e, 1.0 }, { fHS, 7000, -4.0 * e, .707 }, { fPk, 250, 1.5 * e, 0.9 } }, sr);
             return h;
         };
-        const float mx = jlimit (0.0f, 1.0f, s.mix / 10.0f);
+        const float mx = only == 1 ? 0.0f : only == 2 ? 1.0f : jlimit (0.0f, 1.0f, s.mix / 10.0f);
         std::vector<float> h;
         if (mx <= 0.0f) h = micIR (s.mic1); else if (mx >= 1.0f) h = micIR (s.mic2);
         else { h = micIR (s.mic1); const auto h2 = micIR (s.mic2); for (size_t n = 0; n < h.size(); ++n) h[n] = (1.0f - mx) * h[n] + mx * h2[n]; }
@@ -313,29 +334,31 @@ static std::vector<float> buildCabIR (const CabSettings& s, double sr)
         }
         return h;
     };
+        if (! centreMic) return micAt (speakerIR (which), false, floorT0, floorG0, 0.0);
+        std::vector<float> avg ((size_t) L, 0.0f); for (int k = 0; k < nSpk; ++k) { const auto b = speakerIR (k); for (int n = 0; n < L; ++n) avg[(size_t) n] += b[(size_t) n] / (float) nSpk; }
+        const double lat = nSpk == 4 ? 0.2475 : 0.175, dm = path (s); return micAt (avg, true, floorT0, floorG0, lat / std::sqrt (dm * dm + lat * lat));       // metry: od osi glosnika do srodka paczki, mikrofon od plotna
+    };
     auto finish = [&] (std::vector<float>& h)
     {
         const int fade = L / 4;
         for (int n = L - fade; n < L; ++n) h[(size_t) n] *= (float) (0.5 * (1.0 + std::cos (MathConstants<double>::pi * (double) (n - (L - fade)) / fade)));
     };
-    std::vector<float> h0 = micAt (speakerIR (0), false, 1.0, 1.0, 0.0);                  // jeden mikrofon przy lewym gornym glosniku = brzmienie wzorcowe
-    if (mics == 1) { finish (h0); return h0; }
+    auto later = [&] (std::vector<float>& sum, const std::vector<float>& h, double metres, float g)                 // dluzsza droga = dzwiek dochodzi pozniej
+    { const int dl = jlimit (0, L - 1, (int) std::lround (metres / 343.0 * sr)); for (int n = dl; n < L; ++n) sum[(size_t) n] += g * h[(size_t) (n - dl)]; };
+    const float mix = jlimit (0.0f, 1.0f, all.mix / 10.0f); const bool apart = mix > 0.0f && mix < 1.0f && (all.dx2 != 0.0f || all.dd2 != 0.0f);
+    std::vector<float> h0 = place (base0, 0, false, 1.0, 1.0, 0);                         // jeden mikrofon przy lewym gornym glosniku = brzmienie wzorcowe
+    if (mics == 1 && ! all.moved()) { finish (h0); return h0; }
+    double nearest = 1.0; for (int k = 0; k < 5; ++k) if ((mics >> k) & 1) { nearest = jmin (nearest, path (all.at (k))); if (apart) nearest = jmin (nearest, path (all.at (k, true))); }
     std::vector<float> sum ((size_t) L, 0.0f); int cnt = 0;
-    for (int k = 0; k < nSpk; ++k)
-        if ((mics >> k) & 1)
-        {
-            const bool bottom = rows > 1 && k / cols == rows - 1;
-            const auto hk = k == 0 ? h0 : micAt (speakerIR (k), false, bottom ? 0.55 : 1.0, bottom ? 1.25 : 1.0, 0.0);
-            for (int n = 0; n < L; ++n) sum[(size_t) n] += hk[(size_t) n]; ++cnt;
-        }
-    if (mics & kMicCentre)
+    auto add = [&] (int slot, bool centreMic, double fT, double fG, float g)
     {
-        std::vector<float> avg ((size_t) L, 0.0f); for (int k = 0; k < nSpk; ++k) { const auto b = speakerIR (k); for (int n = 0; n < L; ++n) avg[(size_t) n] += b[(size_t) n] / (float) nSpk; }
-        const double lat = nSpk == 4 ? 0.2475 : 0.175, dm = 0.03 + 0.30 * d, path = std::sqrt (dm * dm + lat * lat);       // metry: od osi glosnika do srodka paczki, mikrofon od plotna
-        const auto hc = micAt (avg, true, rows > 1 ? 0.8 : 1.0, rows > 1 ? 1.1 : 1.0, lat / path);
-        const int dl = (int) std::lround ((path - dm) / 343.0 * sr);                                                       // dluzsza droga = pozniej niz mikrofony przy glosnikach
-        for (int n = dl; n < L; ++n) sum[(size_t) n] += 0.6f * hc[(size_t) (n - dl)]; ++cnt;        // z boku osi wszystkich glosnikow = ciszej niz mikrofony przy glosnikach
-    }
+        const double lat = nSpk == 4 ? 0.2475 : 0.175; auto way = [&] (const CabSettings& q) { const double dm = path (q); return centreMic ? std::sqrt (dm * dm + lat * lat) : dm; };
+        const auto a = all.at (slot); if (! apart) { later (sum, place (a, slot, centreMic, fT, fG, all.mix >= 10.0f ? 2 : 0), way (a) - nearest, g); return; }
+        const auto b = all.at (slot, true); later (sum, place (a, slot, centreMic, fT, fG, 1), way (a) - nearest, g * (1.0f - mix)); later (sum, place (b, slot, centreMic, fT, fG, 2), way (b) - nearest, g * mix);
+    };
+    for (int k = 0; k < nSpk; ++k)
+        if ((mics >> k) & 1) { const bool bottom = rows > 1 && k / cols == rows - 1; add (k, false, bottom ? 0.55 : 1.0, bottom ? 1.25 : 1.0, 1.0f); ++cnt; }
+    if (mics & kMicCentre) { add (4, true, rows > 1 ? 0.8 : 1.0, rows > 1 ? 1.1 : 1.0, 0.6f); ++cnt; }              // z boku osi wszystkich glosnikow = ciszej niz mikrofony przy glosnikach
     double e0 = 0, e1 = 0; for (int n = 0; n < L; ++n) { e0 += (double) h0[(size_t) n] * h0[(size_t) n]; e1 += (double) sum[(size_t) n] * sum[(size_t) n]; }
     const float gn = e1 > 1.0e-20 ? (float) std::sqrt (e0 / e1) : 1.0f / (float) jmax (1, cnt);
     for (auto& v : sum) v *= gn;
@@ -435,6 +458,7 @@ struct PartConv
         fdl.assign ((size_t) (maxK * NB), {}); H.assign ((size_t) (maxK * NB), {}); head.assign ((size_t) P, 0.0f);
         hist.assign ((size_t) (2 * P), 0.0f); inBlk.assign ((size_t) P, 0.0f); tail.assign ((size_t) P, 0.0f); over.assign ((size_t) P, 0.0f);
         work.assign ((size_t) (2 * F), 0.0f); acc.assign ((size_t) NB, {}); K = 0; hp = 0; bp = 0; fp = 0;
+        H2.assign ((size_t) (maxK * NB), {}); head2.assign ((size_t) P, 0.0f); tail2.assign ((size_t) P, 0.0f); over2.assign ((size_t) P, 0.0f); K2 = 0; xf = 0; waiting = false; quiet = true;
     }
     // wolac poza watkiem audio
     void setIR (const std::vector<float>& h)
@@ -450,19 +474,24 @@ struct PartConv
             fft.performRealOnlyForwardTransform (w.data(), true);
             for (int b = 0; b < NB; ++b) nH[(size_t) (j * NB + b)] = { w[(size_t) (2 * b)], w[(size_t) (2 * b + 1)] };
         }
-        const SpinLock::ScopedLockType sl (lock); head.swap (nh); H.swap (nH); K = k;
+        const SpinLock::ScopedLockType sl (lock);
+        if (quiet || K == 0) { head.swap (nh); H.swap (nH); K = k; xf = 0; waiting = false; return; }        // nic jeszcze nie gra: od razu
+        headW.swap (nh); HW.swap (nH); KW = k; waiting = true;                                              // gra: nowa kolumna wejdzie plynnym przejsciem (bez trzasku przy przesuwaniu mikrofonu)
     }
-    void clearState() { const SpinLock::ScopedLockType sl (lock); std::fill (hist.begin(), hist.end(), 0.0f); std::fill (inBlk.begin(), inBlk.end(), 0.0f); std::fill (tail.begin(), tail.end(), 0.0f); std::fill (over.begin(), over.end(), 0.0f); std::fill (fdl.begin(), fdl.end(), std::complex<float>()); }
-    void clearIR() { const SpinLock::ScopedLockType sl (lock); K = 0; std::fill (head.begin(), head.end(), 0.0f); }
+    void clearState() { const SpinLock::ScopedLockType sl (lock); std::fill (hist.begin(), hist.end(), 0.0f); std::fill (inBlk.begin(), inBlk.end(), 0.0f); std::fill (tail.begin(), tail.end(), 0.0f); std::fill (over.begin(), over.end(), 0.0f); std::fill (fdl.begin(), fdl.end(), std::complex<float>()); std::fill (tail2.begin(), tail2.end(), 0.0f); std::fill (over2.begin(), over2.end(), 0.0f); if (waiting) take(); xf = 0; quiet = true; }
+    void clearIR() { const SpinLock::ScopedLockType sl (lock); K = 0; xf = 0; waiting = false; std::fill (head.begin(), head.end(), 0.0f); }
     void process (float* x, int n)
     {
-        const SpinLock::ScopedLockType sl (lock);
+        const SpinLock::ScopedLockType sl (lock); quiet = false;
         for (int i = 0; i < n; ++i)
         {
-            const float in = x[i];
+            const float in = x[i]; if (waiting && xf == 0 && bp == 0) { take(); xf = kFade + 2 * P; }
             hp = (hp + P - 1) % P; hist[(size_t) hp] = hist[(size_t) (hp + P)] = in;
             float y = 0.0f; const float* hs = hist.data() + hp; for (int k = 0; k < P; ++k) y += head[(size_t) k] * hs[k];
-            x[i] = y + tail[(size_t) bp];
+            y += tail[(size_t) bp];
+            if (xf > 0)                                                                   // stara kolumna (…2) cichnie, nowa narasta; pierwsze dwa bloki gra tylko stara, az nowa zbierze swoj ogon
+            { float o = 0.0f; for (int k = 0; k < P; ++k) o += head2[(size_t) k] * hs[k]; o += tail2[(size_t) bp]; const float g = jmin (1.0f, (float) xf / (float) kFade); y += g * (o - y); --xf; }
+            x[i] = y;
             inBlk[(size_t) bp] = in;
             if (++bp == P) { bp = 0; blockDone(); }
         }
@@ -474,19 +503,24 @@ private:
         fft.performRealOnlyForwardTransform (work.data(), true);
         fp = (fp + 1) % maxK; auto* X = fdl.data() + fp * NB;
         for (int b = 0; b < NB; ++b) X[b] = { work[(size_t) (2 * b)], work[(size_t) (2 * b + 1)] };
+        half (H, K, tail, over); if (xf > 0) half (H2, K2, tail2, over2);
+    }
+    void take() { head2.swap (head); H2.swap (H); K2 = K; tail2 = tail; over2 = over; head.swap (headW); H.swap (HW); K = KW; waiting = false; }      // tylko zamiana wskaznikow i kopia 128 liczb
+    void half (const std::vector<std::complex<float>>& Hs, int Ks, std::vector<float>& tl, std::vector<float>& ov)
+    {
         std::fill (acc.begin(), acc.end(), std::complex<float>());
-        for (int j = 1; j < K; ++j)                                                       // X(b+1-j) * H(j)
+        for (int j = 1; j < Ks; ++j)                                                       // X(b+1-j) * H(j)
         {
-            const auto* Xj = fdl.data() + ((fp - (j - 1) + maxK) % maxK) * NB; const auto* Hj = H.data() + j * NB;
+            const auto* Xj = fdl.data() + ((fp - (j - 1) + maxK) % maxK) * NB; const auto* Hj = Hs.data() + j * NB;
             for (int b = 0; b < NB; ++b) acc[(size_t) b] += Xj[b] * Hj[b];
         }
         std::fill (work.begin(), work.end(), 0.0f);
         for (int b = 0; b < NB; ++b) { work[(size_t) (2 * b)] = acc[(size_t) b].real(); work[(size_t) (2 * b + 1)] = acc[(size_t) b].imag(); }
         fft.performRealOnlyInverseTransform (work.data());
-        for (int i = 0; i < P; ++i) { tail[(size_t) i] = work[(size_t) i] + over[(size_t) i]; over[(size_t) i] = work[(size_t) (P + i)]; }
+        for (int i = 0; i < P; ++i) { tl[(size_t) i] = work[(size_t) i] + ov[(size_t) i]; ov[(size_t) i] = work[(size_t) (P + i)]; }
     }
     dsp::FFT fft { 7 }; SpinLock lock; int maxK = 1, K = 0, hp = 0, bp = 0, fp = 0;
-    std::vector<float> head, hist, inBlk, tail, over, work; std::vector<std::complex<float>> fdl, H, acc;
+    std::vector<float> head, hist, inBlk, tail, over, work, head2, tail2, over2, headW; std::vector<std::complex<float>> fdl, H, acc, H2, HW; int K2 = 0, KW = 0, xf = 0; bool waiting = false, quiet = true; static constexpr int kFade = 960;
 };
 
 //==============================================================================
@@ -811,6 +845,7 @@ private:
         if (! fresh) return; const double sr = sampleRate / rateM; setTone (true); setTone (false); setTight(); boostF.peak (sampleRate, 800.0, 5.0, 0.9);
         if (mi == 5) { meatF.lowShelf (sr, 100.0, 4.0); fizzLp.lowPass (sr, 12500.0); }
         else if (mi == 6) { meatF.peak (sr, 190.0, 3.5, 0.7); fizzLp.lowPass (sr, 9000.0); }            // NOKAUT: wiecej "miesa" 150-250 Hz, mniej zgrzytu
+        else if (mi == 7) { meatF.peak (sr, 230.0, 4.0, 0.6); fizzLp.lowPass (sr, 8600.0); }          // SOCZYSTY: gruby dolny srodek, gladka gora
         else { meatF.peak (sr, 170.0, mi == 0 ? 1.0 : 2.5, 0.8); fizzLp.lowPass (sr, 9500.0); }
     }
     void moveTone (bool nowe) { for (auto& k : tone) if (k.move) k.step (toneA); setTone (nowe); if (! toneMoves()) setTone (! nowe); }

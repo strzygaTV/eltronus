@@ -30,7 +30,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "2.6.1"
+ #define ELTRONUS_VERSION "3.0.0"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -189,7 +189,7 @@ public:
         try
         {
             engine.prepare (sr, maxBlock); lastLatencyReported = engine.latency() + engine.gateProLatency(); setLatencySamples (lastLatencyReported); nam.prepare (sr); room.prepare (sr);
-            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (lastLatencyReported); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; prepared = true;
+            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (lastLatencyReported); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; modeFresh = true; prepared = true;
         }
         catch (...) { prepared = false; }                                         // np. brak pamieci: cisza zamiast awarii
     }
@@ -206,7 +206,10 @@ public:
         auto& p = engine.p;
         p.gain = knob[0]->load(); p.bass = knob[1]->load(); p.mid = knob[2]->load(); p.treble = knob[3]->load(); p.presence = knob[4]->load();
         p.level = knob[5]->load(); p.gate = knob[6]->load(); p.tight = knob[7]->load(); p.lamp = lampParam->load(); p.lowCut = cabKnob[4]->load(); p.highCut = cabKnob[5]->load();
-        p.model = (int) model->load(); p.boost = (int) boost->load(); { const int g = genParam->load() > 0.5f ? 1 : 0; engine.gen = g; engine.pedals.setGen (g); }
+        p.model = (int) model->load(); p.boost = (int) boost->load(); 
+        // GITARA / BAS i "Nowe modelowanie": najpierw stare brzmienie cichnie (6 ms), potem przelaczenie w ciszy i narastanie (12 ms) - bez trzasku
+        { const bool wb = isBass(); const int wg = isNewGen() ? 1 : 0; if (modeFresh || swG <= 0.0f) { bassNow = wb; genNow = wg; } if (modeFresh) { swG = 1.0f; modeFresh = false; } swOut = wb != bassNow || wg != genNow; }
+        engine.gen = genNow; engine.pedals.setGen (genNow);
         float* l = b.getWritePointer (0); float* r = outCh > 1 ? b.getWritePointer (1) : nullptr;
         if (r != nullptr && inCh < 2) FloatVectorOperations::copy (r, l, n);           // wejscie mono -> oba kanaly
         eltdrums::Machine::HostPos hp;
@@ -214,8 +217,8 @@ public:
         { hp.valid = true; hp.playing = pi->getIsPlaying(); if (const auto q = pi->getPpqPosition()) hp.ppq = *q; else hp.valid = false; if (const auto t = pi->getBpm()) hp.bpm = *t; }
         tab.process (l, r, n, hp);                                                 // tabulatura gra jak gitara wpieta do wejscia: przez kostki, wzmacniacz i kolumne
         { const int t = tab.consumeTransport(); if (tabLink.load() && drums.on.load()) { if (t == 1) drums.playing = true; if (t == 2) drums.playing = false; } }
-        { const float w = wahParam->load(); if (lastWah < -50.0f) lastWah = w; else if (std::abs (w - lastWah) > 1.0e-4f) { lastWah = w; engine.pedals.set (eltfx::pdWahPedal, 0, w); } }   // ruch pedalu ekspresji / automatyki -> galka Pedal kostki WAH
-        if (isBass())
+        { const float w = wahParam->load(); if (wahSync.exchange (false)) lastWah = w; else if (std::abs (w - lastWah) > 1.0e-4f) { lastWah = w; engine.pedals.set (eltfx::pdWahPedal, 0, w); } }   // ruch pedalu ekspresji / automatyki -> galka Pedal kostki WAH
+        if (bassNow)
         {
             // BAS: prawdziwa gitara basowa -> modul basowy bez oktawera -> ten sam korektor, analizator i stroik co dla gitary
             if (! wasBass) { bass.reset(); wasBass = true; engine.startFade(); }
@@ -234,6 +237,13 @@ public:
             bass.process (l, r2, n); engine.postStage (l, r, n);
         }
         else { if (wasBass) { wasBass = false; engine.clearState(); engine.startFade(); } engine.process (l, r, n); }
+        if (swOut || swG < 1.0f)
+        {
+            const float fs = (float) jmax (8000.0, getSampleRate()), dn = 1.0f / (0.006f * fs), up = 1.0f / (0.012f * fs);
+            const int wait = swOut ? jmax (0, n - (int) std::ceil (swG / dn)) : 0;                    // duzy bufor: sciszenie na samym koncu, zeby nie bylo dluzszej dziury
+            for (int i = 0; i < n; ++i) { if (! swOut) swG = jmin (1.0f, swG + up); else if (i >= wait) swG = jmax (0.0f, swG - dn); l[i] *= swG; if (r != nullptr) r[i] *= swG; }
+            if (swOut && swG < 1.0e-3f) swG = 0.0f;                                                   // reszta z zaokraglen nie moze przedluzyc ciszy o caly bufor
+        }
         const bool mOn = (int) mIL.size() >= n && (multi.playing.load (std::memory_order_relaxed) || multi.recording.load (std::memory_order_relaxed));
         if (mOn) { FloatVectorOperations::copy (mIL.data(), l, n); FloatVectorOperations::copy (mIR.data(), r != nullptr ? r : l, n); }     // wyjscie wzmacniacza (bez perkusji) - zrodlo nagrania gitary i basu
         if (drums.on.load (std::memory_order_relaxed))                           // automat perkusyjny: dokladany za wzmacniaczem (bebny nie ida przez piec)
@@ -273,10 +283,20 @@ public:
     int lastLatencyReported = -1;                                                  // opoznienie zgloszone hostowi (oversampling + wyprzedzenie bramki PRO)
     std::atomic<bool> muted { false }; float muteG = 1.0f;                       // przycisk MUTE (wyciszenie wyjscia)
     std::atomic<int> micMask { 1 };                                              // ktore mikrofony stoja przy paczce (bity jak w elt::CabSettings::mics); zapis w stanie wtyczki
+    // Mikrofony przesuniete reka (3.0): odchylki od galek dla 5 miejsc, drugi mikrofon z pary, strona membrany
+    std::atomic<float> micDx[5] {}, micDd[5] {}, mic2Dx { 0.0f }, mic2Dd { 0.0f }; std::atomic<int> micLeft { 0 };
+    void micsHome() { for (int i = 0; i < 5; ++i) { micDx[i] = 0.0f; micDd[i] = 0.0f; } mic2Dx = 0.0f; mic2Dd = 0.0f; micLeft = 0; }
+    String micsToString() const { String s; for (int i = 0; i < 5; ++i) s << String (micDx[i].load(), 2) << "," << String (micDd[i].load(), 2) << ","; s << String (mic2Dx.load(), 2) << "," << String (mic2Dd.load(), 2) << "," << micLeft.load(); return s; }
+    void micsFromString (const String& t)
+    {
+        micsHome(); if (t.length() > 400) return; const auto p = StringArray::fromTokens (eltfx::cleanSettingsText (t), ",", ""); if (p.size() < 13) return; auto val = [&p] (int i) { const float v = p[i].getFloatValue(); return std::isfinite (v) ? jlimit (-10.0f, 10.0f, v) : 0.0f; };
+        for (int i = 0; i < 5; ++i) { micDx[i] = val (2 * i); micDd[i] = val (2 * i + 1); } mic2Dx = val (10); mic2Dd = val (11); micLeft = jlimit (0, 31, p[12].getIntValue());
+    }
     elt::CabSettings cabSettings() const
     {
         elt::CabSettings s; s.cab = (int) cab->load(); s.mic1 = (int) mic1->load(); s.mic2 = (int) mic2->load();
-        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); s.mics = elt::micsValid (micMask.load(), s.cab); s.gen = genParam->load() > 0.5f ? 1 : 0; return s;
+        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); s.mics = elt::micsValid (micMask.load(), s.cab); s.gen = genParam->load() > 0.5f ? 1 : 0;
+        for (int i = 0; i < 5; ++i) { s.dx[i] = micDx[i].load(); s.dd[i] = micDd[i].load(); } s.dx2 = mic2Dx.load(); s.dd2 = mic2Dd.load(); s.left = micLeft.load(); return s;
     }
     // Przeliczenie kolumny po zmianie ustawien (watek wiadomosci; w testach wolane recznie)
     void refreshCab() { const ScopedLock sl (prepLock); const auto s = cabSettings(); if (prepared && (s != engine.cabNow || forceCab)) { forceCab = false; engine.setCab (s); } }
@@ -287,7 +307,7 @@ public:
     void setParam (const char* id, float v) { if (auto* pr = apvts.getParameter (id)) pr->setValueNotifyingHost (pr->convertTo0to1 (v)); }
     void applyPreset (int i)
     {
-        micMask = 1;                                                             // gotowe brzmienia sa ustawione na jeden mikrofon
+        micMask = 1; micsHome();                                                 // gotowe brzmienia sa ustawione na jeden mikrofon
         setParam ("modelGen", (float) prefGen);                                  // po starym projekcie (klasyczne) gotowe brzmienie wraca do modelowania wybranego w menu
         engine.namMode = eltnam::off;                                            // gotowe brzmienie = wzmacniacz Eltronus (model .nam zostaje wczytany, tylko wylaczony)
         if (i >= elt::kNumPresets)                                               // brzmienia basowe
@@ -314,7 +334,7 @@ public:
     void getStateInformation (MemoryBlock& d) override
     {
         auto st = apvts.copyState(); std::unique_ptr<XmlElement> x (st.createXml());
-        x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.nameForState()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
+        x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("programs", elt::kNumPresets); x->setAttribute ("micMove", micsToString()); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.nameForState()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
     }
     void setStateInformation (const void* data, int size) override
     {
@@ -328,8 +348,12 @@ public:
     {
         if (! x.hasTagName (apvts.state.getType())) return;
         { auto t = ValueTree::fromXml (x); t.removeAllProperties (nullptr); apvts.replaceState (t); }   // same parametry: reszta (perkusja, tabulatura, wtyczki) ma swoje miejsce i nie moze wracac z dawnego zapisu
-        currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), x.getIntAttribute ("program", project ? 0 : currentProgram));
-        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.gateProFromString (x.getStringAttribute ("gatePro")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); if (project && x.hasAttribute ("multiProj")) { multi.stateName = x.getStringAttribute ("multiProj"); multi.statePending = true; } if (project) { drums.load (x); rack.load (x); tabDoc.load (x); loadTabSettings (x); }
+        {   // brzmienia basowe stoja za gitarowymi: numer z projektu, w ktorym gitarowych bylo mniej, trzeba przesunac
+            const int had = x.getIntAttribute ("programs", elt::kNumPresets26); int pg = x.getIntAttribute ("program", project ? 0 : currentProgram);
+            if (x.hasAttribute ("program") && had > 0 && had < elt::kNumPresets && pg >= had) pg += elt::kNumPresets - had;
+            currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), pg);
+        }
+        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.gateProFromString (x.getStringAttribute ("gatePro")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); micsFromString (x.getStringAttribute ("micMove")); if (project && x.hasAttribute ("multiProj")) { multi.stateName = x.getStringAttribute ("multiProj"); multi.statePending = true; } if (project) { drums.load (x); rack.load (x); tabDoc.load (x); loadTabSettings (x); }
         if (! elt::Engine::irPathAllowed (irPath)) irPath.clear();                                // obca sciezka z projektu: tylko lokalny plik dzwiekowy, nigdy adres sieciowy
         else if (! engine.loadUserIR (File (irPath))) { /* pliku nie ma na tym komputerze - zostaje sama nazwa, kolumna gra bez IR */ }
         engine.irLegacyLevel = irPath.isNotEmpty() && x.getIntAttribute ("irLevel", 0) < 1;
@@ -343,7 +367,7 @@ public:
         if (! hasRoom) setParam ("roomOn", 0.0f);                                // zapis sprzed 2.1.0 (bez modulu ROOM) brzmi jak dawniej
         if (! hasBass) setParam ("bassMode", 0.0f);                              // stan zapisany starsza wersja (bez trybu BAS) = gitara
         loadNam (x);
-        lastWah = -100.0f; forceCab = true; refreshCab();
+        wahSync = true; forceCab = true; refreshCab();
     }
     void saveIrLevel (XmlElement& x) const { if (irPath.isNotEmpty()) x.setAttribute ("irLevel", engine.irLegacyLevel.load() ? 0 : 1); }   // 1 = wlasna IR wyrownana do kolumn wbudowanych
     void saveNam (XmlElement& x) const { x.setAttribute ("namMode", engine.namMode.load()); nam.save (x); }
@@ -361,7 +385,7 @@ public:
         tab.bpm = (float) (std::isfinite (b) ? jlimit (30.0, 400.0, b) : 120.0); tab.vol = (float) (std::isfinite (v) ? jlimit (0.0, 1.5, v) : 0.8);
         tab.startBeat = 0.0; tab.setUiData (tabDoc.playData());
     }
-    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
+    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("programs", elt::kNumPresets); x->setAttribute ("micMove", micsToString()); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
 private:
 public:
     void multiTimer()
@@ -377,7 +401,7 @@ public:
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
 private:
     std::atomic<float>* knob[8] {}; std::atomic<float>* cabKnob[6] {}; std::atomic<float>* model {}, * boost {}, * cab {}, * mic1 {}, * mic2 {};
-    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = 5.0f; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false;
+    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = 5.0f; std::atomic<bool> wahSync { false }; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false; bool modeFresh = true, bassNow = false, swOut = false; int genNow = 1; float swG = 1.0f;
     CriticalSection prepLock; SpinLock audioLock; std::atomic<bool> prepared { false }; bool forceCab = false;
 };
 
@@ -699,14 +723,18 @@ public:
         const auto s = proc.cabSettings(); const int ct = s.cab; const bool real = ct != elt::kCabNone && ct != elt::kCabIR;
         const int spk = real ? jmax (1, elt::cabDefs()[(size_t) ct].speakers) : 1;
         if (bm) { const int bc = jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load()); const int n = eltbass::kCabSpeakers[bc];
-                  eltskin::drawSpeakersAndMic (g, eltskin::grilleRect (cabRect()), jmax (1, n), n > 0, 10.0f - proc.apvts.getRawParameterValue ("bMic")->load(), 1.0f); }
+                  const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakers (g, gr, jmax (1, n)); eltskin::drawMics (g, gr, jmax (1, n), micsNow(), 0, dragMic);
+                  if (n > 0) micHint (g, gr, eltlang::tr ("przeciągnij mikrofon w bok: środek = jaśniej, brzeg = ciemniej")); }
         else
         {
-            const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakersAndMic (g, gr, spk, real, s.pos, s.dist, s.mics, real);
-            if (real) { g.setColour (Colour (0x99ffffff)); g.setFont (Font (FontOptions (10.0f, Font::bold))); g.drawText (eltlang::tr ("kliknij głośnik albo środek: mikrofon wł./wył.") + "  (" + String (elt::micsCount (s.mics)) + ")", gr.withTop (gr.getBottom() - 13.0f).translated (0.0f, 2.0f), Justification::centred); }
+            const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakers (g, gr, spk); const int slots = jlimit (1, 4, spk), all = ((1 << slots) - 1) | (slots >= 2 ? 16 : 0);
+            eltskin::drawMics (g, gr, spk, micsNow(), real ? all & ~s.mics : 0, dragMic);
+            if (real) { micHint (g, gr, eltlang::tr ("przeciągnij mikrofon: w bok, w górę = bliżej, w dół = dalej\nkliknięcie w głośnik albo środek = mikrofon wł./wył.")); }
         }
         eltskin::drawHeadDividers (g, headRect(), ! bm); if (! bm) eltskin::drawLamp (g, headRect(), (float) knob[14].getValue() * 0.1f);
         eltskin::drawVuNeedle (g, headRect(), vuShown);
+        if (peakTicks > 0 && eltlang::skin() != eltlang::skinModern)                                              // lampka PIK: wyjscie doszlo do granicy przesterowania
+        { const auto pk = peakRect().toFloat().reduced (9.0f); elt3::glow (g, pk.getCentreX(), pk.getCentreY(), 26.0f, 1.0f); g.setGradientFill (ColourGradient (Colour (0xffe9f4ff), pk.getCentreX(), pk.getCentreY(), Colour (0xff2f86ff), pk.getX(), pk.getY(), true)); g.fillRoundedRectangle (pk, 2.5f); }
         auto label = [&g] (const String& t, juce::Rectangle<int> r, Justification j) { g.setColour (Colours::black.withAlpha (0.7f)); g.drawFittedText (t, r.translated (0, 1), j, 1, 0.7f); g.setColour (Colour (0xfff2efe6)); g.drawFittedText (t, r, j, 1, 0.7f); };
         g.setFont (Font (FontOptions (13.0f, Font::bold)));
         const auto pr = panelRect();
@@ -734,18 +762,90 @@ public:
         paintCurve (g, curveRect());
         // dolna tabliczka: wsparcie (przyciski) + wersja i prawa. Dedykacja jest w oknie "O wtyczce / prawa" i na ekranie powitalnym.
         const bool modern = eltlang::skin() == eltlang::skinModern;
-        g.setColour (modern ? Colour (0xffe8ecf6) : Colour (0xff24180a)); g.setFont (Font (FontOptions (15.0f, Font::bold)));
+        g.setColour (Colour (0xffe8ecf6)); g.setFont (Font (FontOptions (15.0f, Font::bold)));
         g.drawText (eltlang::tr ("WERSJA ") + ELTRONUS_VERSION, 470, 772, 296, 20, Justification::centredRight);
-        g.setColour (modern ? Colour (0xff9a9ca6) : Colour (0xff3a2a14)); g.setFont (Font (FontOptions (10.5f, Font::bold)));
+        g.setColour (modern ? Colour (0xff9a9ca6) : Colour (0xffa9b8d8)); g.setFont (Font (FontOptions (10.5f, Font::bold)));
         g.drawFittedText (eltlang::tr (eltskin::kRightsShort) + eltlang::tr ("  •  freeware"), 470, 794, 296, 24, Justification::centredRight, 2, 0.9f);
     }
-    // Klikniecie w obrazek paczki: stawia albo zabiera mikrofon przy tym glosniku (srodek = mikrofon miedzy glosnikami). Zawsze zostaje co najmniej jeden.
+    // ---- Mikrofony przy paczce: przeciaganie (w bok = pozycja na membranie, w gore i w dol = odleglosc), klikniecie w glosnik albo srodek = mikrofon wl./wyl. (zawsze zostaje co najmniej jeden),
+    // prawy przycisk = wszystkie wracaja tam, gdzie wskazuja galki, kolko myszy = odleglosc.
+    std::vector<eltskin::MicDraw> micsNow() const
+    {
+        std::vector<eltskin::MicDraw> v; const auto gr = eltskin::grilleRect (cabRect()); float cx, cy, r;
+        if (proc.isBass())
+        {
+            const int n = eltbass::kCabSpeakers[jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load())]; if (n <= 0) return v;
+            eltskin::speakerCentre (gr, n, 0, cx, cy, r); eltskin::MicDraw m; m.type = 2; m.r = jmax (38.0f, jmin (r, 62.0f)); m.at = elt3::micPlace (cx, cy, r, 10.0f - proc.apvts.getRawParameterValue ("bMic")->load(), 1.0f, false, false); v.push_back (m); return v;
+        }
+        const auto s = proc.cabSettings(); if (s.cab == elt::kCabNone || s.cab == elt::kCabIR) return v; const int n = jmax (1, elt::cabDefs()[(size_t) s.cab].speakers); const bool pair = s.mix > 0.0f && s.mix < 10.0f;
+        for (int k = 0; k < 5; ++k)
+        {
+            if (((s.mics >> k) & 1) == 0) continue; eltskin::slotCentre (gr, n, k, cx, cy, r); const bool left = ((s.left >> k) & 1) != 0;
+            for (int q = pair ? 1 : 0; q >= 0; --q)                                                              // drugi z pary rysowany pod pierwszym
+            {
+                const auto c = s.at (k, q == 1); eltskin::MicDraw m; m.slot = k; m.second = q == 1; m.type = q == 1 || s.mix >= 10.0f ? s.mic2 : s.mic1; m.r = jmin (r, 66.0f);
+                m.at = elt3::micPlace (cx, cy, r, c.pos, c.dist, left, k == 4); if (q == 1) { m.at.x += 11.0f; m.at.y += 2.0f; } v.push_back (m);
+            }
+        }
+        return v;
+    }
+    int micUnder (juce::Point<float> p) const                                                                   // ktory mikrofon jest pod myszka: najpierw glowica, potem korpus
+    {
+        const auto v = micsNow(); int best = -1; float bd = 15.0f; for (size_t i = 0; i < v.size(); ++i) { const float d = p.getDistanceFrom ({ v[i].at.x, v[i].at.y }); if (d < bd) { bd = d; best = (int) i; } }
+        if (best < 0) for (size_t i = 0; i < v.size(); ++i) { const float s = v[i].at.scale * v[i].r, dy = (p.y - v[i].at.y) / s, x = v[i].at.x + (v[i].second ? 0.30f * dy * s : 0.0f); if (dy > -0.2f && dy < 1.25f && std::abs (p.x - x) < 0.24f * s) best = (int) i; }
+        return best;
+    }
+    void micHint (Graphics& g, juce::Rectangle<float> gr, String t) const
+    {
+        if (dragMic >= 0 && dragText.isNotEmpty()) t = dragText; const auto r = gr.withTop (gr.getBottom() - 23.0f).translated (0.0f, 2.0f).reduced (6.0f, 0.0f);
+        g.setColour (Colours::black.withAlpha (0.62f)); g.fillRoundedRectangle (r, 4.0f); g.setColour (dragMic >= 0 ? Colour (0xffd7e8ff) : Colour (0xb8dfe8f8)); g.setFont (Font (FontOptions (dragMic >= 0 ? 10.5f : 9.0f, Font::bold))); g.drawFittedText (t, r.toNearestInt().reduced (4, 0), Justification::centred, 2, 0.75f);
+    }
+    void setMicAt (const eltskin::MicDraw& m, juce::Point<float> p)
+    {
+        const auto gr = eltskin::grilleRect (cabRect()); float cx, cy, r; auto put = [this] (const char* id, float v) { if (auto* q = proc.apvts.getParameter (id)) { const float n = q->convertTo0to1 (v); if (std::abs (n - q->getValue()) > 1.0e-5f) q->setValueNotifyingHost (n); } };
+        if (proc.isBass())
+        {
+            const int n = jmax (1, eltbass::kCabSpeakers[jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load())]); eltskin::speakerCentre (gr, n, 0, cx, cy, r);
+            const float v = jlimit (0.0f, 10.0f, (p.x - cx) / (r * 0.086f)); put ("bMic", 10.0f - v); dragText = eltlang::tr ("Od środka membrany: %1 cm").replace ("%1", String (v * 1.25f, 1)); return;
+        }
+        const auto s = proc.cabSettings(); const int n = jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), k = m.slot; eltskin::slotCentre (gr, n, k, cx, cy, r); if (m.second) { p.x -= 11.0f; p.y -= 2.0f; }
+        const bool centre = k == 4, one = elt::micsCount (s.mics) == 1; const float sx = (p.x - cx) / (r * 0.086f); float dist = jlimit (0.0f, 10.0f, (p.y - cy) / (r * 0.062f)); dist = std::round (dist * 10.0f) * 0.1f;
+        bool left = ((s.left >> k) & 1) != 0; if (! m.second && ! centre && std::abs (sx) > 0.15f) { left = sx < 0.0f; proc.micLeft = left ? (s.left | (1 << k)) : (s.left & ~(1 << k)); }
+        const float pos = std::round (jlimit (0.0f, 10.0f, left ? -sx : sx) * 10.0f) * 0.1f;
+        if (m.second) { if (! centre) proc.mic2Dx = pos - s.at (k).pos; proc.mic2Dd = dist - s.at (k).dist; }
+        else
+        {   // drugi mikrofon z pary zostaje tam, gdzie stal, jezeli byl juz osobno przesuniety; inaczej idzie razem z pierwszym
+            if (one) { proc.micDx[k] = 0.0f; proc.micDd[k] = 0.0f; if (! centre) put ("micPos", pos); put ("micDist", dist); }
+            else { if (! centre) proc.micDx[k] = pos - s.pos; proc.micDd[k] = dist - s.dist; }
+        }
+        dragText = eltlang::tr ("Od membrany: %1 cm").replace ("%1", String (3.0f + 3.0f * dist, 1)) + (centre ? String() : "   |   " + eltlang::tr ("Od środka membrany: %1 cm").replace ("%1", String (pos * 1.25f, 1)));
+        proc.refreshCab();
+    }
+    void micGesture (bool begin) { for (auto* id : { "micPos", "micDist", "bMic" }) if (auto* q = proc.apvts.getParameter (id)) { if ((String (id) == "bMic") != proc.isBass()) continue; if (begin) q->beginChangeGesture(); else q->endChangeGesture(); } }
     void mouseDown (const MouseEvent& e) override
     {
-        if (proc.isBass()) return; const auto s = proc.cabSettings(); if (s.cab == elt::kCabNone || s.cab == elt::kCabIR) return;
-        const int slot = eltskin::micSlotAt (eltskin::grilleRect (cabRect()), jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), e.position); if (slot < 0) return;
+        dragMic = -1; dragMoved = false; dragText.clear(); if (! eltskin::grilleRect (cabRect()).expanded (4.0f).contains (e.position)) return;
+        if (e.mods.isPopupMenu()) { if (! proc.isBass()) { proc.micsHome(); proc.refreshCab(); repaint(); } return; }
+        const int i = micUnder (e.position); if (i < 0) return; dragFrom = micsNow()[(size_t) i]; dragMic = i; dragOff = e.position - juce::Point<float> (dragFrom.at.x, dragFrom.at.y);
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (dragMic < 0) return; if (! dragMoved) { if (e.getDistanceFromDragStart() < 3) return; dragMoved = true; micGesture (true); }
+        setMicAt (dragFrom, e.position - dragOff); repaint (cabRect());
+    }
+    void mouseUp (const MouseEvent& e) override
+    {
+        const bool moved = dragMoved; const int was = dragMic; dragMic = -1; dragMoved = false; dragText.clear(); if (moved) { micGesture (false); proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true)); repaint (cabRect()); return; }
+        if (e.mods.isPopupMenu() || proc.isBass()) return; const auto s = proc.cabSettings(); if (s.cab == elt::kCabNone || s.cab == elt::kCabIR || ! eltskin::grilleRect (cabRect()).contains (e.position)) return;
+        const int slot = was >= 0 ? dragFrom.slot : eltskin::micSlotAt (eltskin::grilleRect (cabRect()), jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), e.position); if (slot < 0) return;
         const int nm = elt::micsValid (s.mics ^ (1 << slot), s.cab); if ((s.mics ^ (1 << slot)) == 0 || nm == s.mics) return;
-        proc.micMask = nm; proc.refreshCab(); repaint();
+        proc.micMask = nm; proc.refreshCab(); proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true)); repaint();
+    }
+    void mouseMove (const MouseEvent& e) override { setMouseCursor (eltskin::grilleRect (cabRect()).contains (e.position) && micUnder (e.position) >= 0 ? MouseCursor::DraggingHandCursor : MouseCursor::NormalCursor); }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        const int i = proc.isBass() ? -1 : micUnder (e.position); if (i < 0 || std::abs (w.deltaY) < 1.0e-4f) return; auto m = micsNow()[(size_t) i]; const auto gr = eltskin::grilleRect (cabRect()); const auto s = proc.cabSettings(); float cx, cy, r; eltskin::slotCentre (gr, jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), m.slot, cx, cy, r);
+        setMicAt (m, { m.at.x, m.at.y + (w.deltaY > 0 ? -1.0f : 1.0f) * r * 0.062f * 0.5f }); dragText.clear(); repaint (cabRect());
     }
     void resized() override
     {
@@ -782,6 +882,7 @@ private:
         if (namWin == nullptr) { namWin = std::make_unique<eltnam::Window> (proc.nam, proc.engine.namMode, &laf); namWin->centreAroundComponent (this, namWin->getWidth(), namWin->getHeight()); }
         namWin->setVisible (true); namWin->toFront (true);
     }
+    juce::Rectangle<int> peakRect() const { return { headRect().getX() + 701, headRect().getY() + 15, 40, 50 }; }
     juce::Rectangle<int> headRect() const { return { 20, 104, 760, 228 }; }
     juce::Rectangle<int> cabRect() const { return { 20, 352, 300, 400 }; }
     juce::Rectangle<int> panelRect() const { return { 336, 352, 444, 400 }; }
@@ -811,6 +912,7 @@ private:
             const float pk = proc.outPeak.exchange (0.0f), tgt = jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (pk, -60.0f) + 36.0f) / 36.0f);
             const float nv = tgt > vuShown ? vuShown + (tgt - vuShown) * 0.6f : vuShown + (tgt - vuShown) * 0.12f;
             if (std::abs (nv - vuShown) > 0.002f) { vuShown = nv; repaint (eltskin::vuRect (headRect())); }
+            const int was = peakTicks; if (pk >= 0.966f) peakTicks = 12; else if (peakTicks > 0) --peakTicks; if ((was > 0) != (peakTicks > 0)) repaint (peakRect());
         }
         const bool bm = proc.isBass();
         if (bm != bassShown)
@@ -854,11 +956,12 @@ private:
     void refreshPresets()
     {
         users = UserPresets::names(); presetBox.clear (dontSendNotification);
-        presetBox.addSectionHeading ("STAY BRUTAL"); presetBox.addItem (eltlang::tr (elt::kPresets[elt::kNumPresets - 1].name), elt::kNumPresets);
+        presetBox.addSectionHeading ("STAY BRUTAL"); presetBox.addItem (eltlang::tr (elt::kPresets[elt::kStayBrutal].name), elt::kStayBrutal + 1);
+        presetBox.addSectionHeading (eltlang::tr ("SOCZYSTY – cały zestaw")); presetBox.addItem (eltlang::tr (elt::kPresets[elt::kJuicy].name), elt::kJuicy + 1);
         presetBox.addSectionHeading (eltlang::tr ("NOKAUT"));
         for (int i = elt::kNumClassicPresets; i < elt::kNumClassicPresets + 8; ++i) presetBox.addItem (eltlang::tr (elt::kPresets[i].name), i + 1);
         presetBox.addSectionHeading (eltlang::tr ("STYLE – mięsisty death metal"));
-        for (int i = elt::kNumClassicPresets + 8; i < elt::kNumPresets - 1; ++i) presetBox.addItem (eltlang::tr (elt::kPresets[i].name), i + 1);
+        for (int i = elt::kNumClassicPresets + 8; i < elt::kStayBrutal; ++i) presetBox.addItem (eltlang::tr (elt::kPresets[i].name), i + 1);
         presetBox.addSectionHeading (eltlang::tr ("BAS – prawdziwa gitara basowa"));
         for (int i = 0; i < eltbass::kNumPresets; ++i) presetBox.addItem (eltlang::tr (eltbass::kPresets[i].name), elt::kNumPresets + i + 1);
         presetBox.addSectionHeading (eltlang::tr ("Klasyczne"));
@@ -874,7 +977,7 @@ private:
     void step (int d)
     {
         // kolejnosc jak na liscie: najpierw NOKAUT, potem klasyczne
-        Array<int> order; order.add (elt::kNumPresets - 1); for (int i = elt::kNumClassicPresets; i < elt::kNumPresets + eltbass::kNumPresets; ++i) if (i != elt::kNumPresets - 1) order.add (i); for (int i = 0; i < elt::kNumClassicPresets; ++i) order.add (i);
+        Array<int> order; order.add (elt::kStayBrutal); order.add (elt::kJuicy); for (int i = elt::kNumClassicPresets; i < elt::kNumPresets + eltbass::kNumPresets; ++i) if (i != elt::kStayBrutal && i != elt::kJuicy) order.add (i); for (int i = 0; i < elt::kNumClassicPresets; ++i) order.add (i);
         int pos = order.indexOf (proc.getCurrentProgram()); pos = (pos + d + order.size()) % order.size();
         presetBox.setSelectedId (order[pos] + 1, sendNotificationSync);
     }
@@ -892,7 +995,7 @@ private:
         }), true);
     }
 
-    EltronusProcessor& proc; eltskin::KnobLAF laf;
+    EltronusProcessor& proc; SharedResourcePointer<elt3::Assets> skinImages; eltskin::KnobLAF laf; int dragMic = -1, peakTicks = 0; bool dragMoved = false; String dragText; eltskin::MicDraw dragFrom; juce::Point<float> dragOff;
     ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton abBtn, muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltgate::GateProWindow> gateProWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
     bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; std::unique_ptr<eltnam::Window> namWin; std::unique_ptr<eltroomui::RoomWindow> roomWin; std::unique_ptr<eltroomui::RoomButton> roomBtn; bool standalone = false; float vuShown = 0.0f;

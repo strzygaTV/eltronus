@@ -1,6 +1,6 @@
 NAPIERDALATOR – Eltronus
 guitar and bass amp for death metal: VST3 plugin + standalone program (Windows 10/11, 64-bit)
-VERSION 2.6.1 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
+VERSION 3.0 – stable version (security audit: see AUDYT.txt). Free, open source (GNU GPL 3).
 
 WHO IS WHO
   Idea, concept, tones, names, testing:  Ron Cyanide / FEKALIA DIABŁA (Poland)
@@ -19,6 +19,7 @@ LANGUAGE AND SKIN
   Polski / English, and the skin: "Eltronus" (looks like the real amp) or "modern" (flat, dark).
   The skin changes at once. The language changes after you reopen the plugin window (standalone: after a restart).
 
+NEW IN 3.0: new photorealistic analogue skin (own 3D render: speakers with real-looking cones, metal knobs with a lit scale, power meter, PEAK lamp, microphones and pedal housings). Drag the microphones in front of the cabinet with the mouse: sideways, closer or farther, each one separately; right-click puts them back. New JUICY rig: a British-style head with thick mids, a heavy 4x12 cabinet and a ready-made tone "JUICY RIG". Two new pedals: METAL DISTORTION 2 (dense distortion with tunable mids, classic and tight mode) and NEBULA (boutique stereo phaser with 4, 6 or 8 stages). Fixes: the recorder no longer loses a take after a failed project save, switching BASS mode and the modelling is click-free, safer tab loading, no more cut-off labels in Hungarian and Russian. Old projects sound as before. Note: if your music software automates the amp or cabinet choice, check those lanes, the lists are longer now. Tuned by measurement, not by ear.
 NEW IN 2.6.1: a large set of fixes after a full review, no new features. Sound: the LIMITER now turns the level down instead of clipping and its Release knob works; the HARMONIZER is in tune, chords included; ROOM hardly changes the loudness when switched on, and its gate, spring and decay times match the settings; the EQ sounds the same at 48, 96 and 192 kHz; your own IR is as loud as the built-in cabinets; GATE PRO also works in BASS mode. No more clicks when switching the EQ or turning LOW CUT, HIGH CUT, TREBLE and the Time knobs of DELAY and TAPE ECHO. Drums: changing the kit while playing is safe. Recorder: takes are no longer lost or swapped when a project is saved again, and projects opened at another sample rate keep their timing. A/B and your own presets no longer switch the drums off or erase the tab. ROOM and the drum reverb use almost no CPU in silence. Note: old projects using the LIMITER, HARMONIZER or ROOM will sound different (ROOM usually quieter), and the EQ at 96 and 192 kHz now sounds as it does at 48. Old projects with your own IR keep their loudness until you load the file again. Checked by measurement, not by ear.
 NEW IN 2.6.0: new TUBE knob: the dirt of a hot tube amp (grit that stays in the decay, less glass on top) at almost the same loudness. The window shows a tube in its socket behind a metal grille; the higher the knob, the brighter it glows. At zero the sound is exactly as before, and old projects open at zero. Not used in BASS mode or with a .nam model. Checked by measurement, not by ear.
 NEW IN 2.5.0: new modelling of the amp, cabinets and drive pedals, tuned against measurements of real gear: lows trimmed before the distortion and given back after the power stage, valves with their own bias point, a power supply that sags under hard playing, cabinets with box resonance, cone break-up and a steep top-end roll-off; OVERDRIVE, DISTORTION and SWEDISH SAW pedals refined. Preset loudness is almost unchanged. Old projects and your own presets sound exactly as before; to choose: Options > "New amp and cabinet modelling". Tuned by measurement, not by ear.
@@ -49,7 +50,7 @@ amp, drums from the drum machine. Then trim, split, cut out a part, turn a clip 
 set volume and pan, undo/redo, load an audio file, export the mix to WAV. Projects are saved automatically. The top-left menu
 is now called "Options" (in Polish "Opcje"; also translated to Hungarian and Russian).
 
-NEW IN 1.6.15: sound polish and fixes. Drive pedals (overdrive, saw, metal zone, distortion, fuzz, distortion plus)
+NEW IN 1.6.15: sound polish and fixes. Drive pedals (overdrive, saw, metal distortion, distortion, fuzz, distortion plus)
 are computed at 4x the sample rate: much less digital grit on top, same tone at 44.1, 48, 96 and 192 kHz. BASS mode no
 longer loses low end at 96/192 kHz. A damaged .txt tab file can no longer crash the program.
 
@@ -188,9 +189,9 @@ IF "AUDIO SETTINGS" SHOWS AN ERROR OR THE DEVICE WILL NOT OPEN
 WHAT IS INSIDE
   - 7 amp models, including Eltronus, Buzzsaw (Swedish chainsaw), Brutal Death and NOKAUT.
   - Knobs: Gain, Bass, Mid, Treble, Presence, Level, Gate, Tight. Boost in front of the amp.
-  - Cabinet and mics: 11 cabinets, 2 microphones with a mix, mic position and distance, cabinet resonance,
+  - Cabinet and mics: 12 cabinets, 2 microphones with a mix, mic position and distance, cabinet resonance,
     low cut, high cut, live response curve. You can load your own IR file (WAV).
-  - 57 factory tones: 14 "STYLES" (meaty death metal), 6 "STONER", "STAY BRUTAL", 8 "NOKAUT", 9 "BASS"
+  - 58 factory tones: 14 "STYLES" (meaty death metal), 6 "STONER", "STAY BRUTAL", "JUICY RIG", 8 "NOKAUT", 9 "BASS"
     and 19 classics. Your own presets: Save / Delete.
   - BASS mode: the "Mode: GUITAR" button switches to a bass amp. Plug in a real bass, no octaver.
     6 bass heads, 8 bass cabinets, drive, blend, compressor, EQ, gate.
