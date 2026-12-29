@@ -723,14 +723,18 @@ public:
         const auto s = proc.cabSettings(); const int ct = s.cab; const bool real = ct != elt::kCabNone && ct != elt::kCabIR;
         const int spk = real ? jmax (1, elt::cabDefs()[(size_t) ct].speakers) : 1;
         if (bm) { const int bc = jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load()); const int n = eltbass::kCabSpeakers[bc];
-                  eltskin::drawSpeakersAndMic (g, eltskin::grilleRect (cabRect()), jmax (1, n), n > 0, 10.0f - proc.apvts.getRawParameterValue ("bMic")->load(), 1.0f); }
+                  const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakers (g, gr, jmax (1, n)); eltskin::drawMics (g, gr, jmax (1, n), micsNow(), 0, dragMic);
+                  if (n > 0) micHint (g, gr, eltlang::tr ("przeciągnij mikrofon w bok: środek = jaśniej, brzeg = ciemniej")); }
         else
         {
-            const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakersAndMic (g, gr, spk, real, s.pos, s.dist, s.mics, real);
-            if (real) { g.setColour (Colour (0x99ffffff)); g.setFont (Font (FontOptions (10.0f, Font::bold))); g.drawText (eltlang::tr ("kliknij głośnik albo środek: mikrofon wł./wył.") + "  (" + String (elt::micsCount (s.mics)) + ")", gr.withTop (gr.getBottom() - 13.0f).translated (0.0f, 2.0f), Justification::centred); }
+            const auto gr = eltskin::grilleRect (cabRect()); eltskin::drawSpeakers (g, gr, spk); const int slots = jlimit (1, 4, spk), all = ((1 << slots) - 1) | (slots >= 2 ? 16 : 0);
+            eltskin::drawMics (g, gr, spk, micsNow(), real ? all & ~s.mics : 0, dragMic);
+            if (real) { micHint (g, gr, eltlang::tr ("przeciągnij mikrofon: w bok, w górę = bliżej, w dół = dalej\nkliknięcie w głośnik albo środek = mikrofon wł./wył.")); }
         }
         eltskin::drawHeadDividers (g, headRect(), ! bm); if (! bm) eltskin::drawLamp (g, headRect(), (float) knob[14].getValue() * 0.1f);
         eltskin::drawVuNeedle (g, headRect(), vuShown);
+        if (peakTicks > 0 && eltlang::skin() != eltlang::skinModern)                                              // lampka PIK: wyjscie doszlo do granicy przesterowania
+        { const auto pk = peakRect().toFloat().reduced (9.0f); elt3::glow (g, pk.getCentreX(), pk.getCentreY(), 26.0f, 1.0f); g.setGradientFill (ColourGradient (Colour (0xffe9f4ff), pk.getCentreX(), pk.getCentreY(), Colour (0xff2f86ff), pk.getX(), pk.getY(), true)); g.fillRoundedRectangle (pk, 2.5f); }
         auto label = [&g] (const String& t, juce::Rectangle<int> r, Justification j) { g.setColour (Colours::black.withAlpha (0.7f)); g.drawFittedText (t, r.translated (0, 1), j, 1, 0.7f); g.setColour (Colour (0xfff2efe6)); g.drawFittedText (t, r, j, 1, 0.7f); };
         g.setFont (Font (FontOptions (13.0f, Font::bold)));
         const auto pr = panelRect();
@@ -758,18 +762,90 @@ public:
         paintCurve (g, curveRect());
         // dolna tabliczka: wsparcie (przyciski) + wersja i prawa. Dedykacja jest w oknie "O wtyczce / prawa" i na ekranie powitalnym.
         const bool modern = eltlang::skin() == eltlang::skinModern;
-        g.setColour (modern ? Colour (0xffe8ecf6) : Colour (0xff24180a)); g.setFont (Font (FontOptions (15.0f, Font::bold)));
+        g.setColour (Colour (0xffe8ecf6)); g.setFont (Font (FontOptions (15.0f, Font::bold)));
         g.drawText (eltlang::tr ("WERSJA ") + ELTRONUS_VERSION, 470, 772, 296, 20, Justification::centredRight);
-        g.setColour (modern ? Colour (0xff9a9ca6) : Colour (0xff3a2a14)); g.setFont (Font (FontOptions (10.5f, Font::bold)));
+        g.setColour (modern ? Colour (0xff9a9ca6) : Colour (0xffa9b8d8)); g.setFont (Font (FontOptions (10.5f, Font::bold)));
         g.drawFittedText (eltlang::tr (eltskin::kRightsShort) + eltlang::tr ("  •  freeware"), 470, 794, 296, 24, Justification::centredRight, 2, 0.9f);
     }
-    // Klikniecie w obrazek paczki: stawia albo zabiera mikrofon przy tym glosniku (srodek = mikrofon miedzy glosnikami). Zawsze zostaje co najmniej jeden.
+    // ---- Mikrofony przy paczce: przeciaganie (w bok = pozycja na membranie, w gore i w dol = odleglosc), klikniecie w glosnik albo srodek = mikrofon wl./wyl. (zawsze zostaje co najmniej jeden),
+    // prawy przycisk = wszystkie wracaja tam, gdzie wskazuja galki, kolko myszy = odleglosc.
+    std::vector<eltskin::MicDraw> micsNow() const
+    {
+        std::vector<eltskin::MicDraw> v; const auto gr = eltskin::grilleRect (cabRect()); float cx, cy, r;
+        if (proc.isBass())
+        {
+            const int n = eltbass::kCabSpeakers[jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load())]; if (n <= 0) return v;
+            eltskin::speakerCentre (gr, n, 0, cx, cy, r); eltskin::MicDraw m; m.type = 2; m.r = jmax (38.0f, jmin (r, 62.0f)); m.at = elt3::micPlace (cx, cy, r, 10.0f - proc.apvts.getRawParameterValue ("bMic")->load(), 1.0f, false, false); v.push_back (m); return v;
+        }
+        const auto s = proc.cabSettings(); if (s.cab == elt::kCabNone || s.cab == elt::kCabIR) return v; const int n = jmax (1, elt::cabDefs()[(size_t) s.cab].speakers); const bool pair = s.mix > 0.0f && s.mix < 10.0f;
+        for (int k = 0; k < 5; ++k)
+        {
+            if (((s.mics >> k) & 1) == 0) continue; eltskin::slotCentre (gr, n, k, cx, cy, r); const bool left = ((s.left >> k) & 1) != 0;
+            for (int q = pair ? 1 : 0; q >= 0; --q)                                                              // drugi z pary rysowany pod pierwszym
+            {
+                const auto c = s.at (k, q == 1); eltskin::MicDraw m; m.slot = k; m.second = q == 1; m.type = q == 1 || s.mix >= 10.0f ? s.mic2 : s.mic1; m.r = jmin (r, 66.0f);
+                m.at = elt3::micPlace (cx, cy, r, c.pos, c.dist, left, k == 4); if (q == 1) { m.at.x += 11.0f; m.at.y += 2.0f; } v.push_back (m);
+            }
+        }
+        return v;
+    }
+    int micUnder (juce::Point<float> p) const                                                                   // ktory mikrofon jest pod myszka: najpierw glowica, potem korpus
+    {
+        const auto v = micsNow(); int best = -1; float bd = 15.0f; for (size_t i = 0; i < v.size(); ++i) { const float d = p.getDistanceFrom ({ v[i].at.x, v[i].at.y }); if (d < bd) { bd = d; best = (int) i; } }
+        if (best < 0) for (size_t i = 0; i < v.size(); ++i) { const float s = v[i].at.scale * v[i].r, dy = (p.y - v[i].at.y) / s, x = v[i].at.x + (v[i].second ? 0.30f * dy * s : 0.0f); if (dy > -0.2f && dy < 1.25f && std::abs (p.x - x) < 0.24f * s) best = (int) i; }
+        return best;
+    }
+    void micHint (Graphics& g, juce::Rectangle<float> gr, String t) const
+    {
+        if (dragMic >= 0 && dragText.isNotEmpty()) t = dragText; const auto r = gr.withTop (gr.getBottom() - 23.0f).translated (0.0f, 2.0f).reduced (6.0f, 0.0f);
+        g.setColour (Colours::black.withAlpha (0.62f)); g.fillRoundedRectangle (r, 4.0f); g.setColour (dragMic >= 0 ? Colour (0xffd7e8ff) : Colour (0xb8dfe8f8)); g.setFont (Font (FontOptions (dragMic >= 0 ? 10.5f : 9.0f, Font::bold))); g.drawFittedText (t, r.toNearestInt().reduced (4, 0), Justification::centred, 2, 0.75f);
+    }
+    void setMicAt (const eltskin::MicDraw& m, juce::Point<float> p)
+    {
+        const auto gr = eltskin::grilleRect (cabRect()); float cx, cy, r; auto put = [this] (const char* id, float v) { if (auto* q = proc.apvts.getParameter (id)) { const float n = q->convertTo0to1 (v); if (std::abs (n - q->getValue()) > 1.0e-5f) q->setValueNotifyingHost (n); } };
+        if (proc.isBass())
+        {
+            const int n = jmax (1, eltbass::kCabSpeakers[jlimit (0, nb::kNumCabs - 1, (int) proc.apvts.getRawParameterValue ("bCab")->load())]); eltskin::speakerCentre (gr, n, 0, cx, cy, r);
+            const float v = jlimit (0.0f, 10.0f, (p.x - cx) / (r * 0.086f)); put ("bMic", 10.0f - v); dragText = eltlang::tr ("Od środka membrany: %1 cm").replace ("%1", String (v * 1.25f, 1)); return;
+        }
+        const auto s = proc.cabSettings(); const int n = jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), k = m.slot; eltskin::slotCentre (gr, n, k, cx, cy, r); if (m.second) { p.x -= 11.0f; p.y -= 2.0f; }
+        const bool centre = k == 4, one = elt::micsCount (s.mics) == 1; const float sx = (p.x - cx) / (r * 0.086f); float dist = jlimit (0.0f, 10.0f, (p.y - cy) / (r * 0.062f)); dist = std::round (dist * 10.0f) * 0.1f;
+        bool left = ((s.left >> k) & 1) != 0; if (! m.second && ! centre && std::abs (sx) > 0.15f) { left = sx < 0.0f; proc.micLeft = left ? (s.left | (1 << k)) : (s.left & ~(1 << k)); }
+        const float pos = std::round (jlimit (0.0f, 10.0f, left ? -sx : sx) * 10.0f) * 0.1f;
+        if (m.second) { if (! centre) proc.mic2Dx = pos - s.at (k).pos; proc.mic2Dd = dist - s.at (k).dist; }
+        else
+        {   // drugi mikrofon z pary zostaje tam, gdzie stal, jezeli byl juz osobno przesuniety; inaczej idzie razem z pierwszym
+            if (one) { proc.micDx[k] = 0.0f; proc.micDd[k] = 0.0f; if (! centre) put ("micPos", pos); put ("micDist", dist); }
+            else { if (! centre) proc.micDx[k] = pos - s.pos; proc.micDd[k] = dist - s.dist; }
+        }
+        dragText = eltlang::tr ("Od membrany: %1 cm").replace ("%1", String (3.0f + 3.0f * dist, 1)) + (centre ? String() : "   |   " + eltlang::tr ("Od środka membrany: %1 cm").replace ("%1", String (pos * 1.25f, 1)));
+        proc.refreshCab();
+    }
+    void micGesture (bool begin) { for (auto* id : { "micPos", "micDist", "bMic" }) if (auto* q = proc.apvts.getParameter (id)) { if ((String (id) == "bMic") != proc.isBass()) continue; if (begin) q->beginChangeGesture(); else q->endChangeGesture(); } }
     void mouseDown (const MouseEvent& e) override
     {
-        if (proc.isBass()) return; const auto s = proc.cabSettings(); if (s.cab == elt::kCabNone || s.cab == elt::kCabIR) return;
-        const int slot = eltskin::micSlotAt (eltskin::grilleRect (cabRect()), jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), e.position); if (slot < 0) return;
+        dragMic = -1; dragMoved = false; dragText.clear(); if (! eltskin::grilleRect (cabRect()).expanded (4.0f).contains (e.position)) return;
+        if (e.mods.isPopupMenu()) { if (! proc.isBass()) { proc.micsHome(); proc.refreshCab(); repaint(); } return; }
+        const int i = micUnder (e.position); if (i < 0) return; dragFrom = micsNow()[(size_t) i]; dragMic = i; dragOff = e.position - juce::Point<float> (dragFrom.at.x, dragFrom.at.y);
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (dragMic < 0) return; if (! dragMoved) { if (e.getDistanceFromDragStart() < 3) return; dragMoved = true; micGesture (true); }
+        setMicAt (dragFrom, e.position - dragOff); repaint (cabRect());
+    }
+    void mouseUp (const MouseEvent& e) override
+    {
+        const bool moved = dragMoved; const int was = dragMic; dragMic = -1; dragMoved = false; dragText.clear(); if (moved) { micGesture (false); proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true)); repaint (cabRect()); return; }
+        if (e.mods.isPopupMenu() || proc.isBass()) return; const auto s = proc.cabSettings(); if (s.cab == elt::kCabNone || s.cab == elt::kCabIR || ! eltskin::grilleRect (cabRect()).contains (e.position)) return;
+        const int slot = was >= 0 ? dragFrom.slot : eltskin::micSlotAt (eltskin::grilleRect (cabRect()), jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), e.position); if (slot < 0) return;
         const int nm = elt::micsValid (s.mics ^ (1 << slot), s.cab); if ((s.mics ^ (1 << slot)) == 0 || nm == s.mics) return;
-        proc.micMask = nm; proc.refreshCab(); repaint();
+        proc.micMask = nm; proc.refreshCab(); proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true)); repaint();
+    }
+    void mouseMove (const MouseEvent& e) override { setMouseCursor (eltskin::grilleRect (cabRect()).contains (e.position) && micUnder (e.position) >= 0 ? MouseCursor::DraggingHandCursor : MouseCursor::NormalCursor); }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        const int i = proc.isBass() ? -1 : micUnder (e.position); if (i < 0 || std::abs (w.deltaY) < 1.0e-4f) return; auto m = micsNow()[(size_t) i]; const auto gr = eltskin::grilleRect (cabRect()); const auto s = proc.cabSettings(); float cx, cy, r; eltskin::slotCentre (gr, jmax (1, elt::cabDefs()[(size_t) s.cab].speakers), m.slot, cx, cy, r);
+        setMicAt (m, { m.at.x, m.at.y + (w.deltaY > 0 ? -1.0f : 1.0f) * r * 0.062f * 0.5f }); dragText.clear(); repaint (cabRect());
     }
     void resized() override
     {
@@ -806,6 +882,7 @@ private:
         if (namWin == nullptr) { namWin = std::make_unique<eltnam::Window> (proc.nam, proc.engine.namMode, &laf); namWin->centreAroundComponent (this, namWin->getWidth(), namWin->getHeight()); }
         namWin->setVisible (true); namWin->toFront (true);
     }
+    juce::Rectangle<int> peakRect() const { return { headRect().getX() + 701, headRect().getY() + 15, 40, 50 }; }
     juce::Rectangle<int> headRect() const { return { 20, 104, 760, 228 }; }
     juce::Rectangle<int> cabRect() const { return { 20, 352, 300, 400 }; }
     juce::Rectangle<int> panelRect() const { return { 336, 352, 444, 400 }; }
@@ -835,6 +912,7 @@ private:
             const float pk = proc.outPeak.exchange (0.0f), tgt = jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (pk, -60.0f) + 36.0f) / 36.0f);
             const float nv = tgt > vuShown ? vuShown + (tgt - vuShown) * 0.6f : vuShown + (tgt - vuShown) * 0.12f;
             if (std::abs (nv - vuShown) > 0.002f) { vuShown = nv; repaint (eltskin::vuRect (headRect())); }
+            const int was = peakTicks; if (pk >= 0.966f) peakTicks = 12; else if (peakTicks > 0) --peakTicks; if ((was > 0) != (peakTicks > 0)) repaint (peakRect());
         }
         const bool bm = proc.isBass();
         if (bm != bassShown)
@@ -917,7 +995,7 @@ private:
         }), true);
     }
 
-    EltronusProcessor& proc; eltskin::KnobLAF laf;
+    EltronusProcessor& proc; SharedResourcePointer<elt3::Assets> skinImages; eltskin::KnobLAF laf; int dragMic = -1, peakTicks = 0; bool dragMoved = false; String dragText; eltskin::MicDraw dragFrom; juce::Point<float> dragOff;
     ComboBox modelBox, boostBox, cabBox, mic1Box, mic2Box, presetBox; TextButton abBtn, muteBtn, prevBtn, nextBtn, saveBtn, delBtn, irBtn, aboutBtn, coffeeBtn, fbBtn, menuBtn, audioBtn, eqBtn, tunerBtn, bassBtn, gateBtn, optBtn; int chosenLang = eltlang::lang(); std::unique_ptr<eltgate::GateWindow> gateWin; std::unique_ptr<eltgate::GateProWindow> gateProWin; std::unique_ptr<eltsplash::Splash> splash; eltupd::Checker updater; eltupd::Installer installer; TextButton pedalBtn, drumBtn, tabBtn; std::unique_ptr<eltdrumui::DrumWindow> drumWin; std::unique_ptr<elttab::TabWindow> tabWin; std::unique_ptr<eltmultiui::MultiWindow> multiWin; std::unique_ptr<eltmultiui::CassetteButton> cassetteBtn; std::unique_ptr<eltpedal::PedalWindow> pedalWin; ComboBox bHeadBox, bCabBox; Slider bk[10];
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> bAtt[10]; std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> aBHead, aBCab; std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> aBass;
     bool bassShown = false; int shownBCab = -1; float shownBMic = -1; std::unique_ptr<elteq::EqWindow> eqWin; std::unique_ptr<elttuner::TunerWindow> tunerWin; std::unique_ptr<eltnam::Window> namWin; std::unique_ptr<eltroomui::RoomWindow> roomWin; std::unique_ptr<eltroomui::RoomButton> roomBtn; bool standalone = false; float vuShown = 0.0f;
