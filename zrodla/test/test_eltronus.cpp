@@ -369,8 +369,8 @@ static void v3Tests()
     auto src = Desktop::getInstance().getMainMouseSource();
     for (int skin = 0; skin < 2; ++skin)
     {   // myszka na obrazku paczki
-        const int skWas = eltlang::skinRef(); eltlang::skinRef() = skin; const String nm = skin ? " (nowoczesna)" : " (analogowa)";
-        EltronusProcessor p; p.prepareToPlay (sr, 512); p.applyPreset (elt::kJuicy); p.refreshCab(); auto ui = std::make_unique<EltronusUI> (p); const auto gr = eltskin::grilleRect ({ 20, 352, 300, 400 });
+        const int skWas = eltlang::skinRef(); const String nm = skin ? " (nowoczesna)" : " (analogowa)";
+        EltronusProcessor p; p.prepareToPlay (sr, 512); p.applyPreset (elt::kJuicy); p.refreshCab(); auto ui = std::make_unique<EltronusUI> (p); eltlang::skinRef() = skin; const auto gr = eltskin::grilleRect ({ 20, 352, 300, 400 });
         auto ev = [&] (juce::Point<float> at, juce::Point<float> from, int mods, bool drag) { const auto t = Time::getCurrentTime(); return MouseEvent (src, at, ModifierKeys (mods), 0.5f, 0, 0, 0, 0, ui.get(), ui.get(), t, from, t, 1, drag); };
         auto drag = [&] (juce::Point<float> a, juce::Point<float> b) { ui->mouseDown (ev (a, a, ModifierKeys::leftButtonModifier, false)); for (int k = 1; k <= 8; ++k) ui->mouseDrag (ev (a + (b - a) * ((float) k / 8.0f), a, ModifierKeys::leftButtonModifier, true)); ui->mouseUp (ev (b, a, 0, true)); };
         auto first = [&] (int slot, bool second) { for (auto& m : ui->micsNow()) if (m.slot == slot && m.second == second) return m; return eltskin::MicDraw(); };
