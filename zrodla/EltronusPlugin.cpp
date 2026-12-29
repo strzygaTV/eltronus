@@ -283,10 +283,20 @@ public:
     int lastLatencyReported = -1;                                                  // opoznienie zgloszone hostowi (oversampling + wyprzedzenie bramki PRO)
     std::atomic<bool> muted { false }; float muteG = 1.0f;                       // przycisk MUTE (wyciszenie wyjscia)
     std::atomic<int> micMask { 1 };                                              // ktore mikrofony stoja przy paczce (bity jak w elt::CabSettings::mics); zapis w stanie wtyczki
+    // Mikrofony przesuniete reka (3.0): odchylki od galek dla 5 miejsc, drugi mikrofon z pary, strona membrany
+    std::atomic<float> micDx[5] {}, micDd[5] {}, mic2Dx { 0.0f }, mic2Dd { 0.0f }; std::atomic<int> micLeft { 0 };
+    void micsHome() { for (int i = 0; i < 5; ++i) { micDx[i] = 0.0f; micDd[i] = 0.0f; } mic2Dx = 0.0f; mic2Dd = 0.0f; micLeft = 0; }
+    String micsToString() const { String s; for (int i = 0; i < 5; ++i) s << String (micDx[i].load(), 2) << "," << String (micDd[i].load(), 2) << ","; s << String (mic2Dx.load(), 2) << "," << String (mic2Dd.load(), 2) << "," << micLeft.load(); return s; }
+    void micsFromString (const String& t)
+    {
+        micsHome(); if (t.length() > 400) return; const auto p = StringArray::fromTokens (eltfx::cleanSettingsText (t), ",", ""); if (p.size() < 13) return; auto val = [&p] (int i) { const float v = p[i].getFloatValue(); return std::isfinite (v) ? jlimit (-10.0f, 10.0f, v) : 0.0f; };
+        for (int i = 0; i < 5; ++i) { micDx[i] = val (2 * i); micDd[i] = val (2 * i + 1); } mic2Dx = val (10); mic2Dd = val (11); micLeft = jlimit (0, 31, p[12].getIntValue());
+    }
     elt::CabSettings cabSettings() const
     {
         elt::CabSettings s; s.cab = (int) cab->load(); s.mic1 = (int) mic1->load(); s.mic2 = (int) mic2->load();
-        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); s.mics = elt::micsValid (micMask.load(), s.cab); s.gen = genParam->load() > 0.5f ? 1 : 0; return s;
+        s.mix = cabKnob[0]->load(); s.pos = cabKnob[1]->load(); s.dist = cabKnob[2]->load(); s.thump = cabKnob[3]->load(); s.mics = elt::micsValid (micMask.load(), s.cab); s.gen = genParam->load() > 0.5f ? 1 : 0;
+        for (int i = 0; i < 5; ++i) { s.dx[i] = micDx[i].load(); s.dd[i] = micDd[i].load(); } s.dx2 = mic2Dx.load(); s.dd2 = mic2Dd.load(); s.left = micLeft.load(); return s;
     }
     // Przeliczenie kolumny po zmianie ustawien (watek wiadomosci; w testach wolane recznie)
     void refreshCab() { const ScopedLock sl (prepLock); const auto s = cabSettings(); if (prepared && (s != engine.cabNow || forceCab)) { forceCab = false; engine.setCab (s); } }
@@ -297,7 +307,7 @@ public:
     void setParam (const char* id, float v) { if (auto* pr = apvts.getParameter (id)) pr->setValueNotifyingHost (pr->convertTo0to1 (v)); }
     void applyPreset (int i)
     {
-        micMask = 1;                                                             // gotowe brzmienia sa ustawione na jeden mikrofon
+        micMask = 1; micsHome();                                                 // gotowe brzmienia sa ustawione na jeden mikrofon
         setParam ("modelGen", (float) prefGen);                                  // po starym projekcie (klasyczne) gotowe brzmienie wraca do modelowania wybranego w menu
         engine.namMode = eltnam::off;                                            // gotowe brzmienie = wzmacniacz Eltronus (model .nam zostaje wczytany, tylko wylaczony)
         if (i >= elt::kNumPresets)                                               // brzmienia basowe
@@ -324,7 +334,7 @@ public:
     void getStateInformation (MemoryBlock& d) override
     {
         auto st = apvts.copyState(); std::unique_ptr<XmlElement> x (st.createXml());
-        x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.nameForState()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
+        x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("programs", elt::kNumPresets); x->setAttribute ("micMove", micsToString()); saveNam (*x); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); x->setAttribute ("multiProj", multi.nameForState()); drums.save (*x); rack.save (*x); tabDoc.save (*x); saveTabSettings (*x); copyXmlToBinary (*x, d);
     }
     void setStateInformation (const void* data, int size) override
     {
@@ -338,8 +348,12 @@ public:
     {
         if (! x.hasTagName (apvts.state.getType())) return;
         { auto t = ValueTree::fromXml (x); t.removeAllProperties (nullptr); apvts.replaceState (t); }   // same parametry: reszta (perkusja, tabulatura, wtyczki) ma swoje miejsce i nie moze wracac z dawnego zapisu
-        currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), x.getIntAttribute ("program", project ? 0 : currentProgram));
-        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.gateProFromString (x.getStringAttribute ("gatePro")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); if (project && x.hasAttribute ("multiProj")) { multi.stateName = x.getStringAttribute ("multiProj"); multi.statePending = true; } if (project) { drums.load (x); rack.load (x); tabDoc.load (x); loadTabSettings (x); }
+        {   // brzmienia basowe stoja za gitarowymi: numer z projektu, w ktorym gitarowych bylo mniej, trzeba przesunac
+            const int had = x.getIntAttribute ("programs", elt::kNumPresets26); int pg = x.getIntAttribute ("program", project ? 0 : currentProgram);
+            if (x.hasAttribute ("program") && had > 0 && had < elt::kNumPresets && pg >= had) pg += elt::kNumPresets - had;
+            currentProgram = jlimit (0, jmax (0, getNumPrograms() - 1), pg);
+        }
+        irPath = x.getStringAttribute ("ir"); if (! CharPointer_UTF8::isValidString (irPath.toRawUTF8(), (int) std::strlen (irPath.toRawUTF8()))) irPath.clear(); engine.eq.fromString (x.getStringAttribute ("eq")); engine.gateSet.fromString (x.getStringAttribute ("gate")); engine.gateProFromString (x.getStringAttribute ("gatePro")); engine.pedals.fromString (x.getStringAttribute ("pedals")); micMask = jlimit (1, elt::kMicAll, x.getIntAttribute ("mics", 1)); micsFromString (x.getStringAttribute ("micMove")); if (project && x.hasAttribute ("multiProj")) { multi.stateName = x.getStringAttribute ("multiProj"); multi.statePending = true; } if (project) { drums.load (x); rack.load (x); tabDoc.load (x); loadTabSettings (x); }
         if (! elt::Engine::irPathAllowed (irPath)) irPath.clear();                                // obca sciezka z projektu: tylko lokalny plik dzwiekowy, nigdy adres sieciowy
         else if (! engine.loadUserIR (File (irPath))) { /* pliku nie ma na tym komputerze - zostaje sama nazwa, kolumna gra bez IR */ }
         engine.irLegacyLevel = irPath.isNotEmpty() && x.getIntAttribute ("irLevel", 0) < 1;
@@ -371,7 +385,7 @@ public:
         tab.bpm = (float) (std::isfinite (b) ? jlimit (30.0, 400.0, b) : 120.0); tab.vol = (float) (std::isfinite (v) ? jlimit (0.0, 1.5, v) : 0.8);
         tab.startBeat = 0.0; tab.setUiData (tabDoc.playData());
     }
-    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
+    std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("programs", elt::kNumPresets); x->setAttribute ("micMove", micsToString()); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
 private:
 public:
     void multiTimer()
@@ -864,11 +878,12 @@ private:
     void refreshPresets()
     {
         users = UserPresets::names(); presetBox.clear (dontSendNotification);
-        presetBox.addSectionHeading ("STAY BRUTAL"); presetBox.addItem (eltlang::tr (elt::kPresets[elt::kNumPresets - 1].name), elt::kNumPresets);
+        presetBox.addSectionHeading ("STAY BRUTAL"); presetBox.addItem (eltlang::tr (elt::kPresets[elt::kStayBrutal].name), elt::kStayBrutal + 1);
+        presetBox.addSectionHeading (eltlang::tr ("SOCZYSTY – cały zestaw")); presetBox.addItem (eltlang::tr (elt::kPresets[elt::kJuicy].name), elt::kJuicy + 1);
         presetBox.addSectionHeading (eltlang::tr ("NOKAUT"));
         for (int i = elt::kNumClassicPresets; i < elt::kNumClassicPresets + 8; ++i) presetBox.addItem (eltlang::tr (elt::kPresets[i].name), i + 1);
         presetBox.addSectionHeading (eltlang::tr ("STYLE – mięsisty death metal"));
-        for (int i = elt::kNumClassicPresets + 8; i < elt::kNumPresets - 1; ++i) presetBox.addItem (eltlang::tr (elt::kPresets[i].name), i + 1);
+        for (int i = elt::kNumClassicPresets + 8; i < elt::kStayBrutal; ++i) presetBox.addItem (eltlang::tr (elt::kPresets[i].name), i + 1);
         presetBox.addSectionHeading (eltlang::tr ("BAS – prawdziwa gitara basowa"));
         for (int i = 0; i < eltbass::kNumPresets; ++i) presetBox.addItem (eltlang::tr (eltbass::kPresets[i].name), elt::kNumPresets + i + 1);
         presetBox.addSectionHeading (eltlang::tr ("Klasyczne"));
@@ -884,7 +899,7 @@ private:
     void step (int d)
     {
         // kolejnosc jak na liscie: najpierw NOKAUT, potem klasyczne
-        Array<int> order; order.add (elt::kNumPresets - 1); for (int i = elt::kNumClassicPresets; i < elt::kNumPresets + eltbass::kNumPresets; ++i) if (i != elt::kNumPresets - 1) order.add (i); for (int i = 0; i < elt::kNumClassicPresets; ++i) order.add (i);
+        Array<int> order; order.add (elt::kStayBrutal); order.add (elt::kJuicy); for (int i = elt::kNumClassicPresets; i < elt::kNumPresets + eltbass::kNumPresets; ++i) if (i != elt::kStayBrutal && i != elt::kJuicy) order.add (i); for (int i = 0; i < elt::kNumClassicPresets; ++i) order.add (i);
         int pos = order.indexOf (proc.getCurrentProgram()); pos = (pos + d + order.size()) % order.size();
         presetBox.setSelectedId (order[pos] + 1, sendNotificationSync);
     }

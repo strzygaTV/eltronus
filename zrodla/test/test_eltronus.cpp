@@ -643,7 +643,7 @@ int main (int argc, char** argv)
 
     std::printf ("\n== 7. Presety jako programy wtyczki, zapis/odczyt stanu, wlasne presety ==\n");
     {
-        EltronusProcessor p; check (p.getNumPrograms() == 57, "57 gotowych brzmien (19 klasycznych + 8 NOKAUT + 14 STYLE + 6 STONER + STAY BRUTAL + 9 BAS): " + String (p.getNumPrograms()));
+        EltronusProcessor p; check (p.getNumPrograms() == 58, "58 gotowych brzmien (19 klasycznych + 8 NOKAUT + 14 STYLE + 6 STONER + STAY BRUTAL + SOCZYSTY + 9 BAS): " + String (p.getNumPrograms()));
         p.setCurrentProgram (5); check ((int) p.apvts.getRawParameterValue ("model")->load() == 5 && (int) p.apvts.getRawParameterValue ("cab")->load() == 5, "Program 6 = Eltronus (model Eltronus, kolumna Eltronus 60/Tonsil)");
         p.setCurrentProgram (22); p.setParam ("gain", 3.3f);
         MemoryBlock mb; p.getStateInformation (mb);
@@ -668,7 +668,7 @@ int main (int argc, char** argv)
             check (inst != nullptr, "Instancja wtyczki utworzona " + err);
             if (inst)
             {
-                check (inst->getNumPrograms() == 57 && inst->getProgramName (19).startsWith ("NOKAUT"), "Host widzi 57 presetow, np. " + inst->getProgramName (19));
+                check (inst->getNumPrograms() == 58 && inst->getProgramName (19).startsWith ("NOKAUT"), "Host widzi 58 presetow, np. " + inst->getProgramName (19));
                 check (inst->getParameters().size() >= 19, "Host widzi " + String (inst->getParameters().size()) + " parametrow do automatyki");
                 inst->setCurrentProgram (19); inst->prepareToPlay (sr, 512); Thread::sleep (400);
                 AudioBuffer<float> b (2, in.getNumSamples()); b.copyFrom (0, 0, in, 0, 0, in.getNumSamples()); b.copyFrom (1, 0, in, 0, 0, in.getNumSamples()); MidiBuffer mb;
@@ -1079,7 +1079,7 @@ int main (int argc, char** argv)
             check (fin, "Wszystkie kostki naraz: stabilnie przy 22-192 kHz i blokach 1-4096");
         }
         {   // STAY BRUTAL
-            EltronusProcessor p1; const int sb = elt::kNumPresets - 1; p1.applyPreset (sb); const auto o = runProc (p1, in, sr, 512);
+            EltronusProcessor p1; const int sb = elt::kStayBrutal; p1.applyPreset (sb); const auto o = runProc (p1, in, sr, 512);
             check (p1.getProgramName (sb).startsWith ("STAY BRUTAL") && (int) p1.apvts.getRawParameterValue ("cab")->load() == 11 && String::fromUTF8 (elt::cabDefs()[11].name).startsWith ("STAY BRUTAL"), "Preset i kolumna STAY BRUTAL sa na liscie");
             const double r = rmsOf (o), pk = Decibels::gainToDecibels (o.getMagnitude (0, 0, o.getNumSamples()));
             EltronusProcessor pn; pn.applyPreset (19); const double rn = rmsOf (runProc (pn, in, sr, 512));
@@ -1104,7 +1104,7 @@ int main (int argc, char** argv)
     }
     {
         std::printf ("\n== 19. Czy slychac gitare przy kazdej czestotliwosci karty i kazdym buforze ==\n");
-        for (int prog : { 19, elt::kNumPresets - 1, 0, elt::kNumPresets })
+        for (int prog : { 19, elt::kStayBrutal, 0, elt::kNumPresets })
         {
             String txt; bool allOk = true;
             for (double s2 : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 }) for (int bsz : { 32, 64, 480, 1024 }) for (int ch : { 1, 2 })
@@ -1129,7 +1129,7 @@ int main (int argc, char** argv)
             return fine;
         };
         // wzorcowy stan
-        std::unique_ptr<XmlElement> base; { EltronusProcessor p0; p0.applyPreset (elt::kNumPresets - 1); for (int pd = 0; pd < eltfx::pdCount; ++pd) p0.engine.pedals.setOn (pd, true); MemoryBlock mb; p0.getStateInformation (mb); base = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()); }
+        std::unique_ptr<XmlElement> base; { EltronusProcessor p0; p0.applyPreset (elt::kStayBrutal); for (int pd = 0; pd < eltfx::pdCount; ++pd) p0.engine.pedals.setOn (pd, true); MemoryBlock mb; p0.getStateInformation (mb); base = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()); }
         check (base != nullptr, "Stan wtyczki da sie odczytac jako XML");
         const char* evil[] = { "nan", "-nan", "inf", "-inf", "1e30", "-1e30", "1e-40", "", "abc", "999999999999999999999", "-999999999999999999999", "0x7fffffff", "1,5", "\xff\xfe", "%s%s%n" };
         {   // a) kazdy parametr z kazda zla wartoscia
@@ -1230,7 +1230,7 @@ int main (int argc, char** argv)
             check (badS.load() == 0, "Zmiany ustawien w trakcie grania (dwa watki, 4 s, " + String (ops) + " operacji): bez awarii i bez zepsutych probek");
         }
         {   // h) praca ciagla: 3 minuty dzwieku ze wszystkimi kostkami, potem cisza - wynik ma byc stabilny
-            EltronusProcessor q; q.applyPreset (elt::kNumPresets - 1); for (int pd = 0; pd < eltfx::pdCount; ++pd) q.engine.pedals.setOn (pd, true); q.prepareToPlay (48000.0, 512); q.refreshCab(); MidiBuffer mb; AudioBuffer<float> b (2, 512); bool fine = true; float pk = 0.0f; int t = 0;
+            EltronusProcessor q; q.applyPreset (elt::kStayBrutal); for (int pd = 0; pd < eltfx::pdCount; ++pd) q.engine.pedals.setOn (pd, true); q.prepareToPlay (48000.0, 512); q.refreshCab(); MidiBuffer mb; AudioBuffer<float> b (2, 512); bool fine = true; float pk = 0.0f; int t = 0;
             const int blocks = (int) (180.0 * 48000.0 / 512.0);
             for (int k = 0; k < blocks; ++k) { for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) b.setSample (c, i, 0.5f * std::sin (0.0108f * (float) (t + i)) * (((t + i) / 24000) % 3 == 2 ? 0.0f : 1.0f)); t += 512; q.processBlock (b, mb); const float m = b.getMagnitude (0, 512); pk = jmax (pk, m); if (! std::isfinite (m)) fine = false; }
             check (fine && pk <= 1.51f && q.engine.recoveries == 0, "Praca ciagla 3 minuty ze wszystkimi 23 kostkami: stabilnie, szczyt " + String (pk, 2) + ", napraw awaryjnych " + String (q.engine.recoveries));

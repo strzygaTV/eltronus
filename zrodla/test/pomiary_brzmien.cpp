@@ -187,7 +187,7 @@ int main (int argc, char** argv)
             const auto sp = spectrum (y.data() + a, 15); std::printf ("%-46.46s rms %6.1f dB |", p.name, rmsDb (y.data() + a, n));
             for (int b = 0; b < 7; ++b) { double s = 0; for (size_t i = 0; i < sp.size(); ++i) { const double f = (double) i * SR / (double) (1 << 15); if (f >= lo[b] && f < lo[b] * 2) s += sp[i]; } std::printf (" %5.1f", 10.0 * std::log10 (s + 1e-20)); }
             std::printf ("\n"); };
-        for (int i : { 11, 13, 15, 22, 28, 31 }) show (elt::kPresets[i]);
+        for (int i : { 11, 13, 15, 22, 28, 31, elt::kJuicy }) show (elt::kPresets[i]);
         for (int i = 0; i < elt::kNumPresets; ++i) if (String (elt::kPresets[i].name).startsWith ("STONER")) show (elt::kPresets[i]);
         return 0;
     }
