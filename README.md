@@ -1,15 +1,15 @@
 # NAPIERDALATOR Eltronus™
 
-> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 27 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v3.0.0/NAPIERDALATOR_Eltronus_3.0.0.zip)**, unpack it and read `README_EN.txt`.
+> 🇬🇧 **ENGLISH:** free death metal guitar amp, VST3 plugin + standalone program for Windows 10/11 (64-bit). The plugin has English, Hungarian and Russian versions (Menu > "Language / skin"), a modern skin, a pedalboard with 27 stompboxes (overdrive, distortion, fuzz, Swedish saw, octaver, harmonizer, flanger, phaser, tape echo, reverbs and more) a limiter and, since 1.5, a **drum machine** (step grid, plays MIDI files, built-in kits or your own VST3 drum plugin). **[DOWNLOAD the ZIP](https://github.com/strzygaTV/eltronus/releases/download/v3.0.1/NAPIERDALATOR_Eltronus_3.0.1.zip)**, unpack it and read `README_EN.txt`.
 
 **Symulator wzmacniacza i paczki gitarowej do death metalu, z pedalboardem i automatem perkusyjnym (dodatek: magnetofon): wtyczka VST3 + osobny program (Windows 10/11, 64-bit).**
-**WERSJA 3.0** – nowa fotorealistyczna skórka, mikrofony przesuwane myszką, zestaw SOCZYSTY i dwie nowe kostki, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
+**WERSJA 3.0.1** – bez trzasków przy przełączaniu w trakcie grania; nowa fotorealistyczna skórka, mikrofony przesuwane myszką, zestaw SOCZYSTY i dwie nowe kostki, po audycie bezpieczeństwa ([AUDYT.txt](zrodla/dystrybucja/AUDYT.txt)). Bezpłatny, otwarty kod (GNU GPL 3).
 
 by **Ron Cyanide / FEKALIA DIABŁA** · zrobione w Polsce 🇵🇱
 
-## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_3.0.0.zip](https://github.com/strzygaTV/eltronus/releases/download/v3.0.0/NAPIERDALATOR_Eltronus_3.0.0.zip)
+## ⬇️ [POBIERZ: NAPIERDALATOR_Eltronus_3.0.1.zip](https://github.com/strzygaTV/eltronus/releases/download/v3.0.1/NAPIERDALATOR_Eltronus_3.0.1.zip)
 
-Suma kontrolna SHA-256 pliku ZIP: `1fffaeb631a7aa4e8e7eb8c0bd41494364987f0fc872ff578f34c3e2ffb6927b`
+Suma kontrolna SHA-256 pliku ZIP: `5e26bb703aea3c07adee4e2d5e4bc4e4944398be39ca368b5b71f510de176e6b`
 
 Gotowe do użycia, niczego nie trzeba kompilować.
 
@@ -114,6 +114,7 @@ Program niczego o Tobie nie wysyła. GitHub widzi przy pobieraniu adres IP kompu
 
 ## Historia wersji
 
+- **3.0.1** (30.12.2026) – same poprawki, bez nowych funkcji: koniec trzasków w trakcie grania przy zmianie wzmacniacza, kolumny (także „bez kolumny” i własnej impulsówki), paczki basowej, rodzaju kostki i kolejności kostek, przy kręceniu gałkami kostek i przy skoku gałki HIGH CUT; kostka włączona ponownie w ciszy nie oddaje dawnego echa i nie stuka. Brzmienie poza tym takie samo jak w 3.0. Test na Windows przy budowaniu: 585 OK, 0 błędów. Sprawdzone pomiarami, nie odsłuchem.
 - **3.0** (29.12.2026) – nowa fotorealistyczna skórka analogowa (własny render 3D: głośniki z membranami, metalowe gałki z podświetloną skalą, wskaźnik mocy, lampka PIK, mikrofony i obudowy kostek); mikrofony przesuwa się myszką przy paczce: w bok, bliżej i dalej, każdy osobno, a prawy przycisk odstawia je na miejsce; nowy zestaw SOCZYSTY (brytyjska głowa z grubym środkiem, ciężka kolumna 4x12 i gotowe brzmienie „SOCZYSTY ZESTAW”); dwie nowe kostki: STREFA METALU 2 (gęsty przester z przestrajanym środkiem, tryb klasyczny i ciasny) i MGŁAWICA (butikowy phaser stereo na 4, 6 albo 8 filtrach). Poprawki: magnetofon nie traci nagrania po nieudanym zapisie projektu, przełączanie trybu BAS i modelowania bez trzasku, bezpieczniejsze wczytywanie tabulatur, nieucięte napisy po węgiersku i rosyjsku. Stare projekty brzmią jak dotąd. Uwaga: jeśli Twój program muzyczny automatyzuje wybór wzmacniacza albo kolumny, sprawdź te ścieżki, bo listy są dłuższe. Brzmienie sprawdzone pomiarami, nie odsłuchem.
 - **2.6.1** (28.12.2026) – duże poprawki po przeglądzie całego programu, bez nowych funkcji: LIMITER ścisza zamiast obcinać, HARMONIZER stroi także w akordach, ROOM prawie nie zmienia głośności i w ciszy nie obciąża procesora, korektor brzmi tak samo przy 48, 96 i 192 kHz, mniej trzasków przy kręceniu gałkami, magnetofon nie gubi nagrań, A/B nie wyłącza perkusji. Stare projekty z LIMITEREM, HARMONIZEREM albo ROOM zabrzmią inaczej, a korektor przy 96 i 192 kHz zagra jak przy 48. Sprawdzone pomiarami, nie odsłuchem. Test na Windows przy budowaniu: 540 OK.
 - **2.6.0** (26.12.2026) – nowa gałka LAMPA: brud rozgrzanego pieca lampowego przy prawie tej samej głośności. W oknie lampa za metalową siatką świeci tym jaśniej, im wyżej ustawisz gałkę. Na zerze dźwięk jest taki jak dotąd, stare projekty mają zero. Nie działa w trybie BAS ani z modelem .nam. Sprawdzone pomiarami, nie odsłuchem. Test na Windows przy budowaniu: 495 OK.
