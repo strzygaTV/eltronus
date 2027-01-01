@@ -181,7 +181,18 @@ public:
     // ---- przed wzmacniaczem (mono, czysta gitara po bramce)
     void processPre (float* x, int n, Settings& s)
     {
-        sync (s); if (! anyPre && ! fading) return;
+        sync (s); if (! anyPre && ! fading) { orderNow (0); return; }
+        while (n > 0) { const int m = glide (0, n); preBlock (x, m); x += m; n -= m; }
+    }
+    // ---- za wzmacniaczem (l, r; r moze byc nullptr)
+    void processPost (float* l, float* r, int n, Settings& s)
+    {
+        sync (s); if (wipe[0] >= 0 || wipe[1] >= 0) wipeStep (n); if (! anyPost && ! fading) { orderNow (1); return; }
+        while (n > 0) { const int m = glide (1, n); postBlock (l, r, m, s); l += m; if (r != nullptr) r += m; n -= m; }
+    }
+private:
+    void preBlock (float* x, int n)
+    {
         for (int k = 0; k < kNumPre; ++k) { const int id = pre[k]; if (! active (id)) continue; const bool fd = fadeBegin (id, x, nullptr, n); switch (id)
         {
             case pdComp: for (int i = 0; i < n; ++i)
@@ -270,11 +281,11 @@ public:
                 } break;
             default: break;
         } if (fd) fadeEnd (id, x, nullptr, n); }
+        if (ordOut[0] || ordG[0] < 1.0f) orderFade (0, x, nullptr, n);
     }
-    // ---- za wzmacniaczem (l, r; r moze byc nullptr)
-    void processPost (float* l, float* r, int n, Settings& s)
+    void postBlock (float* l, float* r, int n, Settings& s)
     {
-        sync (s); if (! anyPost && ! fading) return; const int nch = r != nullptr ? 2 : 1; const float isr = 1.0f / (float) fs;
+        const int nch = r != nullptr ? 2 : 1; const float isr = 1.0f / (float) fs;
         for (int k = 0; k < kNumPost; ++k) { const int id = post[k]; if (! active (id)) continue; const bool fd = fadeBegin (id, l, r, n); switch (id)
         {
             case pdChorus: for (int i = 0; i < n; ++i)
@@ -417,15 +428,18 @@ public:
                 } break;
             default: break;
         } if (fd) fadeEnd (id, l, r, n); }
+        if (ordOut[1] || ordG[1] < 1.0f) orderFade (1, l, r, n);
     }
+public:
     // ---- limiter: ostatni w torze (po korektorze)
     static float ceilDb (float knob) { return -12.1f + 1.2f * knob; }                 // galka "Sufit" 0..10 -> -12.1 .. -0.1 dBFS
     void processLimiter (float* l, float* r, int n, Settings& s)
     {
         sync (s); if (! onC[pdLimiter]) { s.limGr.store (0.0f, std::memory_order_relaxed); return; }
-        float minG = 1.0f;
-        for (int i = 0; i < n; ++i)
+        float minG = 1.0f; int left = 0;
+        for (int i = 0; i < n; ++i, --left)
         {
+            if (left == 0) left = glide (2, n - i);
             const float a = jmax (std::abs (l[i]), r != nullptr ? std::abs (r[i]) : 0.0f) * limIn; limEnv = a > limEnv ? a : a + (limEnv - a) * limRel;
             const float g = limEnv > limCeil ? limCeil / limEnv : 1.0f; if (g < minG) minG = g;
             l[i] = jlimit (-limCeil, limCeil, l[i] * limIn * g); if (r != nullptr) r[i] = jlimit (-limCeil, limCeil, r[i] * limIn * g);
@@ -433,19 +447,108 @@ public:
         s.limGr.store (Decibels::gainToDecibels (minG, -60.0f), std::memory_order_relaxed);
     }
 private:
-    // Wlaczanie i wylaczanie kostki w trakcie grania: 10 ms plynnego przejscia miedzy sygnalem sprzed kostki i za nia (bez trzasku). Poza przejsciem nic nie kosztuje i nic nie zmienia.
-    bool active (int id) const { return onC[id] || mixG[id] > 0.0f; }
-    bool fadeBegin (int id, const float* l, const float* r, int n)
+    // Galki kostek dochodza do nowej nastawy plynnie (ok. 12 ms, krok co 32 probki), zeby krecenie nie dawalo schodkow. Bez ruchu galek nic nie kosztuje.
+    static int groupOf (int id) { return id == pdLimiter ? 2 : kPedals[id].pre ? 0 : 1; }
+    static bool remembers (int id) { return id == pdDelay || id == pdSpace || id == pdReverb || id == pdHarm; }
+    static bool ownGlide (int id, int k) { return k == 0 && (id == pdWahPedal || id == pdDelay || id == pdSpace); }      // pedal WAH i czas echa maja wlasne wygladzanie
+    int glide (int g, int n)
     {
-        const float tg = onC[id] ? 1.0f : 0.0f; if (mixG[id] == tg) return false; if (n > (int) dry[0].size()) { mixG[id] = tg; return false; }
-        std::copy (l, l + n, dry[0].begin()); if (r != nullptr) std::copy (r, r + n, dry[1].begin()); return true;
+        if (! moving[g]) return n;
+        const int m = jmin (32, n); const float a = 1.0f - std::exp (-(float) m / (0.012f * (float) fs)); bool more = false;
+        for (int i = 0; i < pdCount; ++i) if (groupOf (i) == g) for (int k = 0; k < kPedals[i].nKnobs; ++k)
+        { const float d = vT[i][k] - vC[i][k]; if (d == 0.0f) continue; if (std::abs (d) < 0.003f) vC[i][k] = vT[i][k]; else { vC[i][k] += d * a; more = true; } }
+        moving[g] = more; calc(); return m;
+    }
+    // Wlaczanie i wylaczanie kostki w trakcie grania: 10 ms plynnego przejscia miedzy sygnalem sprzed kostki i za nia (bez trzasku). Poza przejsciem nic nie kosztuje i nic nie zmienia.
+    // Zmiana rodzaju (np. liczba filtrow, glowic) idzie ta sama droga: kostka na chwile cichnie, zmienia rodzaj i wraca.
+    bool active (int id) const { return (onC[id] || mixG[id] > 0.0f) && ! (wipe[0] >= 0 && id == pdDelay) && ! (wipe[1] >= 0 && id == pdSpace); }
+    float mixTarget (int id) const { return onC[id] && typC[id] == typT[id] && ! (wipe[0] >= 0 && id == pdDelay) && ! (wipe[1] >= 0 && id == pdSpace) ? 1.0f : 0.0f; }
+    void silent (int id)                                                                    // kostka wlasnie ucichla
+    {
+        if (typC[id] != typT[id]) { typC[id] = typT[id]; calc(); }
+        clearPedal (id);                                                    // bez tego po ponownym wlaczeniu wracalo dawne echo
+    }
+    bool fadeBegin (int id, float* l, float* r, int n)
+    {
+        const float tg = mixTarget (id); if (mixG[id] == tg) return false; if (n > (int) dry[0].size()) { mixG[id] = onC[id] ? 1.0f : 0.0f; silent (id); return false; }
+        std::copy (l, l + n, dry[0].begin()); if (r != nullptr) std::copy (r, r + n, dry[1].begin());
+        if (remembers (id))                   // te kostki pamietaja wejscie, wiec i ono wchodzi plynnie: inaczej trzask wrocilby w pierwszym echu
+        { const float step = 1.0f / (0.010f * (float) fs); float g = mixG[id]; for (int i = 0; i < n; ++i) { g = tg > g ? jmin (tg, g + step) : jmax (tg, g - step); l[i] *= g; if (r != nullptr) r[i] *= g; } }
+        return true;
     }
     void fadeEnd (int id, float* l, float* r, int n)
     {
-        const float tg = onC[id] ? 1.0f : 0.0f, step = 1.0f / (0.010f * (float) fs); float g = mixG[id];
+        const float tg = mixTarget (id), step = 1.0f / (0.010f * (float) fs); float g = mixG[id];
         for (int i = 0; i < n; ++i) { g = tg > g ? jmin (tg, g + step) : jmax (tg, g - step); l[i] = dry[0][(size_t) i] + (l[i] - dry[0][(size_t) i]) * g; if (r != nullptr) r[i] = dry[1][(size_t) i] + (r[i] - dry[1][(size_t) i]) * g; }
-        mixG[id] = g; fading = false; for (int i = 0; i < pdCount; ++i) if (i != pdLimiter && mixG[i] != (onC[i] ? 1.0f : 0.0f)) fading = true;
+        mixG[id] = g; if (g == 0.0f) silent (id); checkFading();
     }
+    void checkFading() { fading = false; for (int i = 0; i < pdCount; ++i) if (i != pdLimiter && mixG[i] != mixTarget (i)) fading = true; }
+    // Dluga pamiec echa (przy 192 kHz ok. 2 MB) czyszczona po kawalku na blok, zeby przelaczenie nie robilo skoku obciazenia; kostka czeka z wejsciem, az pamiec bedzie pusta (kilka ms)
+    void wipeStep (int n)
+    {
+        for (int k = 0; k < 2; ++k) if (wipe[k] >= 0)
+        {
+            auto* d = k == 0 ? dly : tape; const int len = (int) d[0].b.size(), m = jmin (jmax (8192, n * 128), len - wipe[k]);
+            for (int c = 0; c < 2; ++c) std::fill_n (d[c].b.begin() + wipe[k], m, 0.0f); wipe[k] += m; if (wipe[k] >= len) { wipe[k] = -1; checkFading(); }
+        }
+    }
+    int wipe[2] { -1, -1 };
+    // Pamiec jednej kostki na zero. Przestery ze stalym przesunieciem zaczynaja od razu od swojego spoczynku, wiec wlaczenie w ciszy nie stuka.
+    void clearPedal (int id)
+    {
+        auto os = [this] (int k) { if (osD[k] != nullptr) osD[k]->reset(); }; auto zero = [] (float (&a)[2]) { a[0] = a[1] = 0.0f; };
+        auto quiet = [] (BQ& b) { b.z1 = b.z2 = 0.0f; }; auto rest = [] (Sat& a, Dc& d, float in) { a.prev = in; d.x1 = std::tanh (in); d.y1 = 0.0f; };
+        switch (id)
+        {
+            case pdComp: cEnv = 0; break;
+            case pdOd: os (0); odHp = odHpX = odLp = odLp2 = 0; odDc.x1 = odDc.y1 = 0; break;
+            case pdSaw: os (1); for (auto& b : sawF) quiet (b); rest (sawSat, sawDc, gen2 ? 0.2f : 0.0f); break;
+            case pdMetal: os (2); for (auto& b : mzF) quiet (b); mzS1 = {}; rest (mzS2, mzDc, 0.0f); break;
+            case pdDist: os (3); quiet (dsHp); dsLp = dsLp2 = dsCx = dsCy = 0; rest (dsS, dsDc, gen2 ? 0.25f : 0.12f); break;
+            case pdDist90: os (4); for (auto& b : d9F) quiet (b); d9S1 = {}; d9Lp = d9Lp2 = 0; rest (d9S2, d9Dc, 0.25f); break;
+            case pdMetal2: os (5); for (auto& b : m2F) quiet (b); m2S1 = {}; m2Lp = 0; rest (m2S2, m2Dc, 0.10f); break;
+            case pdFuzz: os (6); quiet (fzHp); fzLp = fzLp2 = 0; fzS1.prev = 0.25f; rest (fzS2, fzDc, 4.0f * std::tanh (0.25f)); break;
+            case pdBlues: quiet (bdHp); bdS = {}; bdLp = 0; break;
+            case pdEq7: for (auto& b : geF) quiet (b); break;
+            case pdNs: nsEnv = 0; nsG = 1; nsOpen = true; break;
+            case pdOct: for (auto& b : ocF) quiet (b); ocEnv = 0; break;
+            case pdWah: awEnv = awLp = awBp = 0; break;
+            case pdWahPedal: wpLp = wpBp = 0; break;
+            case pdSlow: sgEnv = 0; sgG = 1; sgArmed = false; break;
+            case pdHarm: harm.clear(); hLp = 0; break;
+            case pdChorus: for (auto& d : chor) d.clear(); break;
+            case pdDelay: wipe[0] = 0; zero (dlp); dSm = -1.0f; dXf = 0; break;
+            case pdReverb: reverb.reset(); for (auto& b : rvPre) std::fill (b.begin(), b.end(), 0.0f); for (auto& b : rvF) quiet (b); break;
+            case pdFlanger: for (auto& d : fl) d.clear(); zero (flFb); break;
+            case pdFlang90: for (auto& d : f9) d.clear(); zero (f9Lp); break;
+            case pdPhaser: for (auto& c : phZ) for (auto& z : c) z = 0; zero (phFb); break;
+            case pdPhaser2: for (auto& c : p2Z) for (auto& z : c) z = 0; zero (p2Fb); p2New = true; break;
+            case pdSuperCh: for (auto& d : sch) d.clear(); zero (scLp); break;
+            case pdVib: for (auto& d : vib) d.clear(); break;
+            case pdSpace: wipe[1] = 0; zero (tpLp); tpSm = -1.0f; spring.reset(); for (auto& b : spF) quiet (b); break;
+            default: break;
+        }
+    }
+    // Zamiana kolejnosci grajacych kostek: ta czesc toru cichnie (6 ms), kolejnosc zmienia sie w ciszy i dzwiek wraca (12 ms)
+    bool sameOrder (int g) const                                                            // czy grajace kostki sa po kolei tak samo (przestawianie wylaczonych niczego nie zmienia)
+    {
+        const int cnt = g == 0 ? (int) kNumPre : (int) kNumPost; const int* now = g == 0 ? pre : post; int a = 0, b = 0;
+        for (;;) { while (a < cnt && ! active (now[a])) ++a; while (b < cnt && ! active (ordT[g][b])) ++b; if (a >= cnt || b >= cnt) return a >= cnt && b >= cnt; if (now[a++] != ordT[g][b++]) return false; }
+    }
+    void orderNow (int g, bool keepGain = false) { std::copy (ordT[g], ordT[g] + (g == 0 ? (int) kNumPre : (int) kNumPost), g == 0 ? pre : post); ordOut[g] = false; if (! keepGain) ordG[g] = 1.0f; }
+    void orderFade (int g, float* l, float* r, int n)
+    {
+        const float dn = 1.0f / (0.006f * (float) fs), up = 1.0f / (0.012f * (float) fs); float q = ordG[g]; const int wait = ordOut[g] ? jmax (0, n - (int) std::ceil (q / dn)) : 0;
+        for (int i = 0; i < n; ++i) { if (! ordOut[g]) q = jmin (1.0f, q + up); else if (i >= wait) q = jmax (0.0f, q - dn); l[i] *= q; if (r != nullptr) r[i] *= q; }
+        if (ordOut[g] && q < 1.0e-3f) 
+        {
+            q = 0.0f; orderNow (g, true);
+            for (int id = 0; id < pdCount; ++id) if (groupOf (id) == g && remembers (id) && mixG[id] > 0.0f) { clearPedal (id); mixG[id] = 0.0f; fading = true; }      // echa zaczynaja od nowa: inaczej skok trzasnalby w powtorzeniu
+        }
+        ordG[g] = q;
+    }
+    int ordT[2][kNumPre > kNumPost ? kNumPre : kNumPost] {}; float ordG[2] { 1.0f, 1.0f }; bool ordOut[2] {};
+    float vC[pdCount][kMaxKnobs] {}, vT[pdCount][kMaxKnobs] {}; int typC[pdCount] {}, typT[pdCount] {}; bool moving[3] {};      // galki i rodzaj: teraz / docelowo
     float mixG[pdCount] {}; bool fading = false; std::vector<float> dry[2];
     struct BQ { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0; float run (float x) { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
                 void peak (double sr, double f, double db, double q) { f = jmin (f, sr * 0.45); const double A = std::pow (10.0, db / 40.0), w = 6.283185307 * f / sr, al = std::sin (w) / (2.0 * q), c = std::cos (w), a0 = 1.0 + al / A;
@@ -509,14 +612,28 @@ private:
     static float lpA (float hz, float sr) { return 1.0f - std::exp (-6.2831853f * jmin (hz, 0.45f * sr) / sr); }
     void sync (Settings& s)
     {
-        const int ver = s.version.load(); if (ver == seen) return; const bool first = seen < 0; seen = ver; if (first) fading = false; const float sr = (float) fs, srD = (float) fsD;
-        anyPre = anyPost = false; for (int i = 0; i < pdCount; ++i) { onC[i] = s.on[i].load() && (i == pdLimiter || s.placed[i].load()); if (onC[i] && i != pdLimiter) { if (kPedals[i].pre) anyPre = true; else anyPost = true; } if (first) mixG[i] = onC[i] ? 1.0f : 0.0f; else if (mixG[i] != (onC[i] ? 1.0f : 0.0f)) fading = true; }
-        for (int i = 0; i < kNumPre; ++i) pre[i] = jlimit (0, pdCount - 1, s.orderPre[i].load()); for (int i = 0; i < kNumPost; ++i) post[i] = jlimit (0, pdCount - 1, s.orderPost[i].load());
-        auto V = [&s] (int p, int k) { return s.v[p][k].load(); }; auto dB = [] (float d) { return Decibels::decibelsToGain (d); };
+        const int ver = s.version.load(); if (ver == seen) return; const bool first = seen < 0; seen = ver; 
+        anyPre = anyPost = false; moving[0] = moving[1] = moving[2] = false;
+        for (int i = 0; i < pdCount; ++i)
+        {
+            const bool snap = first || (i == pdLimiter ? ! onC[i] : mixG[i] <= 0.0f);            // kostka, ktorej nie slychac, przyjmuje nastawy od razu
+            onC[i] = s.on[i].load() && (i == pdLimiter || s.placed[i].load()); if (onC[i] && i != pdLimiter) { if (kPedals[i].pre) anyPre = true; else anyPost = true; } if (first) mixG[i] = onC[i] ? 1.0f : 0.0f;
+            typT[i] = s.type[i].load(); if (snap) typC[i] = typT[i];
+            for (int k = 0; k < kMaxKnobs; ++k) { vT[i][k] = s.v[i][k].load(); if (snap || ownGlide (i, k)) vC[i][k] = vT[i][k]; else if (k < kPedals[i].nKnobs && vC[i][k] != vT[i][k]) moving[groupOf (i)] = true; }
+        }
+        checkFading();
+        for (int i = 0; i < kNumPre; ++i) ordT[0][i] = jlimit (0, pdCount - 1, s.orderPre[i].load()); for (int i = 0; i < kNumPost; ++i) ordT[1][i] = jlimit (0, pdCount - 1, s.orderPost[i].load());
+        for (int g = 0; g < 2; ++g) { if (first || sameOrder (g)) orderNow (g, ! first); else ordOut[g] = true; }
+        gen2 = s.gen.load() != 0; calc(); if (first) { for (int i = 0; i < pdCount; ++i) clearPedal (i); wipe[0] = wipe[1] = -1; }      // tu pamiec jest juz pusta po reset()
+    }
+    void calc()                                                                              // nastawy filtrow i wzmocnien z galek (vC)
+    {
+        const float sr = (float) fs, srD = (float) fsD;
+        auto V = [this] (int p, int k) { return vC[p][k]; }; auto dB = [] (float d) { return Decibels::decibelsToGain (d); };
         // kompresor: sustain = nizszy prog + wiecej makijazu; atak 1..30 ms
         cThr = -12.0f - 3.2f * V (pdComp, 0); cMake = dB (V (pdComp, 0) * 1.6f + (V (pdComp, 2) - 5.0f) * 2.4f);
         cAtk = std::exp (-1.0f / ((0.001f + 0.003f * V (pdComp, 1)) * sr)); cRel = std::exp (-1.0f / (0.15f * sr));
-        gen2 = s.gen.load() != 0; odLpB = lpA (6500.0f, srD); dsCr = 1.0f - 6.2831853f * 420.0f / srD;
+        odLpB = lpA (6500.0f, srD); dsCr = 1.0f - 6.2831853f * 420.0f / srD;
         // overdrive
         odGain = 2.0f + 7.0f * V (pdOd, 0); odHpR = 1.0f - 6.2831853f * 720.0f / srD; odLpA = lpA (900.0f + 520.0f * V (pdOd, 1), srD); odLevel = dB ((V (pdOd, 2) - 5.0f) * 3.0f - 3.0f);
         // pila
@@ -527,13 +644,13 @@ private:
         mzF[2].peak (fsD, 105.0, (V (pdMetal, 1) - 5.0f) * 3.0, 0.8); mzF[3].peak (fsD, 200.0 * std::pow (25.0, V (pdMetal, 3) * 0.1), (V (pdMetal, 2) - 5.0f) * 3.0, 1.0); mzF[4].peak (fsD, 5000.0, (V (pdMetal, 4) - 5.0f) * 3.0, 0.6); mzF[5].lowPass (fsD, 9000.0);
         mzLevel = dB ((V (pdMetal, 5) - 5.0f) * 3.0f - 15.0f);
         // strefa metalu 2
-        { const bool tightM = s.type[pdMetal2].load() == 1; const double hpF = tightM ? 170.0 : 106.0;
+        { const bool tightM = typC[pdMetal2] == 1; const double hpF = tightM ? 170.0 : 106.0;
           m2F[0].highPass (fsD, hpF); m2F[1].peak (fsD, 1000.0, tightM ? 14.0 : 18.0, tightM ? 0.8 : 1.0); m2F[2].highPass (fsD, tightM ? 90.0 : 48.0); m2LpA = lpA (tightM ? 5200.0f : 7200.0f, srD);
           m2Gain = 0.45f * std::pow (126.0f, V (pdMetal2, 0) * 0.1f); m2F[3].highShelf (fsD, 1700.0, tightM ? -7.0 : -9.0); m2F[4].peak (fsD, 105.0, tightM ? 6.0 : 8.0, 1.3); m2F[5].peak (fsD, 4900.0, tightM ? 6.0 : 9.0, 1.6);
           m2F[6].peak (fsD, 105.0, (V (pdMetal2, 1) - 5.0f) * 3.0, 0.7); m2F[7].highShelf (fsD, 3200.0, (V (pdMetal2, 2) - 5.0f) * 3.0); m2F[8].peak (fsD, 240.0 * std::pow (19.6, V (pdMetal2, 4) * 0.1), (V (pdMetal2, 3) - 5.0f) * 3.0, 0.9);
           m2F[9].lowPass (fsD, tightM ? 6800.0 : 9500.0); m2Level = dB ((V (pdMetal2, 5) - 5.0f) * 3.0f - 12.5f); }
         // butikowy phaser
-        { const int nf = 4 + 2 * jlimit (0, 2, s.type[pdPhaser2].load()); if (nf != p2N) { p2N = nf; for (auto& c : p2Z) for (auto& z : c) z = 0; p2New = true; } p2Rate = 0.04f * std::pow (150.0f, V (pdPhaser2, 0) * 0.1f); p2Lo = 190.0f; p2Span = 1.3f * std::pow (13.0f, V (pdPhaser2, 1) * 0.1f);
+        { const int nf = 4 + 2 * jlimit (0, 2, typC[pdPhaser2]); if (nf != p2N) { p2N = nf; for (auto& c : p2Z) for (auto& z : c) z = 0; p2New = true; } p2Rate = 0.04f * std::pow (150.0f, V (pdPhaser2, 0) * 0.1f); p2Lo = 190.0f; p2Span = 1.3f * std::pow (13.0f, V (pdPhaser2, 1) * 0.1f);
           p2Res = 0.082f * V (pdPhaser2, 2); const float mx = 0.1f * V (pdPhaser2, 3); p2Dry = std::cos (1.5707963f * mx); p2Wet = std::sin (1.5707963f * mx); }                     // Miks w polowie = najglebsze dolki, na maksa = samo plywanie wysokosci (vibe)
         // distortion, blues, fuzz
         dsHp.highPass (fsD, 70.0); dsGain = 3.0f * std::pow (30.0f, V (pdDist, 0) * 0.1f); dsLpA = lpA (900.0f, srD); dsLpB = lpA (1500.0f, srD); dsTone = 0.1f * V (pdDist, 1); dsLevel = dB ((V (pdDist, 2) - 5.0f) * 3.0f - 9.0f);
@@ -554,13 +671,13 @@ private:
         // smyczek
         sgThr = dB (-62.0f + 4.0f * V (pdSlow, 0)); sgRel = std::exp (-1.0f / (0.03f * sr)); sgFall = 1.0f - std::exp (-1.0f / (0.02f * sr)); sgStep = 1.0f / ((0.05f + 0.1f * V (pdSlow, 1)) * sr);
         // harmonizer
-        { const float semi = kHarmSemis[jlimit (0, kNumHarmTypes - 1, s.type[pdHarm].load())], ratio = std::pow (2.0f, semi / 12.0f); hRatio = ratio;
+        { const float semi = kHarmSemis[jlimit (0, kNumHarmTypes - 1, typC[pdHarm])], ratio = std::pow (2.0f, semi / 12.0f); hRatio = ratio;
           hMix = 0.2f * V (pdHarm, 0); hLevel = dB ((V (pdHarm, 1) - 5.0f) * 2.4f - 0.3f * V (pdHarm, 0)); hLpA = lpA (5500.0f, sr); }
         // chorus, delay, poglos
         chRate = 0.15f + 0.45f * V (pdChorus, 0); chDepth = 0.0004f + 0.0007f * V (pdChorus, 1); chMix = 0.09f * V (pdChorus, 2);
-        { const int dt = s.type[pdDelay].load(); dTape = dt == 1; const float lpHz = dt == 0 ? 9000.0f : dt == 1 ? 2400.0f : 4500.0f; dLpA = lpA (lpHz, sr);
+        { const int dt = typC[pdDelay]; dTape = dt == 1; const float lpHz = dt == 0 ? 9000.0f : dt == 1 ? 2400.0f : 4500.0f; dLpA = lpA (lpHz, sr);
           dTime = dt == 2 ? 0.06f + 0.012f * V (pdDelay, 0) : 0.05f + 0.095f * V (pdDelay, 0); dFb = jmin (dt == 2 ? 0.3f : 0.85f, (dt == 2 ? 0.03f : 0.085f) * V (pdDelay, 1)); dMix = 0.08f * V (pdDelay, 2); }
-        { const auto& rt = kReverbTypes[jlimit (0, kNumReverbTypes - 1, s.type[pdReverb].load())]; const float dk = V (pdReverb, 1);
+        { const auto& rt = kReverbTypes[jlimit (0, kNumReverbTypes - 1, typC[pdReverb])]; const float dk = V (pdReverb, 1);
           juce::Reverb::Parameters rp; rp.roomSize = jmin (0.99f, rt.roomBase + rt.roomScale * V (pdReverb, 0)); rp.damping = jlimit (0.0f, 1.0f, rt.dampBase * 0.5f + 0.05f * dk); rp.wetLevel = 1.0f; rp.dryLevel = 0.0f; rp.width = rt.width; reverb.setParameters (rp);
           rvPreN = jlimit (0, (int) rvPre[0].size() - 2, (int) (rt.preMs * 0.001f * sr)); rvMix = 0.045f * V (pdReverb, 2) * rt.gain;
           const double lp = jmin (0.45 * fs, (double) rt.lp * (1.3 - 0.06 * dk)); rvF[0].highPass (fs, rt.hp); rvF[1].highPass (fs, rt.hp); rvF[2].lowPass (fs, lp); rvF[3].lowPass (fs, lp); }
@@ -574,7 +691,7 @@ private:
         scRate = 0.1f * std::pow (60.0f, V (pdSuperCh, 0) * 0.1f); scDepth = 0.0003f + 0.00042f * V (pdSuperCh, 1); scLpA = lpA (2000.0f * std::pow (5.0f, V (pdSuperCh, 2) * 0.1f), sr); scMix = 0.1f * V (pdSuperCh, 3);
         vbRate = 2.0f + 0.8f * V (pdVib, 0); vbDepth = 0.0003f * V (pdVib, 1) / (0.5f + 0.25f * vbRate);
         // echo tasmowe + sprezyna
-        tpHeads = 1 + jlimit (0, 2, s.type[pdSpace].load()); tpTime = 0.07f + 0.026f * V (pdSpace, 0); tpFb = jmin (0.9f, 0.09f * V (pdSpace, 1)); tpMix = 0.08f * V (pdSpace, 2); tpRev = 0.03f * V (pdSpace, 3); tpLpA = lpA (2300.0f, sr);
+        tpHeads = 1 + jlimit (0, 2, typC[pdSpace]); tpTime = 0.07f + 0.026f * V (pdSpace, 0); tpFb = jmin (0.9f, 0.09f * V (pdSpace, 1)); tpMix = 0.08f * V (pdSpace, 2); tpRev = 0.03f * V (pdSpace, 3); tpLpA = lpA (2300.0f, sr);
         { juce::Reverb::Parameters rp; rp.roomSize = 0.62f; rp.damping = 0.45f; rp.wetLevel = 1.0f; rp.dryLevel = 0.0f; rp.width = 0.2f; spring.setParameters (rp); spF[0].highPass (fs, 380.0); spF[1].lowPass (fs, 4200.0); }
         // limiter: wzmocnienie 0..+18 dB, sufit -12..0 dB (galka 10 = 0 dB), powrot 20..500 ms
         limIn = dB (1.8f * V (pdLimiter, 0)); limCeil = dB (ceilDb (V (pdLimiter, 1))); limRel = std::exp (-1.0f / ((0.02f + 0.048f * V (pdLimiter, 2)) * sr));

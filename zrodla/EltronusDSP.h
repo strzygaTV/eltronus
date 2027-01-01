@@ -652,7 +652,7 @@ public:
         imgLp[0].lowPass (sr, 21500.0, 0.5412); imgLp[1].lowPass (sr, 21500.0, 1.3066); imgLp[0].reset(); imgLp[1].reset();   // przy 88,2+ kHz: ucina odbicia widma powyzej slyszalnego pasma
         sagUp = 1.0f - std::pow (1.0f - 0.002f, (float) (48000.0 / sr)); sagDn = 1.0f - std::pow (1.0f - 0.0004f, (float) (48000.0 / sr));   // ugiecie zasilacza: te same czasy przy kazdej czestotliwosci
         for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
-        toneSnap = true; for (auto& v2 : cutMix) v2 = 0.0f; sag = 0.0f; mode = 0; pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.prepare (sr); board.prepare (sr);
+        toneSnap = setSnap = true; for (auto& v2 : cutMix) v2 = 0.0f; sag = 0.0f; mode = 0; pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.prepare (sr); board.prepare (sr);
         tightHp.reset(); boostF.reset(); for (auto* b : { &bassF, &midF, &trebF, &presF, &meatF, &fizzLp, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) b->reset();
     }
     // Wywolywac poza watkiem audio (watek wiadomosci). Kolumny wbudowane: IR liczona i wstawiana od razu. Wlasna IR: dsp::Convolution, stereo.
@@ -726,7 +726,7 @@ public:
     void startFade() { fadeLen = jmax (16, (int) (0.012 * sampleRate)); fadeIn = fadeLen; }      // 12 ms narastania (np. po przelaczeniu gitara/bas)
     void clearState()
     {
-        tightHp.reset(); boostF.reset(); imgLp[0].reset(); imgLp[1].reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) f->reset();
+        setSnap = true; tightHp.reset(); boostF.reset(); imgLp[0].reset(); imgLp[1].reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) f->reset();
         eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; lamp.reset(); tube.reset(); coneLp.reset(); pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
     }
     int recoveries = 0;
@@ -734,6 +734,15 @@ private:
     eltlamp::Stage lamp;
     void processChunk (float* l, float* r, int n)
     {
+        // Zmiana wzmacniacza, boostu, modelu .nam oraz wejscie i wyjscie z "bez kolumny" / wlasnej IR: dzwiek cichnie (6 ms), przelacza sie w ciszy i wraca (12 ms) - bez trzasku
+        const int askModel = p.model, askBoost = p.boost;
+        {
+            const int want[4] = { askModel, askBoost, namMode.load (std::memory_order_relaxed), mode.load() }; const bool diff = ! std::equal (want, want + 4, setNow);
+            if (diff && (setSnap || setG <= 0.0f)) { if (! setSnap && want[3] != setNow[3]) { cabConv.clearState(); conv.reset(); } std::copy (want, want + 4, setNow); }
+            else setOut = diff;
+            if (setSnap || std::equal (want, want + 4, setNow)) setOut = false; if (setSnap) { setG = 1.0f; setSnap = false; }
+            p.model = setNow[0]; p.boost = setNow[1];
+        }
         beginTone();
         const auto& m = kAmpModels[jlimit (0, kNumModels - 1, p.model)];
         const bool boostOn = p.boost == 0 ? m.boost : p.boost == 2;
@@ -748,7 +757,7 @@ private:
         processGatePro (mono2.data(), n);
         board.processPre (mono2.data(), n, pedals);                                           // kostki przed wzmacniaczem (kompresor, overdrive, pila)
         if (extPre) extPre (mono2.data(), n);                                                 // wtyczki VST3 przed wzmacniaczem
-        const int nm = namMode.load (std::memory_order_relaxed), gn = gen.load (std::memory_order_relaxed);
+        const int nm = setNow[2], gn = gen.load (std::memory_order_relaxed);
         if (gn != genNow) { if (genNow >= 0) { tube.reset(); coneLp.reset(); tightHp.reset(); boostF.reset(); os->reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF }) f->reset(); sag = 0; gainSm = -1.0f; startFade(); } genNow = gn; }   // zmiana modelowania w trakcie grania: czysty stan i miekkie wejscie
         const bool namOk = nm > 0 && namStage && namStage (mono2.data(), mono.data(), n);      // model .nam gra zamiast przedwzmacniacza (false = brak modelu -> zwykly wzmacniacz)
         if (! namOk)
@@ -791,7 +800,7 @@ private:
             mono[(size_t) i] = y;
         }
         }
-        int md = mode.load(); if (namOk && nm == 2) md = 0;                                 // model "caly zestaw" ma juz paczke w sobie
+        int md = setNow[3]; if (namOk && nm == 2) md = 0;                                 // model "caly zestaw" ma juz paczke w sobie
         if (md == 1) cabConv.process (mono.data(), n);
         if (md == 1 && gn != 0) for (int i = 0; i < n; ++i)                                   // glosnik przy mocnym dole konczy skok membrany: miekko sciska sam dol (ponizej ok. 170 Hz), reszta bez zmian
         { const float y = mono[(size_t) i], lo = coneLp.process (0, y); mono[(size_t) i] = y + kCone * std::tanh (lo / kCone) - lo; }
@@ -809,7 +818,7 @@ private:
             if ((i & (kToneStep - 1)) == 0) { if (cut[0].move) moveCut (0); if (cut[1].move) moveCut (1); }
             for (int c = 0; c < 2; ++c)                                                          // ciecie dolu i gory; polozenie "wylaczone" to przejscie na sygnal bez filtra
             {
-                if (cutMix[c] == 0.0f && ! cutOn[c]) continue; RateBiquad* cf = c == 0 ? lcF : hcF; float w = y, w2 = y2; for (int k = 0; k < 2; ++k) w = cf[k].process2 (w, w2);
+                if (cutMix[c] == 0.0f && ! cutOn[c]) continue; RateBiquad* cf = c == 0 ? lcF : hcF; float w = y, w2 = y2; auto& cl = cutLast[c]; cl[0][0] = w; cl[0][1] = w2; for (int k = 0; k < 2; ++k) { w = cf[k].process2 (w, w2); cl[k + 1][0] = w; cl[k + 1][1] = w2; }
                 const float mx = cutMix[c]; y += mx * (w - y); y2 += mx * (w2 - y2); cutMix[c] = cutOn[c] ? jmin (1.0f, mx + cutStep) : jmax (0.0f, mx - cutStep); if (cutMix[c] == 0.0f) for (int k = 0; k < 2; ++k) cf[k].reset();
             }
             if (rateM > 1) for (auto& f : imgLp) { y = f.process (0, y); y2 = f.process (1, y2); }
@@ -817,6 +826,13 @@ private:
             const float outGain = og0 + dOg * (float) (i + 1);
             l[i] = y * outGain; if (r != nullptr) r[i] = y2 * outGain;
         }
+        if (setOut || setG < 1.0f)
+        {
+            const float dn = 1.0f / (0.006f * (float) sampleRate), up = 1.0f / (0.012f * (float) sampleRate); const int wait = setOut ? jmax (0, n - (int) std::ceil (setG / dn)) : 0;      // duzy bufor: sciszenie na samym koncu
+            for (int i = 0; i < n; ++i) { if (! setOut) setG = jmin (1.0f, setG + up); else if (i >= wait) setG = jmax (0.0f, setG - dn); l[i] *= setG; if (r != nullptr) r[i] *= setG; }
+            if (setOut && setG < 1.0e-3f) setG = 0.0f;
+        }
+        p.model = askModel; p.boost = askBoost;
         postStage (l, r, n);
     }
     static float lnCosh (float v) { const float a = std::abs (v); return a + std::log1p (std::exp (-2.0f * a)) - 0.69314718f; }
@@ -850,7 +866,12 @@ private:
     }
     void moveTone (bool nowe) { for (auto& k : tone) if (k.move) k.step (toneA); setTone (nowe); if (! toneMoves()) setTone (! nowe); }
     void moveTight() { tight.step (toneA); setTight(); }
-    void moveCut (int c) { cut[c].step (toneA); setCut (c); }
+    // Nowa nastawa filtru dopasowuje jego pamiec do ostatnich probek, zeby skok galki (automatyka, gotowe brzmienie) nie trzaskal
+    void moveCut (int c)
+    {
+        RateBiquad* cf = c == 0 ? lcF : hcF; const Biquad old = cf[0].b[0]; cut[c].step (toneA); setCut (c);
+        for (int k = 0; k < 2; ++k) for (auto& f : cf[k].b) for (int ch = 0; ch < 2; ++ch) { const double x = cutLast[c][k][ch], y = cutLast[c][k + 1][ch]; f.z1[ch] += (old.b0 - f.b0) * x; f.z2[ch] += (f.b2 - old.b2) * x - (f.a2 - old.a2) * y; }
+    }
     void setTight() { tightHp.highPass (sampleRate, 60.0 + 18.0 * tight.v); }
     void setCut (int c) { const double sr = sampleRate / rateM; if (c == 0) for (auto& f : lcF) f.highPass (sr, lowCutHz (cut[0].v), 0.707); else for (auto& f : hcF) f.lowPass (sr, highCutHz (cut[1].v), 0.707); }
     void setTone (bool nowe)                                                                 // nowe modelowanie ma swoje filtry w srodku lampy
@@ -859,6 +880,7 @@ private:
         bassF.lowShelf (sr, 100.0, (tone[0].v - 5.0) * 2.4); midF.peak (sr, m.midHz, (tone[1].v - 5.0) * 2.4 + m.midDb, 0.9);
         trebF.highShelf (sr, 3200.0, (tone[2].v - 5.0) * 2.4); presF.highShelf (sr, 6500.0, (tone[3].v - 5.0) * 2.4, 0.5);
     }
+    float cutLast[2][3][2] {}; int setNow[4] { -1, -1, -1, -1 }; float setG = 1.0f; bool setSnap = true, setOut = false;      // co teraz gra: wzmacniacz, boost, model .nam, rodzaj kolumny
     Knob tone[4], tight, cut[2]; float cutMix[2] {}, toneA = 0.1f, cutStep = 0.002f; bool cutOn[2] {}, toneSnap = true; int toneModel = -1;
     double sampleRate = 48000.0; int blockMax = 2048;
     std::atomic<int> mode { 0 }; bool userIR = false; PartConv cabConv;

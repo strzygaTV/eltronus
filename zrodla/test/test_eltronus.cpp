@@ -535,6 +535,57 @@ static void auditTests()
         double cl = -200; for (int id : { (int) eltfx::pdDelay, (int) eltfx::pdSpace }) for (int t = 0; t < 2; ++t) { std::vector<float> x (96000); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.25f * (float) std::sin (6.283185307179586 * 100.0 * (double) i / 48000.0); x = play (id, t, x, true); elt::Biquad p[2]; p[0].highPass (48000, 4000, 0.54); p[1].highPass (48000, 4000, 1.3); float k = 0; for (size_t i = 0; i < x.size() - 128; ++i) { const float y = p[1].process (0, p[0].process (0, x[i])); if (i > 40000) k = jmax (k, std::abs (y)); } cl = jmax (cl, 20.0 * std::log10 (k / 0.25 + 1e-12)); }
         check (cl < -45.0, "DELAY i ECHO TASMOWE: galka Czas bez trzaskow (" + String (cl, 0) + " dB)");
     }
+    {   // kostki: wylaczenie czysci pamiec, zmiana rodzaju i krecenie galkami bez trzaskow
+        auto block = [] (eltfx::Board& b, eltfx::Settings& st, int id, float* x, int n) { if (id == eltfx::pdLimiter) b.processLimiter (x, nullptr, n, st); else if (eltfx::kPedals[id].pre) b.processPre (x, n, st); else b.processPost (x, nullptr, n, st); };
+        auto tone = [] (double f, size_t n) { std::vector<float> x (n); for (size_t i = 0; i < n; ++i) x[i] = 0.25f * (float) std::sin (6.283185307179586 * f * (double) i / 48000.0); return x; };
+        auto hiss = [] (const std::vector<float>& x, size_t from) { elt::Biquad p[2]; p[0].highPass (48000, 4000, 0.54); p[1].highPass (48000, 4000, 1.3); float k = 0; for (size_t i = 0; i < x.size(); ++i) { const float y = p[1].process (0, p[0].process (0, x[i])); if (i > from) k = jmax (k, std::abs (y)); } return 20.0 * std::log10 (k / 0.25 + 1e-12); };
+        double ghost = -200; String gw; for (int id = 0; id < eltfx::pdCount; ++id)
+        {
+            eltfx::Settings st; eltfx::Board b; b.prepare (48000.0); st.setOn (id, true); auto x = tone (196.0, 128 * 1125); std::fill (x.begin() + 128 * 375, x.end(), 0.0f); float pk = 0;
+            for (size_t i = 0, k = 0; i < x.size(); i += 128, ++k) { if (k == 375) st.setOn (id, false); if (k == 750) st.setOn (id, true); block (b, st, id, x.data() + i, 128); if (k >= 750) for (int q = 0; q < 128; ++q) pk = jmax (pk, std::abs (x[i + (size_t) q])); }
+            const double d = 20.0 * std::log10 (pk + 1e-12); if (d > ghost) { ghost = d; gw = CharPointer_UTF8 (eltfx::kPedals[id].name); }
+        }
+        check (ghost < -90.0, "Kostki: ponowne wlaczenie w ciszy nie oddaje dawnego echa ani stukniecia (najgorzej " + gw + ", " + String (ghost, 0) + " dB)");
+        double kind = -200; for (int id : { (int) eltfx::pdDelay, (int) eltfx::pdReverb, (int) eltfx::pdHarm, (int) eltfx::pdSpace, (int) eltfx::pdPhaser2 }) for (int t = 1; t < eltfx::numTypes (id); ++t)
+        { eltfx::Settings st; eltfx::Board b; b.prepare (48000.0); st.setOn (id, true); auto x = tone (200.0, 128 * 750); for (size_t i = 0; i < x.size(); i += 128) { if (i == 128 * 450) st.setType (id, t); block (b, st, id, x.data() + i, 128); } kind = jmax (kind, hiss (x, 48000)); }
+        check (kind < -40.0, "Kostki: zmiana rodzaju w trakcie grania bez trzasku (" + String (kind, 0) + " dB)");
+        double turn = -200; String tw; for (int id : { (int) eltfx::pdOd, (int) eltfx::pdComp, (int) eltfx::pdLimiter, (int) eltfx::pdEq7, (int) eltfx::pdFlanger, (int) eltfx::pdHarm, (int) eltfx::pdWahPedal, (int) eltfx::pdPhaser2 }) for (int k = 0; k < eltfx::kPedals[id].nKnobs; ++k)
+        { eltfx::Settings st; eltfx::Board b; b.prepare (48000.0); st.setOn (id, true); st.set (id, k, 3.0f); auto x = tone (100.0, 128 * 750); for (size_t i = 0; i < x.size(); i += 128) { const int step = (int) (i / 128) - 375; if (step >= 0 && step <= 188 && step % 6 == 0) st.set (id, k, 3.0f + 4.0f * (float) step / 188.0f); block (b, st, id, x.data() + i, 128); }
+          const double d = hiss (x, 40000); if (d > turn) { turn = d; tw = CharPointer_UTF8 (eltfx::kPedals[id].name); } }
+        check (turn < -45.0, "Kostki: krecenie galka mysza bez schodkow (najgorzej " + tw + ", " + String (turn, 0) + " dB)");
+        double swp = -200; for (int g = 0; g < 2; ++g) for (int N : { 128, 1024 })
+        {
+            const int A = g == 0 ? (int) eltfx::pdOd : (int) eltfx::pdPhaser2, B = g == 0 ? (int) eltfx::pdComp : (int) eltfx::pdDelay; eltfx::Settings st; eltfx::Board b; b.prepare (48000.0); st.setOn (A, true); st.setOn (B, true); auto x = tone (110.0, 98304);
+            for (size_t i = 0; i < x.size(); i += (size_t) N)
+            {
+                if (i == 61440) { auto* o = g == 0 ? st.orderPre : st.orderPost; const int cnt = g == 0 ? (int) eltfx::kNumPre : (int) eltfx::kNumPost; int a = 0, c = 0; for (int k = 0; k < cnt; ++k) { if (o[k] == A) a = k; if (o[k] == B) c = k; } o[a] = B; o[c] = A; ++st.version; }
+                block (b, st, A, x.data() + i, N);
+            }
+            const double d = hiss (x, 48000); swp = jmax (swp, d);
+        }
+        check (swp < -45.0, "Kostki: zamiana kolejnosci w trakcie grania bez trzasku (" + String (swp, 0) + " dB)");
+        double same = 0; for (int id = 0; id < eltfx::pdCount; ++id)                                  // po dojsciu galki brzmienie jest dokladnie takie jak ustawione od poczatku
+        { std::vector<float> o[2]; for (int q = 0; q < 2; ++q) { eltfx::Settings st; eltfx::Board b; b.prepare (48000.0); st.setOn (id, true); if (q == 0) st.set (id, eltfx::kPedals[id].nKnobs - 1, 7.0f); auto x = tone (100.0, 128 * 1500); for (size_t i = 0; i < x.size(); i += 128) { if (q == 1 && i == 128 * 20) st.set (id, eltfx::kPedals[id].nKnobs - 1, 7.0f); block (b, st, id, x.data() + i, 128); } o[q] = x; }
+          if (id == eltfx::pdHarm || id == eltfx::pdFlanger || id == eltfx::pdPhaser || id == eltfx::pdPhaser2 || id == eltfx::pdFlang90 || id == eltfx::pdTrem || id == eltfx::pdVib || id == eltfx::pdSuperCh || id == eltfx::pdChorus || id == eltfx::pdSpace || id == eltfx::pdReverb || id == eltfx::pdDelay) continue;      // te maja wlasny ruch w czasie
+          double e = 0, p = 1e-12; for (size_t i = 128 * 1400; i < o[0].size(); ++i) { e += std::pow ((double) o[0][i] - o[1][i], 2.0); p += (double) o[0][i] * o[0][i]; } same = jmax (same, e / p); }
+        check (10.0 * std::log10 (same + 1e-20) < -60.0, "Kostki: po kreceniu galka brzmienie dokladnie wg nastawy (" + String (10.0 * std::log10 (same + 1e-20), 0) + " dB)");
+    }
+    {   // wzmacniacz, kolumna (takze "bez kolumny") i paczka basowa przelaczane w trakcie grania
+        double worst = -200, steady = 0; String ww; struct Sw { const char* id; int from, to; bool bass; };
+        for (const auto& w : { Sw { "cab", 1, elt::kCabNone, false }, Sw { "cab", elt::kCabNone, 1, false }, Sw { "cab", 1, elt::kCabIR, false }, Sw { "cab", 1, 8, false }, Sw { "model", 1, 2, false }, Sw { "model", 1, 6, false }, Sw { "model", 7, 0, false }, Sw { "bCab", 1, 0, true }, Sw { "bCab", 6, 7, true }, Sw { "highCut", 8, 0, false }, Sw { "highCut", 6, 9, false } }) for (int N : { 128, 1024 })
+        {
+            EltronusProcessor p; p.applyPreset (16); p.setPlayConfigDetails (2, 2, 48000, N); p.setParam (w.id, (float) w.from); p.setParam ("bassMode", w.bass ? 1.0f : 0.0f); p.prepareToPlay (48000, N); p.refreshCab(); MidiBuffer mm; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (48000, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93);
+            double ph = 0; float pk = 0, hf = 0, tail = 0; const int total = 66000 / N, at = 36000 / N;
+            for (int b = 0; b < total; ++b)
+            {
+                if (b == at) { p.setParam (w.id, (float) w.to); p.refreshCab(); }
+                AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = 0.02f * (float) std::sin (ph); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } p.processBlock (x, mm);
+                for (int i = 0; i < N; ++i) { float y = x.getSample (0, i); if (b * N > 24000) pk = jmax (pk, std::abs (y)); if (b * N > 60000) tail = jmax (tail, std::abs (y)); for (auto& u : f) y = u.process (0, y); if (b >= at && b * N < 48000) hf = jmax (hf, std::abs (y)); }
+            }
+            const double d = 20.0 * std::log10 (hf / pk + 1e-12); if (d > worst) { worst = d; ww = String (w.id) + " " + String (w.from) + ">" + String (w.to); } if (tail < 1.0e-4f) steady += 1;
+        }
+        check (worst < -45.0 && steady == 0, "Zmiana wzmacniacza, kolumny, paczki basowej i ciecia gory w trakcie grania bez trzasku (najgorzej " + ww + ", " + String (worst, 0) + " dB)");
+    }
 }
 
 int main (int argc, char** argv)
