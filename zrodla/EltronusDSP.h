@@ -403,8 +403,8 @@ public:
 class NoiseGate
 {
 public:
-    void prepare (double sr) { sampleRate = sr; seen = -1; reset(); }
-    void reset() { env = 0; g = 1; open = true; holdCnt = 0; dn = 0; dn2 = 0; dnA = 1; tick = 0; det.reset(); for (auto& f : notch) f.reset(); learnMax = 0; pkIn = 0; }
+    void prepare (double sr) { sampleRate = sr; seen = -1; humSnap = true; reset(); }
+    void reset() { env = 0; g = 1; open = true; holdCnt = 0; dn = 0; dn2 = 0; dnA = 1; tick = 0; det.reset(); for (auto& f : notch) f.reset(); learnMax = 0; pkIn = 0; humMix = hum != 0 ? 1.0f : 0.0f; }
     // x: sygnal mono (w miejscu). thrDb: prog; thrDb <= -79,9 = bramka wylaczona (galka na 0). slow: mnoznik czasow (bas = 2)
     void process (float* x, int n, float thrDb, GateSettings& s, float slow = 1.0f)
     {
@@ -412,18 +412,23 @@ public:
         if (v != seen || slow != seenSlow)
         {
             seen = v; seenSlow = slow; const float sr = (float) sampleRate;
-            det.highPass (sampleRate, s.scHp.load()); hum = s.hum.load(); const double f0 = hum == 2 ? 60.0 : 50.0;
-            for (int h = 0; h < kHumN; ++h) notch[h].notch (sampleRate, f0 * (h + 1), 12.0 + 6.0 * h);
+            det.highPass (sampleRate, s.scHp.load()); hum = s.hum.load(); const double f0 = hum == 2 ? 60.0 : 50.0; if (humSnap) humMix = hum != 0 ? 1.0f : 0.0f; humSnap = false;
+            if (hum != 0 && humMix <= 0.0f) for (auto& f : notch) f.reset();
+            if (hum != 0) for (int h = 0; h < kHumN; ++h) notch[h].notch (sampleRate, f0 * (h + 1), 12.0 + 6.0 * h);
             atk = 1.0f - std::exp (-1.0f / (0.001f * s.attackMs.load() * sr)); rel = 1.0f - std::exp (-1.0f / (0.001f * s.releaseMs.load() * slow * sr));
             holdN = (int) (0.001f * s.holdMs.load() * slow * sr); floorG = s.rangeDb.load() <= -89.5f ? 0.0f : Decibels::decibelsToGain (s.rangeDb.load());
-            hyst = Decibels::decibelsToGain (-s.hystDb.load()); den = s.denoise.load() * 0.1f; envRel = std::exp (-1.0f / (0.012f * sr));
+            hyst = Decibels::decibelsToGain (-s.hystDb.load()); den = s.denoise.load() * 0.1f; envRel = std::exp (-1.0f / (0.012f * sr)); humStep = 1.0f / (0.010f * sr);
         }
         const bool off = thrDb <= -79.9f; const float thr = Decibels::decibelsToGain (thrDb), thrClose = thr * hyst; float pk = 0.0f, minG = 1.0f;
         int learn = s.learnLeft.load (std::memory_order_relaxed);
         for (int i = 0; i < n; ++i)
         {
             float y = x[i];
-            if (hum != 0) for (int h = 0; h < kHumN; ++h) y = notch[h].process (0, y);                     // przydzwiek sieci: 50/60 Hz i harmoniczne
+            if (hum != 0 || humMix > 0.0f)                                                                  // przydzwiek sieci: 50/60 Hz i harmoniczne; wlaczenie i wylaczenie plynne (10 ms)
+            {
+                for (int h = 0; h < kHumN; ++h) y = notch[h].process (0, y);
+                const float to = hum != 0 ? 1.0f : 0.0f; if (humMix != to) { humMix = hum != 0 ? jmin (1.0f, humMix + humStep) : jmax (0.0f, humMix - humStep); y = x[i] + (y - x[i]) * humMix; }
+            }
             const float a = std::abs (det.process (0, y)); env = a > env ? a : env * envRel; if (a > pk) pk = a;
             if (learn > 0) { if (env > learnMax) learnMax = env; if (--learn == 0) { s.learnedDb = Decibels::gainToDecibels (learnMax, -100.0f); learnMax = 0; s.learnDone = 1; } }
             if (env >= thr) { open = true; holdCnt = holdN; } else if (env < thrClose && open) { if (holdCnt > 0) --holdCnt; else open = false; }
@@ -443,7 +448,7 @@ public:
 private:
     static constexpr int kHumN = 5;
     double sampleRate = 48000.0; int seen = -1, hum = 0, holdN = 1920, holdCnt = 0, tick = 0; float seenSlow = 1.0f; Biquad det, notch[kHumN];
-    float env = 0, g = 1, atk = 0.02f, rel = 0.001f, floorG = 0, hyst = 0.63f, den = 0, envRel = 0.99f, dn = 0, dn2 = 0, dnA = 1, learnMax = 0, pkIn = 0; bool open = true;
+    float env = 0, g = 1, atk = 0.02f, rel = 0.001f, floorG = 0, hyst = 0.63f, den = 0, envRel = 0.99f, dn = 0, dn2 = 0, dnA = 1, learnMax = 0, pkIn = 0, humMix = 0, humStep = 0.002f; bool open = true, humSnap = true;
 };
 
 //==============================================================================
@@ -596,9 +601,9 @@ public:
     }
     void fromString (const String& s)
     {
-        resetAll(); const String cs = eltfx::cleanSettingsText (s); if (cs.isEmpty()) return;
-        StringArray p; p.addTokens (cs, "|", ""); enabled = p[0].getIntValue() != 0;
-        for (int i = 0; i < kEqBands && i + 1 < p.size(); ++i) { StringArray v; v.addTokens (p[i + 1], ",", ""); if (v.size() >= 5) set (i, v[0].getIntValue(), v[1].getFloatValue(), v[2].getFloatValue(), v[3].getFloatValue(), v[4].getIntValue() != 0); }
+        const String cs = eltfx::cleanSettingsText (s); if (cs.isEmpty()) { resetAll(); return; }
+        StringArray p; p.addTokens (cs, "|", ""); if (p.size() <= kEqBands) resetAll(); enabled = p[0].getIntValue() != 0;      // pelny zapis wchodzi wprost: watek dzwieku nie widzi po drodze nastaw domyslnych
+        for (int i = 0; i < kEqBands && i + 1 < p.size(); ++i) { StringArray v; v.addTokens (p[i + 1], ",", ""); if (v.size() >= 5) set (i, v[0].getIntValue(), v[1].getFloatValue(), v[2].getFloatValue(), v[3].getFloatValue(), v[4].getIntValue() != 0); else resetBand (i); }
         ++version;
     }
 private:
@@ -629,7 +634,7 @@ public:
     int gateProLatency() const { return gateProP[ngt::pOn].load() >= 0.5f ? gatePro.latencyFor (gateProP[ngt::pLook].load()) : 0; }
     void gateProDefaults() { for (int i = 0; i < ngt::pCount; ++i) gateProP[i] = ngt::kSpecs[i].def; gateProP[ngt::pOn] = 0.0f; }
     String gateProToString() const { String s; for (int i = 0; i < ngt::pCount; ++i) s << (i ? "," : "") << String (gateProP[i].load(), 3); return s; }
-    void gateProFromString (const String& s) { gateProDefaults(); StringArray a = StringArray::fromTokens (s, ",", ""); for (int i = 0; i < ngt::pCount && i < a.size(); ++i) { const float v = a[i].getFloatValue(); if (std::isfinite (v)) gateProP[i] = jlimit (ngt::kSpecs[i].lo, ngt::kSpecs[i].hi, v); } gateProP[ngt::pListen] = 0.0f; }
+    void gateProFromString (const String& s) { const StringArray a = StringArray::fromTokens (s, ",", ""); for (int i = 0; i < ngt::pCount; ++i) { float w = i == ngt::pOn ? 0.0f : ngt::kSpecs[i].def; const float v = i < a.size() ? a[i].getFloatValue() : w; if (std::isfinite (v)) w = jlimit (ngt::kSpecs[i].lo, ngt::kSpecs[i].hi, v); gateProP[i] = i == ngt::pListen ? 0.0f : w; } }
     AmpParams p; CabSettings cabNow; PostEq eq; GateSettings gateSet; NoiseGate gate; eltfx::Settings pedals; eltfx::Board board; SpectrumTap tapPre, tapPost, tapIn; std::atomic<bool> tunerMute { false };   // tapIn = czysta gitara dla stroika
     // Przedwzmacniacz liczony gesciej (mniej aliasingu): 8x przy 44,1/48 kHz, 4x przy 88,2/96 kHz, 2x przy 176/192 kHz
     // - zawsze co najmniej ~350 kHz w srodku, a przy wysokich czestotliwosciach projektu bez marnowania procesora.
@@ -685,16 +690,18 @@ public:
         if (r == nullptr || r->lengthInSamples <= 0 || r->numChannels < 1 || r->numChannels > 8 || ! (r->sampleRate >= 8000.0 && r->sampleRate <= 768000.0)) return false;
         const size_t maxLen = (size_t) (r->sampleRate * 2.0);                                  // odpowiedz kolumny jest krotka; dluzszy plik przycinamy do 2 s, zeby nie zajal procesora
         r.reset();
-        conv.loadImpulseResponse (f, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::yes, maxLen, dsp::Convolution::Normalise::yes);
+        const String key = f.getFullPathName() + "|" + String (f.getSize()) + "|" + String (f.getLastModificationTime().toMilliseconds());
+        if (! userIR || key != irKey) { if (! userIR) irWait = true; irKey = key;                  // ten sam plik (A/B, preset) gra dalej bez wczytywania od nowa
+        conv.loadImpulseResponse (f, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::yes, maxLen, dsp::Convolution::Normalise::yes); }
         irLegacyLevel = false; userIR = true; if (cabNow.cab == kCabIR) mode = 2; return true;
     }
     bool hasUserIR() const { return userIR; }
     // Wlasna IR gra tak glosno jak kolumny wbudowane (normalizacja z biblioteki zostawiala ja srednio 13,3 dB ciszej). Projekty i presety zapisane wczesniej zachowuja dawna glosnosc.
     static constexpr float kUserIRGain = 4.6238f; std::atomic<bool> irLegacyLevel { false };
+    std::atomic<bool> irWait { false }; String irKey; int irWaited = 0; float irG = -1.0f, irIn = 1.0f;      // irWait: pierwszy plik IR jeszcze sie wczytuje w tle, splot przepuszcza na razie surowy sygnal, wiec nie moze grac
 
     void processGatePro (float* x, int n)                                                     // bramka PRO (gitara i tryb BAS): ten sam sygnal na oba wejscia (mono), wynik z jednego kanalu
     {
-        if (gateProP[ngt::pOn].load (std::memory_order_relaxed) < 0.5f && ! gatePro.learning.load()) return;   // przy samej nauce progu bramka nie tnie (wlacznik 0), tylko mierzy
         float gp[ngt::pCount]; for (int i = 0; i < ngt::pCount; ++i) gp[i] = gateProP[i].load (std::memory_order_relaxed);
         gatePro.process (x, x, n, gp);
     }
@@ -705,10 +712,12 @@ public:
     // Koncowka toru wspolna dla gitary i trybu BAS: widmo -> korektor -> widmo -> wyciszenie stroika -> bezpiecznik
     std::function<void (float*, int)> extPre; std::function<void (float*, float*, int)> extPost;   // miejsca na wtyczki VST3 w torze (puste = nic nie robia)
     // Model .nam (siec neuronowa NAM): 0 = wylaczony, 1 = model zamiast przedwzmacniacza i barwy (paczka Eltronusa zostaje), 2 = caly zestaw z modelu (bez paczki)
-    std::atomic<int> namMode { 0 }; std::function<bool (const float*, float*, int)> namStage;
+    std::atomic<int> namMode { 0 }; std::function<bool (const float*, float*, int)> namStage; std::function<int()> namSerial; std::function<bool()> namCommit;   // nowy model wchodzi w ciszy
     std::atomic<int> gen { 1 };                                                              // modelowanie wzmacniacza: 0 = klasyczne (do 2.4.0, brzmienie bez zmian), 1 = nowe
+    const float* duck = nullptr;                                                             // krzywa sciszenia na czas przelaczenia (GITARA / BAS, modelowanie): przed kostkami i pogloszem, zeby echo nie powtarzalo przeskoku
     void postStage (float* l, float* r, int n)
     {
+        if (duck != nullptr) { FloatVectorOperations::multiply (l, duck, n); if (r != nullptr) FloatVectorOperations::multiply (r, duck, n); duck += n; }
         if (fadeIn > 0) { for (int i = 0; i < n && fadeIn > 0; ++i, --fadeIn) { const float g = 1.0f - (float) fadeIn / (float) fadeLen; l[i] *= g; if (r != nullptr) r[i] *= g; } }   // miekkie wejscie po przelaczeniu
         board.processPost (l, r, n, pedals);                                                  // kostki za wzmacniaczem (chorus, delay, poglos)
         if (extPost) extPost (l, r, n);                                                       // wtyczki VST3 za wzmacniaczem (podpina program, jesli je obsluguje)
@@ -720,7 +729,11 @@ public:
             if (! std::isfinite (chk)) { clearState(); FloatVectorOperations::clear (l, n); if (r != nullptr) FloatVectorOperations::clear (r, n); ++recoveries; }
         }
         tapPost.push (l, n);                                                                  // widmo po korektorze
-        if (tunerMute.load (std::memory_order_relaxed)) { FloatVectorOperations::clear (l, n); if (r != nullptr) FloatVectorOperations::clear (r, n); }   // cisza na czas strojenia
+        {   // cisza na czas strojenia, plynnie (8 ms)
+            const float to = tunerMute.load (std::memory_order_relaxed) ? 0.0f : 1.0f, st = 1.0f / (0.008f * (float) jmax (8000.0, sampleRate));
+            if (tunG != to) for (int i = 0; i < n; ++i) { tunG = tunG < to ? jmin (to, tunG + st) : jmax (to, tunG - st); l[i] *= tunG; if (r != nullptr) r[i] *= tunG; }
+            else if (to == 0.0f) { FloatVectorOperations::clear (l, n); if (r != nullptr) FloatVectorOperations::clear (r, n); }
+        }
         for (int i = 0; i < n; ++i) { l[i] = jlimit (-1.5f, 1.5f, l[i]); if (r != nullptr) r[i] = jlimit (-1.5f, 1.5f, r[i]); }
     }
     void startFade() { fadeLen = jmax (16, (int) (0.012 * sampleRate)); fadeIn = fadeLen; }      // 12 ms narastania (np. po przelaczeniu gitara/bas)
@@ -729,7 +742,7 @@ public:
         setSnap = true; tightHp.reset(); boostF.reset(); imgLp[0].reset(); imgLp[1].reset(); for (auto* f : { &meatF, &fizzLp, &bassF, &midF, &trebF, &presF, &lcF[0], &lcF[1], &hcF[0], &hcF[1] }) f->reset();
         eq.clearState(); os->reset(); conv.reset(); cabConv.clearState(); sag = 0; lamp.reset(); tube.reset(); coneLp.reset(); pwPos = 0; for (auto& v : pwHist) v = 0.0f; gate.reset(); board.reset(); for (int i = 0; i < 4; ++i) dcX[i] = dcY[i] = lp[i] = 0.0f;
     }
-    int recoveries = 0;
+    int recoveries = 0; float tunG = 1.0f;
 private:
     eltlamp::Stage lamp;
     void processChunk (float* l, float* r, int n)
@@ -737,10 +750,19 @@ private:
         // Zmiana wzmacniacza, boostu, modelu .nam oraz wejscie i wyjscie z "bez kolumny" / wlasnej IR: dzwiek cichnie (6 ms), przelacza sie w ciszy i wraca (12 ms) - bez trzasku
         const int askModel = p.model, askBoost = p.boost;
         {
-            const int want[4] = { askModel, askBoost, namMode.load (std::memory_order_relaxed), mode.load() }; const bool diff = ! std::equal (want, want + 4, setNow);
-            if (diff && (setSnap || setG <= 0.0f)) { if (! setSnap && want[3] != setNow[3]) { cabConv.clearState(); conv.reset(); } std::copy (want, want + 4, setNow); }
+            bool hold = false; int md = mode.load();
+            if (md == 2 && irWait.load (std::memory_order_relaxed))
+            {
+                if (conv.getCurrentIRSize() <= 1 && irWaited < (int) sampleRate) { FloatVectorOperations::clear (mono.data(), n); FloatVectorOperations::clear (mono2.data(), n); float* z[2] = { mono.data(), mono2.data() }; dsp::AudioBlock<float> zb (z, 2, (size_t) n); dsp::ProcessContextReplacing<float> zc (zb); conv.process (zc); irWaited += n; hold = true; }
+                else { irWait = false; irWaited = 0; }
+                if (hold) { if (setSnap) { setNow[3] = -1; setG = 0.0f; setSnap = false; setNow[0] = askModel; setNow[1] = askBoost; setNow[2] = namMode.load (std::memory_order_relaxed); } md = setNow[3]; }      // dotychczasowa kolumna gra dalej; na poczatku grania: cisza
+            }
+            const int want[5] = { askModel, askBoost, namMode.load (std::memory_order_relaxed), md, namSerial ? namSerial() : 0 };
+            if (want[4] != setNow[4] && (setSnap || setG <= 0.0f || setNow[2] <= 0) && (! namCommit || namCommit())) setNow[4] = want[4];      // model, ktory nie gra, wchodzi od razu
+            const bool diff = ! std::equal (want, want + 5, setNow);
+            if (diff && (setSnap || setG <= 0.0f)) { if (! setSnap && want[3] != setNow[3]) { cabConv.clearState(); conv.reset(); irIn = 0.0f; } std::copy (want, want + 4, setNow); }
             else setOut = diff;
-            if (setSnap || std::equal (want, want + 4, setNow)) setOut = false; if (setSnap) { setG = 1.0f; setSnap = false; }
+            if (setSnap || std::equal (want, want + 5, setNow)) setOut = false; if (setNow[3] < 0) { setOut = true; setG = 0.0f; } if (setSnap) { setG = 1.0f; setSnap = false; }
             p.model = setNow[0]; p.boost = setNow[1];
         }
         beginTone();
@@ -806,9 +828,12 @@ private:
         { const float y = mono[(size_t) i], lo = coneLp.process (0, y); mono[(size_t) i] = y + kCone * std::tanh (lo / kCone) - lo; }
         if (md == 2)
         {
+            if (irIn < 1.0f) { const float st = 1.0f / (0.012f * (float) sampleRate); for (int i = 0; i < n; ++i) { irIn = jmin (1.0f, irIn + st); mono[(size_t) i] *= irIn; } }      // wejscie splotu tez narasta: dluga odpowiedz nie powtarza uciecia
             std::copy (mono.begin(), mono.begin() + n, mono2.begin());
             float* ch2[2] = { mono.data(), mono2.data() }; dsp::AudioBlock<float> cbk (ch2, 2, (size_t) n); dsp::ProcessContextReplacing<float> ctx (cbk); conv.process (ctx);
-            if (! irLegacyLevel.load (std::memory_order_relaxed)) { FloatVectorOperations::multiply (mono.data(), kUserIRGain, n); FloatVectorOperations::multiply (mono2.data(), kUserIRGain, n); }
+            const float gt = irLegacyLevel.load (std::memory_order_relaxed) ? 1.0f : kUserIRGain; if (irG < 0.0f || setG <= 0.0f) irG = gt;
+            if (irG == gt) { if (gt != 1.0f) { FloatVectorOperations::multiply (mono.data(), gt, n); FloatVectorOperations::multiply (mono2.data(), gt, n); } }
+            else { const float st = 3.7f / (0.015f * (float) sampleRate); for (int i = 0; i < n; ++i) { irG = irG < gt ? jmin (gt, irG + st) : jmax (gt, irG - st); mono[(size_t) i] *= irG; mono2[(size_t) i] *= irG; } }
         }
         const float outTarget = Decibels::decibelsToGain ((p.level - 5.0f) * 3.0f - 6.0f); if (outSm < 0.0f) outSm = outTarget;
         const float og0 = outSm, dOg = (outTarget - og0) / (float) n; outSm = outTarget;                     // galka POZIOM wygladzana
@@ -880,7 +905,7 @@ private:
         bassF.lowShelf (sr, 100.0, (tone[0].v - 5.0) * 2.4); midF.peak (sr, m.midHz, (tone[1].v - 5.0) * 2.4 + m.midDb, 0.9);
         trebF.highShelf (sr, 3200.0, (tone[2].v - 5.0) * 2.4); presF.highShelf (sr, 6500.0, (tone[3].v - 5.0) * 2.4, 0.5);
     }
-    float cutLast[2][3][2] {}; int setNow[4] { -1, -1, -1, -1 }; float setG = 1.0f; bool setSnap = true, setOut = false;      // co teraz gra: wzmacniacz, boost, model .nam, rodzaj kolumny
+    float cutLast[2][3][2] {}; int setNow[5] { -1, -1, -1, -1, -1 }; float setG = 1.0f; bool setSnap = true, setOut = false;      // co teraz gra: wzmacniacz, boost, model .nam, rodzaj kolumny
     Knob tone[4], tight, cut[2]; float cutMix[2] {}, toneA = 0.1f, cutStep = 0.002f; bool cutOn[2] {}, toneSnap = true; int toneModel = -1;
     double sampleRate = 48000.0; int blockMax = 2048;
     std::atomic<int> mode { 0 }; bool userIR = false; PartConv cabConv;

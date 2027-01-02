@@ -407,7 +407,7 @@ private:
     {
         SafePointer<MultiPanel> safe (this); chooser = std::make_unique<FileChooser> (T ("Eksportuj miks"), File::getSpecialLocation (File::userMusicDirectory).getChildFile (Multitrack::cleanName (m.currentName()) + ".wav"), "*.wav");
         chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [safe, norm] (const FileChooser& fc)
-        { if (safe == nullptr) return; auto f = fc.getResult(); if (f == File()) return; if (! f.hasFileExtension ("wav")) f = f.withFileExtension ("wav"); String e; if (! safe->m.exportMix (f, norm, e)) safe->say (T (e.toRawUTF8())); else safe->say (T ("Zapisano miks:") + " " + f.getFileName()); });
+        { if (safe == nullptr) return; auto f = fc.getResult(); if (f == File()) return; if (! f.hasFileExtension ("wav")) f = f.withFileExtension ("wav"); String e; if (! safe->m.exportMix (f, norm, e)) safe->say (T (e.toRawUTF8())); else safe->say (T ("Zapisano miks:") + " " + f.getFileName() + (safe->m.mixClipped ? " - " + T ("za głośno, szczyty obcięte. Wybierz eksport znormalizowany.") : String())); });
     }
     void rebuildHeaders()
     {
@@ -429,6 +429,7 @@ private:
         auto p = m.project(); if (lastCount != (int) p->tracks.size()) { if (tl.selT >= (int) p->tracks.size()) tl.selT = tl.selC = -1; rebuildHeaders(); }
         const int v = m.version.load(); if (v != lastVer) { lastVer = v; for (size_t i = 0; i < headers.size() && i < p->tracks.size(); ++i) headers[i]->refresh (p->tracks[i]); if (tl.selC >= 0 && ! clipOk()) { tl.selC = -1; tl.selA = tl.selB = -1; } if (! m.recording.load()) refreshEdit(); syncScroll(); tl.repaint(); projL.setText (m.currentName() + (m.dirty.load() ? " *" : ""), dontSendNotification); }
         const bool pl = m.playing.load(), rc = m.recording.load(); playB.setButtonText (pl ? String::fromUTF8 ("\xe2\x96\xa0") : String::fromUTF8 ("\xe2\x96\xb6")); recB.setColour (TextButton::buttonColourId, Colour (rc ? 0xff3d8bff : 0xff1d4796)); playB.setColour (TextButton::buttonColourId, Colour (pl ? 0xff3d8bff : 0xff1d4796));
+        if (m.hitLimit.load() && ! m.isRecording()) { m.hitLimit = false; say (T ("Nagranie doszło do najdłuższej możliwej długości i zostało zakończone. Jest na ścieżce.")); }
         undoB.setEnabled (m.canUndo()); redoB.setEnabled (m.canRedo()); timeL.setText (timeText (m.pos.load(), m.rate()), dontSendNotification);
         if (pl || rc) { const int px = tl.xOf (m.pos.load()); if (px > tl.getWidth() - 20 || px < 0) { tl.viewStart = jmax ((int64) 0, m.pos.load() - (int64) (40 * tl.spp())); syncScroll(); } tl.repaint(); }
         if (hintTicks > 0 && --hintTicks == 0) refreshEdit(); repaint (levelR.expanded (2));

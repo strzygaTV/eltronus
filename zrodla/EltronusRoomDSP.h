@@ -128,10 +128,12 @@ public:
     }
     void reset()
     {
+        mdS = -1.0f;
         for (int c = 0; c < 2; ++c) for (int b = 0; b < 2; ++b) std::fill (erBuf[c][b].begin(), erBuf[c][b].end(), 0.0f);
         std::fill (pre.begin(), pre.end(), 0.0f); std::fill (preR.begin(), preR.end(), 0.0f); for (auto& l : line) std::fill (l.begin(), l.end(), 0.0f);
         for (auto& a : ap) { std::fill (a.buf.begin(), a.buf.end(), 0.0f); a.w = 0; }
-        for (int i = 0; i < 8; ++i) { lpS[i] = lsS[i] = 0.0f; for (auto& q : loss[i].z) q = 0.0f; } quiet = 0; asleep = false; feedG = 1.0f; spPh = 0.0f;
+        for (int i = 0; i < 8; ++i) { lpS[i] = lsS[i] = 0.0f; for (auto& q : loss[i].z) q = 0.0f; } quiet = 0; asleep = false; feedG = 1.0f; spPh = 0.0f; for (int i = 0; i < 8; ++i) ph[i] = 0.8f * (float) i;      // faza modulacji od poczatku: dwa eksporty tego samego sa takie same
+       
         for (auto& s : spr) { std::fill (s.dl.begin(), s.dl.end(), 0.0f); std::memset (s.z, 0, sizeof (s.z)); s.fb = s.lp = s.hp = 0.0f; s.w = 0; }
         erW = preW = lineW = 0; xoL[0] = xoL[1] = 0.0f; hpS[0] = hpS[1] = lpS2[0] = lpS2[1] = 0.0f; env = 0.0f; hold = 0; gGain = 1.0f; tailAtk = 0.0f;
         const double r = 48000.0 / fs; smA = (float) (1.0 - std::pow (0.998, r)); gateUp = (float) (1.0 - std::pow (0.98, r)); envRel = (float) std::pow (0.9995, r);      // te same czasy przy kazdej czestotliwosci
@@ -355,11 +357,12 @@ private:
         }
         // ---- ogon
         if (erS < 0.0f) { erS = cur[pEr]; tailS = cur[pTail]; }
-        const float erStep = (cur[pEr] - erS) / (float) n, tailStep = (cur[pTail] - tailS) / (float) n, md = cur[pMod] * 0.0009f * (float) fs; float wetPk = 0.0f;
+        const float erStep = (cur[pEr] - erS) / (float) n, tailStep = (cur[pTail] - tailS) / (float) n, mdT = cur[pMod] * 0.0009f * (float) fs; float wetPk = 0.0f; if (mdS < 0.0f) { mdS = mdT; cHpS = cHp; cLpS = cLp; }      // modulacja i filtry dochodza plynnie
+        const auto toward = [this] (float& x, float to) { if (x != to) { x += smA * (to - x); if (std::abs (x - to) < 1.0e-4f * (std::abs (to) + 1.0e-3f)) x = to; } };
         if (! work) { std::fill (wetL, wetL + n, 0.0f); std::fill (wetR, wetR + n, 0.0f); }
         else for (int i = 0; i < n; ++i)
         {
-            const float mono = 0.5f * (in[0][i] + in[1][i]); float yl = 0.0f, yr = 0.0f;
+            toward (mdS, mdT); const float md = mdS; const float mono = 0.5f * (in[0][i] + in[1][i]); float yl = 0.0f, yr = 0.0f;
             if (type == 2)
             {
                 const size_t w = (size_t) ((preW + i) & preMask), rd = (size_t) ((preW + i - preS) & preMask); pre[w] = in[0][i] * 0.5f + mono * 0.5f; preR[w] = in[1][i] * 0.5f + mono * 0.5f;
@@ -415,8 +418,8 @@ private:
                 if (hold > 0) gGain += gateUp * (1.0f - gGain); else gGain *= relC;
             } else gGain = 1.0f;
             float wl = wetL[i] * gGain, wr = wetR[i] * gGain;
-            hpS[0] += cHp * (wl - hpS[0]); wl -= hpS[0]; hpS[1] += cHp * (wr - hpS[1]); wr -= hpS[1];
-            lpS2[0] += cLp * (wl - lpS2[0]); wl = lpS2[0]; lpS2[1] += cLp * (wr - lpS2[1]); wr = lpS2[1];
+            toward (cHpS, cHp); toward (cLpS, cLp); hpS[0] += cHpS * (wl - hpS[0]); wl -= hpS[0]; hpS[1] += cHpS * (wr - hpS[1]); wr -= hpS[1];
+            lpS2[0] += cLpS * (wl - lpS2[0]); wl = lpS2[0]; lpS2[1] += cLpS * (wr - lpS2[1]); wr = lpS2[1];
             const float m = 0.5f * (wl + wr), s = 0.5f * (wl - wr) * widS; wl = m + s; wr = m - s;
             widS += smA * (wid - widS); levS += smA * (levT - levS); dG += smA * (dryT - dG); wG += smA * (wetT - wG); powS += smA * (powT - powS); croS += smA * (croT - croS);
             const float nrm = 1.0f / std::sqrt ((levelComp ? std::max (0.05f * (dG * dG + wG * wG * powS), dG * dG + 2.0f * dG * wG * croS + wG * wG * powS) : dG * dG + wG * wG * wetPow * levS) + 1.0e-6f);                             // stala glosnosc calosci niezaleznie od pokoju i miksu
@@ -439,7 +442,7 @@ private:
     std::vector<Tap> taps[4]; std::vector<Tap> cand; int nTaps[4] {};
     AP ap[4]; Spring spr[2]; float springGain = 1.0f;
     int len[8] {}; float gm[8] {}, kls[8] {}, plS[8] {}, pHF[8] {}, lpS[8] {}, lsS[8] {}, ph[8] { 0, 0.8f, 1.6f, 2.4f, 3.2f, 4.0f, 4.8f, 5.6f }, dph[8] {}; float tailGain = 1.0f, tailAtk = 0.0f, wetPow = 1.0f;
-    float erS = -1.0f, tailS = 0.0f, widS = -1.0f, levS = 1.0f; float xo = 0.1f, xoL[2] {}, cHp = 0.01f, cLp = 0.9f, hpS[2] {}, lpS2[2] {}, env = 0.0f, gGain = 1.0f, dG = 1.0f, wG = 0.0f; int hold = 0;
+    float mdS = -1.0f, cHpS = 0.01f, cLpS = 0.9f, erS = -1.0f, tailS = 0.0f, widS = -1.0f, levS = 1.0f; float xo = 0.1f, xoL[2] {}, cHp = 0.01f, cLp = 0.9f, hpS[2] {}, lpS2[2] {}, env = 0.0f, gGain = 1.0f, dG = 1.0f, wG = 0.0f; int hold = 0;
     Loss loss[8]; std::optional<SpringLoop> spLoop[2]; std::complex<double> erMid[kPow]; double erSide[kPow] {}, tlPow[kPow] {}; float pMid = 0, pSide = 0, pTl = 1, pCross = 0, powS = -1.0f, croS = 0;
     float smA = 0.002f, gateUp = 0.02f, envRel = 0.9995f, feedG = 1.0f, spPh = 0.0f; int quiet = 0; bool asleep = false;
 };

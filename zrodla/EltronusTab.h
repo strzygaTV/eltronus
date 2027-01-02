@@ -178,7 +178,7 @@ namespace elttab
 class StringSynth
 {
 public:
-    void prepare (double sampleRate) { sr = sampleRate; for (auto& v : voices) { v.buf.assign (kSize, 0.0f); v.active = false; } }
+    void prepare (double sampleRate) { sr = sampleRate; ex.assign (kSize, 0.0f); for (auto& v : voices) { v.buf.assign (kSize, 0.0f); v.active = false; } }
     void reset() { for (auto& v : voices) { std::fill (v.buf.begin(), v.buf.end(), 0.0f); v.active = false; } }
     void allOff() { for (auto& v : voices) if (v.active) v.t60 = jmin (v.t60, 0.05f); }
     // start dzwieku na strunie: legato = bez nowego szarpniecia (hammer, pull, slajd)
@@ -192,16 +192,16 @@ public:
         v.vib = (n.tech & tVibrato) != 0; v.vibPh = 0.0f;
         const bool pmute = (n.tech & tPM) != 0, dead = (n.tech & tDead) != 0, harm = (n.tech & tHarm) != 0;
         v.t60 = dead ? 0.035f : pmute ? 0.22f : (float) jlimit (1.2, 5.0, 5.0 - (n.midi - 40) * 0.05);
-        v.bright = dead ? 0.25f : pmute ? 0.32f : harm ? 0.92f : 0.62f;
+        v.bright = atRate (dead ? 0.25f : pmute ? 0.32f : harm ? 0.92f : 0.62f);
         v.endBeat = n.b1; v.released = false; v.active = true; v.lp = 0.0f;
         const float amp = (n.vel / 127.0f) * (legato ? 0.35f : 1.0f) * (harm ? 0.5f : 1.0f) * (dead ? 0.6f : 1.0f);
         if (! legato || n.tech & tHammer || n.tech & tPull)
         {
             // szarpniecie: szum z filtrem (jasnosc kostki) i filtrem grzebieniowym (miejsce kostki przy mostku)
-            const int len = (int) std::ceil (v.d) + 2; float lp = 0.0f; const int pick = jmax (1, (int) (v.d * 0.13f)); std::vector<float> ex ((size_t) len);
-            for (int i = 0; i < len; ++i) { const float w = dist (rng); lp += (dead ? 0.25f : pmute ? 0.45f : 0.75f) * (w - lp); ex[(size_t) i] = lp; }
+            const int len = (int) std::ceil (v.d) + 2; float lp = 0.0f; const int pick = jmax (1, (int) (v.d * 0.13f)); const float exK = atRate (dead ? 0.25f : pmute ? 0.45f : 0.75f), exG = amp * (float) std::sqrt (sr / 48000.0);      // pamiec przydzielona w prepare: watek audio nic nie przydziela
+            for (int i = 0; i < len; ++i) { const float w = dist (rng); lp += exK * (w - lp); ex[(size_t) i] = lp; }
             for (int i = len - 1; i >= pick; --i) ex[(size_t) i] -= 0.9f * ex[(size_t) (i - pick)];
-            for (int i = 0; i < len; ++i) { auto& s = v.buf[(size_t) ((v.w - len + i) & kMask)]; s = (legato ? s : 0.0f) + amp * ex[(size_t) i]; }
+            for (int i = 0; i < len; ++i) { auto& s = v.buf[(size_t) ((v.w - len + i) & kMask)]; s = (legato ? s : 0.0f) + exG * ex[(size_t) i]; }
         }
     }
     void releaseUntil (double beat) { for (auto& v : voices) if (v.active && ! v.released && beat >= v.endBeat) { v.released = true; v.t60 = jmin (v.t60, 0.16f); } }
@@ -219,8 +219,10 @@ public:
                     float dd = v.d;
                     if (v.bendSemi != 0.0f) { v.bendPos = jmin (1.0f, v.bendPos + v.bendRate * 16.0f); dd /= std::pow (2.0f, v.bendSemi * v.bendPos / 12.0f); }
                     if (v.vib) { v.vibPh += (float) (MathConstants<double>::twoPi * 5.5 * 16.0 / sr); dd /= std::pow (2.0f, 0.22f * std::sin (v.vibPh) / 12.0f); }
-                    v.dNow = jlimit (2.0f, (float) kSize - 4.0f, dd);
-                    v.g = std::pow (0.001f, v.dNow / (v.t60 * (float) sr));
+                    // filtr w petli tez opoznia (przy tlumieniu dlonia o ponad 2 probki), wiec linia jest o tyle krotsza: struna stroi na calym gryfie
+                    const float w0 = MathConstants<float>::twoPi / jmax (4.0f, dd), a = 1.0f - v.bright; const float own = std::atan2 (a * std::sin (w0), 1.0f - a * std::cos (w0)) / w0;
+                    v.dNow = jlimit (2.0f, (float) kSize - 4.0f, dd - own);
+                    v.g = std::pow (0.001f, dd / (v.t60 * (float) sr));
                 }
                 const float rp = (float) v.w - v.dNow; const int i0 = (int) std::floor (rp); const float fr = rp - (float) i0;
                 const float y = v.buf[(size_t) (i0 & kMask)] * (1.0f - fr) + v.buf[(size_t) ((i0 + 1) & kMask)] * fr;
@@ -233,6 +235,8 @@ public:
     }
     static constexpr int kVoices = 8, kSize = 8192, kMask = kSize - 1;
 private:
+    float atRate (float k) const { return 1.0f - (float) std::pow (1.0 - (double) k, 48000.0 / sr); }      // ta sama barwa przy kazdej czestotliwosci karty
+    std::vector<float> ex = std::vector<float> ((size_t) kSize, 0.0f);
     struct Voice { std::vector<float> buf; int w = 0; float d = 100.0f, dTarget = 100.0f, dBase = 100.0f, dNow = 100.0f, glide = 1.0f, g = 0.99f, lp = 0.0f, bright = 0.6f, t60 = 3.0f;
                    float bendSemi = 0.0f, bendPos = 0.0f, bendRate = 0.0f, vibPh = 0.0f; bool vib = false, active = false, released = false; double endBeat = 0.0; };
     std::array<Voice, kVoices> voices; double sr = 48000.0; std::mt19937 rng { 1234u }; std::uniform_real_distribution<float> dist { -1.0f, 1.0f };
@@ -250,7 +254,7 @@ public:
     std::atomic<bool> hostValid { false }, hostPlaying { false }; std::atomic<float> hostBpm { 0.0f };
 
     void prepare (double sampleRate) { fs = sampleRate; synth.prepare (sampleRate); scratch.assign (8192, 0.0f); was = false; }
-    void setData (std::shared_ptr<PlayData> d) { const SpinLock::ScopedLockType l (lock); pending = std::move (d); dirty = true; }
+    void setData (std::shared_ptr<PlayData> d) { std::shared_ptr<PlayData> old; const SpinLock::ScopedLockType l (lock); old = std::move (trash); pending.swap (d); dirty = true; }
     bool hasData() const { return ui != nullptr && ! ui->notes.empty(); }
     void setUiData (std::shared_ptr<PlayData> d) { ui = d; setData (d); ++version; }
     std::shared_ptr<PlayData> uiData() const { return ui; }
@@ -259,15 +263,15 @@ public:
     void process (float* l, float* r, int n, const eltdrums::Machine::HostPos& hp)
     {
         hostValid = hp.valid; hostPlaying = hp.playing; hostBpm = (float) hp.bpm;
-        { const SpinLock::ScopedTryLockType t (lock); if (t.isLocked() && dirty) { data = pending; dirty = false; idx = 0; synth.allOff(); if (was) seek (pos); } }
+        { const SpinLock::ScopedTryLockType t (lock); if (t.isLocked() && dirty) { trash = std::move (data); data = std::move (pending); dirty = false; idx = 0; synth.allOff(); if (was) seek (pos); } }
         const bool useHost = sync.load() && hp.valid; const bool play = data != nullptr && ! data->notes.empty() && (useHost ? hp.playing : playing.load());
         if (play && ! was) { pos = useHost ? hp.ppq : startBeat.load(); seek (pos); if (! useHost) transport = 1; }
         if (! play && was) { synth.allOff(); if (! useHost) transport = 2; curBeat = -1.0; }
         was = play;
         if (n <= 0) return;
         const double tempo = jlimit (20.0, 400.0, useHost ? (std::isfinite (hp.bpm) && hp.bpm > 1.0 ? hp.bpm : 120.0) : (double) bpm.load());
-        const double bps = tempo / 60.0 / fs, spb = 60.0 / tempo; const float g = vol.load() * 0.5f;
-        if (play && useHost) { double hb = hp.ppq; if (loop.load() && data->lenBeats > 0.0) hb = std::fmod (jmax (0.0, hb), data->lenBeats); if (std::abs (hb - pos) > 0.05) { pos = hb; seek (pos); } }
+        const double bps = tempo / 60.0 / fs, spb = 60.0 / tempo; const float g = vol.load() * 0.5f; if (volS < 0.0f) volS = g;
+        if (play && useHost) { double hb = hp.ppq; if (loop.load() && data->lenBeats > 0.0) hb = std::fmod (jmax (0.0, hb), data->lenBeats); double off = std::abs (hb - pos); if (loop.load()) off = jmin (off, std::abs (data->lenBeats - off)); if (off > 0.05) { pos = hb; seek (pos); } }      // tuz przy zawinieciu petli koniec i poczatek to to samo miejsce
         for (int off = 0; off < n; off += 32)
         {
             const int m = jmin (32, n - off);
@@ -285,14 +289,15 @@ public:
                 }
                 curBeat = pos;
             }
-            std::fill (scratch.begin(), scratch.begin() + m, 0.0f); synth.render (scratch.data(), m, g);
-            for (int i = 0; i < m; ++i) { l[off + i] += scratch[(size_t) i]; if (r != nullptr) r[off + i] += scratch[(size_t) i]; }
+            std::fill (scratch.begin(), scratch.begin() + m, 0.0f); synth.render (scratch.data(), m, 1.0f); const float gi = (g - volS) / (float) m;      // glosnosc dochodzi plynnie
+            for (int i = 0; i < m; ++i) { volS = i == m - 1 ? g : volS + gi; const float y = scratch[(size_t) i] * volS; l[off + i] += y; if (r != nullptr) r[off + i] += y; }
         }
     }
     int consumeTransport() { return transport.exchange (0); }
 private:
-    void seek (double b) { idx = 0; if (data == nullptr) return; const auto& ns = data->notes; while (idx < ns.size() && ns[idx].b0 < b - 1e-6) ++idx; }
-    std::shared_ptr<PlayData> data, pending, ui; SpinLock lock; bool dirty = false, was = false; size_t idx = 0; double pos = 0.0, fs = 48000.0; StringSynth synth; std::vector<float> scratch;
+    void seek (double b) { idx = 0; if (data == nullptr) return; const auto& ns = data->notes; while (idx < ns.size() && ns[idx].b0 < b - 0.01) ++idx; }      // ten sam zapas co przy graniu: nuta sprzed ulamka milisekundy (poczatek petli, skok w programie) nie ginie
+    std::shared_ptr<PlayData> data, pending, trash, ui;      // trash: dawna tabulatura zwalniana w watku okna
+    SpinLock lock; bool dirty = false, was = false; size_t idx = 0; float volS = -1.0f; double pos = 0.0, fs = 48000.0; StringSynth synth; std::vector<float> scratch;
 };
 
 // ---------------- wczytana tabulatura (watek wiadomosci): plik, wybrana sciezka, stroj ----------------

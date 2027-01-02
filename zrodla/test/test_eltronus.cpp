@@ -535,6 +535,13 @@ static void auditTests()
         double cl = -200; for (int id : { (int) eltfx::pdDelay, (int) eltfx::pdSpace }) for (int t = 0; t < 2; ++t) { std::vector<float> x (96000); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.25f * (float) std::sin (6.283185307179586 * 100.0 * (double) i / 48000.0); x = play (id, t, x, true); elt::Biquad p[2]; p[0].highPass (48000, 4000, 0.54); p[1].highPass (48000, 4000, 1.3); float k = 0; for (size_t i = 0; i < x.size() - 128; ++i) { const float y = p[1].process (0, p[0].process (0, x[i])); if (i > 40000) k = jmax (k, std::abs (y)); } cl = jmax (cl, 20.0 * std::log10 (k / 0.25 + 1e-12)); }
         check (cl < -45.0, "DELAY i ECHO TASMOWE: galka Czas bez trzaskow (" + String (cl, 0) + " dB)");
     }
+    {   // zmiana czestotliwosci karty: cofanie, petla i nagranie w toku
+        eltmulti::Multitrack m; m.prepare (48000, 256); auto a = std::make_shared<eltmulti::Audio>(); for (auto& c : a->ch) c.assign (48000, 0.1f); a->finish (999001); m.addClip (0, a, 48000); m.moveClip (0, 0, 96000); m.loopStart = 48000; m.loopEnd = 96000;
+        m.prepare (96000, 256); m.doUndo(); auto q = m.project(); const auto& cl = q->tracks[0].clips; const bool und = cl.size() == 1 && cl[0].start == 96000 && std::abs (cl[0].len - 96000) < 3; m.doRedo(); const bool redo = m.project()->tracks[0].clips[0].start == 192000;
+        check (und && redo && m.loopStart == 96000 && m.loopEnd == 192000, "Magnetofon: po zmianie czestotliwosci Cofnij, Ponow i petla w dobrym miejscu i stroju");
+        m.setTrack (0, [] (eltmulti::Track& t) { t.arm = true; }); m.pos = 0; m.startRecording(); std::vector<float> z (256, 0.05f), l (256), r (256); for (int b = 0; b < 375; ++b) m.process (l.data(), r.data(), z.data(), z.data(), z.data(), z.data(), 256);
+        const size_t before = m.project()->tracks[0].clips.size(); m.prepare (48000, 256); q = m.project(); const auto& c2 = q->tracks[0].clips; check (! m.isRecording() && c2.size() == before + 1 && c2[0].start == 96000 && std::abs (c2.back().len - 48000) < 3, "Magnetofon: zmiana czestotliwosci w trakcie nagrania zachowuje nagranie i dawne sciezki");
+    }
     {   // kostki: wylaczenie czysci pamiec, zmiana rodzaju i krecenie galkami bez trzaskow
         auto block = [] (eltfx::Board& b, eltfx::Settings& st, int id, float* x, int n) { if (id == eltfx::pdLimiter) b.processLimiter (x, nullptr, n, st); else if (eltfx::kPedals[id].pre) b.processPre (x, n, st); else b.processPost (x, nullptr, n, st); };
         auto tone = [] (double f, size_t n) { std::vector<float> x (n); for (size_t i = 0; i < n; ++i) x[i] = 0.25f * (float) std::sin (6.283185307179586 * f * (double) i / 48000.0); return x; };
@@ -569,6 +576,238 @@ static void auditTests()
           if (id == eltfx::pdHarm || id == eltfx::pdFlanger || id == eltfx::pdPhaser || id == eltfx::pdPhaser2 || id == eltfx::pdFlang90 || id == eltfx::pdTrem || id == eltfx::pdVib || id == eltfx::pdSuperCh || id == eltfx::pdChorus || id == eltfx::pdSpace || id == eltfx::pdReverb || id == eltfx::pdDelay) continue;      // te maja wlasny ruch w czasie
           double e = 0, p = 1e-12; for (size_t i = 128 * 1400; i < o[0].size(); ++i) { e += std::pow ((double) o[0][i] - o[1][i], 2.0); p += (double) o[0][i] * o[0][i]; } same = jmax (same, e / p); }
         check (10.0 * std::log10 (same + 1e-20) < -60.0, "Kostki: po kreceniu galka brzmienie dokladnie wg nastawy (" + String (10.0 * std::log10 (same + 1e-20), 0) + " dB)");
+    }
+    {   // galki BAS i ROOM: najwiekszy mozliwy skok w trakcie grania
+        double w = -200; String ww;
+        for (const char* id : { "bLevel", "bMic", "bTreble", "bHiMid", "bDrive", "bBlend", "bComp", "bHead", "roomMod", "roomHigh", "roomLow" }) for (int up = 0; up < 2; ++up)
+        {
+            const int N = 128; const bool bass = id[0] == 'b'; EltronusProcessor p; p.applyPreset (16); p.setPlayConfigDetails (2, 2, 48000, N); p.setParam ("gate", 0.0f); p.setParam ("bassMode", bass ? 1.0f : 0.0f); if (! bass) p.room.setOn (true);
+            auto set = [&] (float v) { p.apvts.getParameter (id)->setValueNotifyingHost (v); }; set (up ? 0.0f : 1.0f); p.prepareToPlay (48000, N); p.refreshCab(); MidiBuffer mm; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (48000, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93);
+            double ph = 0; float pk = 0, hf = 0; for (int b = 0; b < 480; ++b)
+            {
+                if (b == 300) set (up ? 1.0f : 0.0f);
+                AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = 0.02f * (float) std::sin (ph); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } p.processBlock (x, mm);
+                for (int i = 0; i < N; ++i) { float y = x.getSample (0, i); if (b > 200) pk = jmax (pk, std::abs (y)); for (auto& u : f) y = u.process (0, y); if (b >= 300) hf = jmax (hf, std::abs (y)); }
+            }
+            const double d = 20.0 * std::log10 (hf / pk + 1e-12); if (d > w) { w = d; ww = id; }
+        }
+        check (w < -42.0, "Tryb BAS i ROOM: skok galki w trakcie grania bez trzasku (najgorzej " + ww + ", " + String (w, 0) + " dB)");
+    }
+    {   // syntezator strun (tabulatury): stroj na calym gryfie, takze z tlumieniem dlonia, przy kazdej czestotliwosci karty
+        double worst = 0; String where;
+        for (double fs : { 44100.0, 48000.0, 96000.0 }) for (int tech : { 0, (int) elttab::tPM }) for (int m : { 40, 64, 76 })
+        {
+            elttab::StringSynth y; y.prepare (fs); elttab::Note n; n.midi = m; n.tech = tech; n.b1 = 100.0; n.str = 2; y.noteOn (n, 0.5); std::vector<float> o ((size_t) (fs * 0.4)); for (size_t i = 0; i + 32 <= o.size(); i += 32) y.render (o.data() + i, 32, 0.5f);
+            const double f0 = 440.0 * std::pow (2.0, (m - 69) / 12.0); const size_t at = (size_t) (0.05 * fs), len = (size_t) (0.25 * fs); double best = 0, top = -1;
+            for (double c = -40; c <= 40; c += 2) { double re = 0, im = 0; const double w = 6.283185307179586 * f0 * std::pow (2.0, c / 1200.0) / fs; for (size_t i = 0; i < len; ++i) { const double h = o[at + i] * (0.5 - 0.5 * std::cos (6.283185307179586 * (double) i / (double) len)); re += h * std::cos (w * (double) i); im += h * std::sin (w * (double) i); } const double e = re * re + im * im; if (e > top) { top = e; best = c; } }
+            if (std::abs (best) > worst) { worst = std::abs (best); where = "nuta " + String (m) + ", " + String (fs, 0); }
+        }
+        check (worst <= 4.0, "Tabulatura: struny stroja na calym gryfie (najgorzej " + String (worst, 0) + " centow, " + where + ")");
+    }
+    {   // bramka PRO, filtr przydzwieku i model .nam przelaczane w trakcie grania
+        auto click = [] (float amp, std::function<void (EltronusProcessor&)> init, std::function<void (EltronusProcessor&)> act)
+        {
+            const int N = 128; EltronusProcessor p; p.applyPreset (16); p.setPlayConfigDetails (2, 2, 48000, N); p.setParam ("gate", 3.0f); init (p); p.prepareToPlay (48000, N); p.refreshCab(); MidiBuffer mm; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (48000, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93);
+            double ph = 0; float pk = 0, hf = 0; for (int b = 0; b < 400; ++b)
+            {
+                if (b == 300) act (p);
+                AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = amp * (float) std::sin (ph); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } p.processBlock (x, mm);
+                for (int i = 0; i < N; ++i) { float y = x.getSample (0, i); if (b > 200) pk = jmax (pk, std::abs (y)); for (auto& u : f) y = u.process (0, y); if (b >= 300) hf = jmax (hf, std::abs (y)); }
+            }
+            return 20.0 * std::log10 (hf / pk + 1e-12);
+        };
+        auto pro = [] (int k, float v) { return [k, v] (EltronusProcessor& p) { p.engine.gateProP[k] = v; }; }; auto none = [] (EltronusProcessor&) {}; auto on = pro (ngt::pOn, 1.0f);
+        double w = -200; for (double d : { click (0.02f, none, on), click (0.02f, on, pro (ngt::pOn, 0.0f)), click (0.02f, on, pro (ngt::pLook, 8.0f)), click (0.02f, on, pro (ngt::pListen, 1.0f)), click (0.02f, on, pro (ngt::pOut, 6.0f)) }) w = jmax (w, d);
+        check (w < -65.0, "Bramka PRO: wlaczenie, wylaczenie, wyprzedzenie, odsluch i glosnosc w trakcie grania bez trzasku (" + String (w, 0) + " dB)");
+        const double le = click (0.02f, none, [] (EltronusProcessor& p) { p.engine.gatePro.startLearn (0.1); }); check (le < -100.0, "Bramka PRO: sama nauka szumu nie rusza dzwieku (" + String (le, 0) + " dB)");
+        auto hum = [] (int h) { return [h] (EltronusProcessor& p) { p.engine.gateSet.set (-90.0f, 0.8f, 40.0f, 45.0f, 4.0f, 110.0f, 0.0f, h); }; };
+        const double hu = jmax (click (0.02f, none, hum (1)), click (0.02f, hum (1), hum (0))); check (hu < -70.0, "Filtr przydzwieku: wlaczenie i wylaczenie w trakcie grania bez trzasku (" + String (hu, 0) + " dB)");
+        if (const File nf (SystemStats::getEnvironmentVariable ("ELT_NAM_TEST", "/nie/ma")); nf.existsAsFile())
+        {
+            auto rig = [&] (EltronusProcessor& p) { String e; p.setParam ("gate", 0.0f); p.engine.namMode = eltnam::fullRig; p.nam.load (nf, e); }; auto bare = [] (EltronusProcessor& p) { p.setParam ("gate", 0.0f); p.engine.namMode = eltnam::fullRig; };
+            auto ld = [&] (EltronusProcessor& p) { String e; p.nam.load (nf, e); }; double n = -200; for (double d : { click (0.01f, bare, ld), click (0.01f, rig, ld), click (0.01f, rig, [] (EltronusProcessor& p) { p.nam.clear(); }), click (0.01f, rig, [] (EltronusProcessor& p) { p.nam.outDb = 6.0f; }) }) n = jmax (n, d);
+            check (n < -50.0, "Model .nam: wczytanie, podmiana, usuniecie i galka wyjscia w trakcie grania bez trzasku (" + String (n, 0) + " dB)");
+            EltronusProcessor p; rig (p); p.setPlayConfigDetails (2, 2, 48000, 128); p.prepareToPlay (48000, 128); std::atomic<bool> stop { false }; std::thread ui ([&] { while (! stop) { (void) p.nam.modelInfo(); (void) p.nam.modelFile(); } }); int lost = 0; float q[8] {}, o[8]; for (int i = 0; i < 5000; ++i) if (! p.nam.process (q, o, 8)) ++lost; stop = true; ui.join();
+            check (lost == 0, "Model .nam: okno nie wyrzuca modelu z toru (" + String (lost) + " z 5000)");
+        }
+    }
+    {   // program muzyczny, ktory przy zamykaniu tylko chowa okno i prosi o nowe (tak jak wrapper VST3: hasEditor, getActiveEditor, createEditorIfNeeded)
+        AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_VST3); auto p = std::make_unique<EltronusProcessor>(); AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+        auto open = [&] { return p->hasEditor() && p->getActiveEditor() == nullptr ? p->createEditorIfNeeded() : nullptr; }; auto shut = [&] (AudioProcessorEditor* e) { if (e != nullptr) p->editorBeingDeleted (e); delete e; };
+        auto* a = open(); auto* b = open(); auto* c = open(); const bool all = a != nullptr && b != nullptr && c != nullptr; shut (a); const bool kept = p->getActiveEditor() == c; shut (c); auto* d = open(); shut (b); shut (d);
+        check (all && kept && d != nullptr && p->getActiveEditor() == nullptr, "Okno wtyczki otwiera sie ponownie, takze gdy program muzyczny trzyma jeszcze dawne");
+    }
+    {   // perkusja: wylaczenie pokoju w trakcie grania nie ucina poglosu jednym skokiem, a wylaczony pokoj jest dokladnie suchy
+        auto run = [] (bool from, bool to, float mix) { auto p = std::make_unique<EltronusProcessor>(); p->setPlayConfigDetails (2, 2, 48000, 128); p->drums.kit = 2; p->drums.humanize = 0.0f; p->drums.applyStarter (1); p->drums.roomOn = from; p->drums.roomMix = mix; p->prepareToPlay (48000, 128); p->drums.buildNow(); p->drums.on = true; p->drums.sync = false; p->drums.playing = true;
+            MidiBuffer mm; std::vector<float> o; for (int k = 0; k < 420; ++k) { if (k == 400) p->drums.roomOn = to; AudioBuffer<float> a (2, 128); a.clear(); p->processBlock (a, mm); for (int i = 0; i < 128; ++i) o.push_back (a.getSample (0, i)); } return o; };
+        const auto on = run (true, true, 0.8f), off = run (true, false, 0.8f), dry = run (false, false, 0.8f), dry2 = run (false, false, 0.2f); float pk = 0, first = 0, later = 0; const size_t at = 400 * 128;
+        for (size_t i = at; i < on.size(); ++i) { const float d = std::abs (on[i] - off[i]); pk = jmax (pk, std::abs (on[i])); if (i < at + 24) first = jmax (first, d); else later = jmax (later, d); }
+        check (later > 0.0f && first < 0.25f * later && dry == dry2, "Perkusja: pokoj wylacza sie plynnie (pol milisekundy: " + String (100.0f * first / jmax (1.0e-9f, later), 0) + "% roznicy)");
+    }
+    {   // wczytanie zapisu w trakcie grania: pierwsza wlasna IR bez wybuchu surowego sygnalu, przelaczenie modelowania bez trzasku w poglosie pokoju, ten sam zapis bez zadnej zmiany dzwieku
+        static constexpr int N = 128; const File ir = File::getSpecialLocation (File::tempDirectory).getChildFile ("eltronus_proba_ir.wav");
+        { AudioBuffer<float> b (1, 4000); Random r (3); for (int i = 0; i < 4000; ++i) b.setSample (0, i, (r.nextFloat() - 0.5f) * std::exp (-(float) i / 300.0f)); ir.deleteFile(); WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> wr (wf.createWriterFor (new FileOutputStream (ir), 48000, 1, 24, {}, 0)); if (wr != nullptr) wr->writeFromAudioSampleBuffer (b, 0, 4000); }
+        auto state = [] (std::function<void (EltronusProcessor&)> f) { EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.prepareToPlay (48000, N); f (p); p.refreshCab(); MemoryBlock m; p.getStateInformation (m); return m; };
+        const MemoryBlock plain = state ([] (EltronusProcessor&) {}), own = state ([&] (EltronusProcessor& p) { p.loadIR (ir); }), room = state ([] (EltronusProcessor& p) { p.setParam ("roomOn", 1.0f); }), old = state ([] (EltronusProcessor& p) { p.setParam ("modelGen", 0.0f); });
+        struct Res { double click, peak; }; auto change = [] (const MemoryBlock& a, const MemoryBlock& b)
+        {
+            EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.setStateInformation (a.getData(), (int) a.getSize()); p.prepareToPlay (48000, N); p.refreshCab(); MidiBuffer mm; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (48000, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93); float pk = 0, in = 0, h = 0; double ph = 0;
+            for (int k = 0; k < 620; ++k)
+            {
+                if (k == 300) p.setStateInformation (b.getData(), (int) b.getSize()); if (k > 300 && k < 480) Thread::sleep (1); AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = 0.02f * (float) std::sin (ph); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } p.processBlock (x, mm);
+                for (int i = 0; i < N; ++i) { float y = x.getSample (0, i); const bool mid = k >= 300 && k < 480; if (k > 150 && ! mid) pk = jmax (pk, std::abs (y)); if (mid) in = jmax (in, std::abs (y)); for (auto& u : f) y = u.process (0, y); if (mid) h = jmax (h, std::abs (y)); }
+            }
+            return Res { 20.0 * std::log10 (h / pk + 1.0e-12), 20.0 * std::log10 (in / pk + 1.0e-12) };
+        };
+        const auto r1 = change (plain, own), r2 = change (old, room), r3 = change (room, old), r4 = change (own, own);
+        check (r1.peak < 2.0 && r1.click < -45.0, "Pierwsza wlasna IR w trakcie grania wchodzi bez glosnego skoku (szczyt " + String (r1.peak, 1) + " dB, trzask " + String (r1.click, 0) + " dB)");
+        check (r2.click < -50.0 && r3.click < -50.0, "Zmiana modelowania przy wlaczonym pokoju: bez trzasku w poglosie (" + String (jmax (r2.click, r3.click), 0) + " dB)");
+        check (r4.click < -90.0, "Ten sam plik IR wczytany drugi raz gra dalej bez przerwy (" + String (r4.click, 0) + " dB)"); ir.deleteFile();
+        auto loop = [] (bool hit)
+        {
+            EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.applyPreset (3); auto& s = p.engine.pedals; s.setOn (eltfx::pdDelay, true); s.set (eltfx::pdDelay, 2, 8.0f); s.setOn (eltfx::pdSpace, true); p.engine.eq.set (2, 1, 900.0f, 9.0f, 1.0f, true); p.engine.gateProP[ngt::pOn] = 1.0f; p.engine.gateProP[ngt::pLook] = 5.0f; p.prepareToPlay (48000, N); p.refreshCab();
+            const String a = s.toString(), b = p.engine.eq.toString(), c = p.engine.gateProToString(); std::atomic<bool> stop { false }; std::thread t ([&] { while (! stop.load()) { if (hit) { s.fromString (a); p.engine.eq.fromString (b); p.engine.gateProFromString (c); } else Thread::sleep (1); } });
+            MidiBuffer mm; double ph = 0; std::vector<float> o; for (int k = 0; k < 1500; ++k) { AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = 0.02f * (float) std::sin (ph); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } p.processBlock (x, mm); for (int i = 0; i < N; ++i) o.push_back (x.getSample (0, i)); } stop = true; t.join(); return o;
+        };
+        check (loop (false) == loop (true), "Ten sam zapis kostek, korektora i bramki wczytywany w kolko w trakcie grania nie zmienia dzwieku");
+    }
+    {   // eksport szybszy niz czas rzeczywisty: automatyka kolumny i mikrofonow dziala bez zegara okna, dwa eksporty z pokojem sa takie same
+        static constexpr int N = 512; auto play = [] (EltronusProcessor& p, int blocks, std::function<void (int)> at) { MidiBuffer mm; double ph = 0; std::vector<float> o; for (int k = 0; k < blocks; ++k) { at (k); AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = 0.1f * (float) (std::sin (ph) + 0.3 * std::sin (ph * 7.1)); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } p.processBlock (x, mm); for (int i = 0; i < N; ++i) o.push_back (x.getSample (0, i)); } return o; };
+        auto diff = [] (const std::vector<float>& a, const std::vector<float>& b, size_t from) { double d = 0, e = 0; for (size_t i = from; i < a.size(); ++i) { d += (double) (a[i] - b[i]) * (a[i] - b[i]); e += (double) a[i] * a[i]; } return 10.0 * std::log10 (d / (e + 1.0e-20) + 1.0e-20); };
+        double w = -200; for (const char* id : { "cab", "micPos", "micDist", "thump" })
+        {
+            auto run = [&] (bool first) { EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.setNonRealtime (true); auto* q = p.apvts.getParameter (id); const float v = q->getValue() > 0.5f ? 0.1f : 0.9f; if (first) q->setValueNotifyingHost (v); p.prepareToPlay (48000, N); return play (p, 200, [&] (int k) { if (k == 20 && ! first) q->setValueNotifyingHost (v); }); };
+            const auto a = run (true), b = run (false); w = jmax (w, diff (a, b, (size_t) (160 * N)));
+        }
+        check (w < -80.0, "Eksport: automatyka kolumny i mikrofonow dziala od razu, bez zegara okna (" + String (w, 0) + " dB)");
+        EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.setNonRealtime (true); p.setParam ("roomOn", 1.0f); p.prepareToPlay (48000, N); const auto a = play (p, 150, [] (int) {}); p.prepareToPlay (48000, N); const auto b = play (p, 150, [] (int) {}); const double r = diff (a, b, 0);
+        check (r < -35.0, "Eksport: pokoj za drugim razem brzmi tak samo (" + String (r, 0) + " dB)");
+    }
+    {   // eksport zaraz po otwarciu projektu i zmiana zestawu w trakcie: perkusja od pierwszego uderzenia gra wybranym zestawem
+        static constexpr int N = 512; struct Song : AudioPlayHead { double ppq = 0; Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (140.0); i.setIsPlaying (true); i.setPpqPosition (ppq); return i; } };
+        MemoryBlock st; { EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.prepareToPlay (48000, N); p.drums.kit = 5; p.drums.humanize = 0; p.drums.applyStarter (1); p.drums.on = true; p.drums.sync = true; p.getStateInformation (st); }
+        auto run = [&] (bool ready) { EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); Song s; p.setPlayHead (&s); p.setStateInformation (st.getData(), (int) st.getSize()); p.setNonRealtime (true); p.prepareToPlay (48000, N); if (ready) p.drums.buildNow(); MidiBuffer mm; std::vector<float> o;
+            for (int k = 0; k < 200; ++k) { if (k == 100) { p.drums.kit = 2; if (ready) p.drums.buildNow(); } AudioBuffer<float> x (2, N); x.clear(); p.processBlock (x, mm); s.ppq += N / 48000.0 * 140.0 / 60.0; for (int i = 0; i < N; ++i) o.push_back (x.getSample (0, i)); } p.setPlayHead (nullptr); return o; };
+        const auto a = run (true), b = run (false); float pk = 0, d = 0; for (size_t i = 0; i < a.size(); ++i) { pk = jmax (pk, std::abs (a[i])); d = jmax (d, std::abs (a[i] - b[i])); }
+        check (pk > 0.05f && d < 1.0e-4f, "Eksport zaraz po otwarciu projektu: perkusja od razu wybranym zestawem (roznica " + String (d, 5) + ")");
+    }
+    {   // eksport zaraz po otwarciu projektu: magnetofon (i wtyczki VST3 uzytkownika, ta sama droga) wczytany przed pierwsza probka
+        const String nm ("Proba eksportu"); auto clean = [&] { for (auto& f : eltmulti::Multitrack::root().findChildFiles (File::findDirectories, false, nm + "*")) f.deleteRecursively(); }; clean(); MemoryBlock st; String e;
+        { EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, 512); p.prepareToPlay (48000, 512); p.multi.newProject (nm); auto a = std::make_shared<eltmulti::Audio>(); for (auto& c : a->ch) { c.resize (48000); for (int i = 0; i < 48000; ++i) c[(size_t) i] = 0.3f * (float) std::sin (0.05 * i); } p.multi.addClip (0, a, 0); p.multi.saveProject (e); p.getStateInformation (st); }
+        bool good = true; for (int order = 0; order < 2; ++order) { EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, 512); p.setNonRealtime (true); if (order == 1) p.prepareToPlay (48000, 512); p.setStateInformation (st.getData(), (int) st.getSize()); if (order == 0) p.prepareToPlay (48000, 512); good = good && ! p.multi.statePending && ! p.multi.project()->tracks[0].clips.empty() && ! p.rack.pending && ! p.drums.savedPluginPending; }
+        check (good, "Eksport zaraz po otwarciu projektu: magnetofon i wtyczki VST3 wczytane przed pierwsza probka"); clean();
+    }
+    {   // tabulatura w petli zsynchronizowanej z programem muzycznym: kazda nuta raz w kazdym powtorzeniu (takze pierwsza)
+        using namespace elttab; auto d = std::make_shared<PlayData>(); for (int i = 0; i < 4; ++i) { Note n; n.b0 = i; n.b1 = i + 0.5; n.midi = 45; n.str = i % 3; d->notes.push_back (n); } d->lenBeats = 4; bool good = true; String w;
+        for (const int N : { 64, 333, 1024 }) for (const double tempo : { 61.0, 133.0, 287.0 })
+        {
+            Player p; p.prepare (48000); p.sync = true; p.loop = true; p.setUiData (d); double ppq = 0; std::vector<float> o; const double beat = 60.0 / tempo * 48000; while (o.size() < (size_t) (beat * 21)) { std::vector<float> b ((size_t) N, 0.0f); eltdrums::Machine::HostPos h; h.valid = h.playing = true; h.ppq = ppq; h.bpm = tempo; p.process (b.data(), nullptr, N, h); ppq += N / 48000.0 * tempo / 60.0; o.insert (o.end(), b.begin(), b.end()); }
+            double lo = 1.0e9, hi = 0; for (int k = 0; k < 20; ++k) { double e = 0; const size_t a = (size_t) (k * beat) + 400; for (size_t i = 0; i < 3000; ++i) e += (double) o[a + i] * o[a + i]; e = std::sqrt (e / 3000); lo = jmin (lo, e); hi = jmax (hi, e); } if (lo < 0.4 * hi) { good = false; w << " " << N << "/" << String (tempo, 0); }
+        }
+        check (good, "Tabulatura w petli z programem muzycznym: pierwsza nuta nie ginie" + w);
+    }
+    {   // obejscie (bypass) z programu muzycznego: bez trzasku, z wyrownanym opoznieniem, w obu kanalach, bez dawnego echa, a po powrocie dzwiek jak przedtem
+        static constexpr int N = 128; MidiBuffer mm; double w = -200, back = 0;
+        {
+            EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.prepareToPlay (48000, N); p.refreshCab(); elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (48000, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93); double ph = 0; float pk = 0, h = 0, before = 0, after = 0;
+            for (int k = 0; k < 900; ++k)
+            {
+                AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = 0.3f * (float) std::cos (ph); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } if (k >= 300 && k < 500) p.processBlockBypassed (x, mm); else p.processBlock (x, mm);
+                const float m = x.getMagnitude (0, N); if (k >= 200 && k < 300) before = jmax (before, m); if (k >= 800) after = jmax (after, m); for (int i = 0; i < N; ++i) { float y = x.getSample (0, i); if (k > 200) pk = jmax (pk, std::abs (y)); for (auto& u : f) y = u.process (0, y); if ((k >= 300 && k < 330) || (k >= 500 && k < 530)) h = jmax (h, std::abs (y)); }
+            }
+            w = 20.0 * std::log10 (h / pk + 1.0e-12); back = 20.0 * std::log10 (after / before);
+        }
+        check (w < -42.0 && std::abs (back) < 0.5, "Obejscie wlaczane i wylaczane w trakcie grania: bez trzasku (" + String (w, 0) + " dB), potem poziom jak przedtem (" + String (back, 2) + " dB)");
+        EltronusProcessor p; p.engine.gateProP[ngt::pOn] = 1.0f; p.engine.gateProP[ngt::pLook] = 5.0f; p.setPlayConfigDetails (1, 2, 48000, N); p.prepareToPlay (48000, N); int at = -1; float right = 0;
+        for (int k = 0; k < 40; ++k) { AudioBuffer<float> x (2, N); x.clear(); if (k == 20) x.setSample (0, 0, 1.0f); p.processBlockBypassed (x, mm); for (int i = 0; i < N; ++i) if (std::abs (x.getSample (0, i)) > 0.5f && at < 0) { at = (k - 20) * N + i; right = x.getSample (1, i); } }
+        check (at == p.getLatencySamples() && at > 0 && right == 1.0f, "Obejscie: opoznienie takie, jak zgloszone (" + String (at) + " probek), wejscie mono slychac w obu kanalach");
+        EltronusProcessor q; q.setParam ("gate", 0.0f); q.setParam ("roomOn", 1.0f); q.engine.pedals.setOn (eltfx::pdDelay, true); q.setPlayConfigDetails (2, 2, 48000, N); q.prepareToPlay (48000, N); q.refreshCab(); Random r (1); float a = 0, z = 0;
+        for (int k = 0; k < 600; ++k) { AudioBuffer<float> x (2, N); x.clear(); if (k < 300) for (int i = 0; i < N; ++i) x.setSample (0, i, 0.3f * (r.nextFloat() - 0.5f)); if (k >= 300 && k < 500) q.processBlockBypassed (x, mm); else q.processBlock (x, mm); const float m = x.getMagnitude (0, N); if (k < 300) a = jmax (a, m); if (k >= 500) z = jmax (z, m); }
+        check (a > 0.01f && z < a * 0.001f, "Obejscie: po powrocie nie wraca dawne echo ani poglos");
+    }
+    {   // efekt VST3 uzytkownika na pedalboardzie: wlaczanie, wylaczanie, podmiana i zdjecie w trakcie grania, zgloszone opoznienie, brak dawnego echa
+        struct Fake : AudioPluginInstance
+        {
+            explicit Fake (int lat) : AudioPluginInstance (BusesProperties().withInput ("i", AudioChannelSet::stereo()).withOutput ("o", AudioChannelSet::stereo())) { setLatencySamples (lat); mem.assign (4800, 0.0f); }
+            void fillInPluginDescription (PluginDescription& d) const override { d.name = "Proba"; } const String getName() const override { return "Proba"; } void prepareToPlay (double, int) override { reset(); } void releaseResources() override {} void reset() override { std::fill (mem.begin(), mem.end(), 0.0f); }
+            void processBlock (AudioBuffer<float>& b, MidiBuffer&) override { if (auto* ph = getPlayHead()) if (const auto pi = ph->getPosition()) bpm = pi->getBpm().orFallback (0.0); for (int i = 0; i < b.getNumSamples(); ++i) { const float e = mem[w]; mem[w] = b.getSample (0, i); w = (w + 1) % mem.size(); for (int c = 0; c < b.getNumChannels(); ++c) b.setSample (c, i, -0.8f * b.getSample (c, i) + 0.5f * e); } }
+            bool hasEditor() const override { return false; } AudioProcessorEditor* createEditor() override { return nullptr; } bool acceptsMidi() const override { return false; } bool producesMidi() const override { return false; } double getTailLengthSeconds() const override { return 0.1; }
+            int getNumPrograms() override { return 1; } int getCurrentProgram() override { return 0; } void setCurrentProgram (int) override {} const String getProgramName (int) override { return {}; } void changeProgramName (int, const String&) override {} void getStateInformation (MemoryBlock&) override {} void setStateInformation (const void*, int) override {}
+            std::vector<float> mem; size_t w = 0; double bpm = 0;
+        };
+        struct Song : AudioPlayHead { Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (173.0); i.setIsPlaying (true); return i; } };
+        static constexpr int N = 128; double w = -200; bool worked = true;
+        for (int slot : { 0, 2 }) for (int what = 0; what < 4; ++what)
+        {
+            elthost::Rack rk; rk.prepare (48000, N); rk.adopt (slot, std::make_unique<Fake> (0), "x", "Proba"); if (what == 1) rk.setOn (slot, false); std::atomic<int> blk { 0 }; std::vector<float> o; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (48000, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93);
+            std::thread au ([&] { for (int k = 0; k < 220; ++k) { float l[N], r[N]; for (int i = 0; i < N; ++i) l[i] = r[i] = 0.5f * (float) std::cos (6.283185307179586 * 110 * (k * N + i) / 48000); if (slot == 0) rk.processPre (l, N); else rk.processPost (l, r, N); for (float x : l) o.push_back (x); blk = k; Thread::sleep (1); } });
+            while (blk.load() < 100) Thread::sleep (1); if (what < 2) rk.setOn (slot, what == 1); else if (what == 2) rk.adopt (slot, std::make_unique<Fake> (0), "y", "Proba 2"); else rk.unload (slot); au.join();
+            { const size_t at = what == 0 ? 11000 : o.size() - 1; const double dry = 0.5 * std::cos (6.283185307179586 * 110 * (double) at / 48000), d = std::abs (o[at] - dry); worked = worked && (what == 3 ? d < 1.0e-3 : d > 1.0e-3); } float h = 0, pk = 0; for (size_t i = 0; i < o.size(); ++i) { float y = o[i]; if (i > 9000) pk = jmax (pk, std::abs (y)); for (auto& u : f) y = u.process (0, y); if (i > 9000) h = jmax (h, std::abs (y)); } w = jmax (w, 20.0 * std::log10 (h / pk + 1e-12));
+        }
+        check (w < -45.0 && w > -120.0 && worked, "Efekt VST3 na pedalboardzie: wlaczenie, wylaczenie, podmiana i zdjecie w trakcie grania bez trzasku (" + String (w, 0) + " dB)");
+        elthost::Rack rk; rk.prepare (48000, N); rk.adopt (1, std::make_unique<Fake> (100), "x", "a"); rk.adopt (3, std::make_unique<Fake> (37), "y", "b"); const int l1 = rk.latency(); rk.setOn (3, false); const int l2 = rk.latency();
+        float x[N]; for (int k = 0; k < 20; ++k) { for (float& v : x) v = 0.5f; rk.processPre (x, N); } rk.setOn (1, false); for (int k = 0; k < 20; ++k) { for (float& v : x) v = 0.0f; rk.processPre (x, N); } rk.setOn (1, true); float old = 0; for (int k = 0; k < 60; ++k) { for (float& v : x) v = 0.0f; rk.processPre (x, N); for (float v : x) old = jmax (old, std::abs (v)); }
+        check (l1 == 137 && l2 == 100 && old == 0.0f, "Efekt VST3 na pedalboardzie: opoznienie zgloszone, po ponownym wlaczeniu cisza zamiast dawnego echa");
+        EltronusProcessor p; p.setPlayConfigDetails (2, 2, 48000, N); p.prepareToPlay (48000, N); const int base = p.getLatencySamples(); p.rack.adopt (0, std::make_unique<Fake> (64), "x", "a"); p.prepareToPlay (48000, N); check (p.getLatencySamples() == base + 64, "Opoznienie efektu VST3 dolicza sie do opoznienia wtyczki");
+        { auto fk = std::make_unique<Fake> (0); auto* raw = fk.get(); p.rack.adopt (2, std::move (fk), "x", "a"); Song song; p.setPlayHead (&song); AudioBuffer<float> b (2, N); b.clear(); MidiBuffer mb; p.processBlock (b, mb); p.setPlayHead (nullptr); check (raw->bpm == 173.0, "Efekt VST3 na pedalboardzie zna tempo utworu (" + String (raw->bpm, 0) + ")"); }
+    }
+    {   // uszkodzony projekt magnetofonu: "nan" i "inf" w liczbach nie moga dac zepsutych probek
+        using namespace eltmulti; String e; const String nm = "Test nan 52"; const File dir = Multitrack::root().getChildFile (nm), x = dir.getChildFile ("projekt.xml"); dir.deleteRecursively();
+        { Multitrack m; m.prepare (48000, 256); m.newProject (nm); auto a = std::make_shared<Audio>(); for (auto& c : a->ch) c.assign (9600, 0.25f); a->finish (m.nextId()); m.addClip (0, a, 0); m.saveProject (e); }
+        const String good = x.loadFileAsString(); bool fine = true; int loaded = 0;
+        for (const char* at : { "vol", "pan", "gain", "start", "off", "len", "fi", "fo", "bpm", "sr" }) for (const char* bad : { "nan", "inf", "-inf" })
+        {
+            const int i = good.indexOf (String (" ") + at + "=\""); if (i < 0) { fine = false; continue; } const int b = i + (int) std::strlen (at) + 3, z = good.indexOf (b, "\""); x.replaceWithText (good.substring (0, b) + bad + good.substring (z));
+            Multitrack m; m.prepare (48000, 256); if (! m.loadProject (nm, e)) continue; ++loaded; if (m.project()->length() > 1000000) { fine = false; continue; } const auto o = Multitrack::renderMix (*m.project(), 48000, false); for (int k = 0; k < o.getNumSamples(); ++k) if (! std::isfinite (o.getSample (0, k))) { fine = false; break; }
+        }
+        check (fine && loaded == 30, "Magnetofon: uszkodzone liczby w pliku projektu nie psuja dzwieku"); dir.deleteRecursively();
+    }
+    {   // najdluzsze nagranie: 15 minut takze przy 192 kHz, koniec z komunikatem i z calym dzwiekiem na sciezce
+        using namespace eltmulti; const double mins[] = { Multitrack::chunksFor (48000, 3) * (double) kChunk / 48000 / 60, Multitrack::chunksFor (192000, 1) * (double) kChunk / 192000 / 60 };
+        Multitrack m; m.prepare (8000, 65536); m.setTrack (0, [] (Track& t) { t.arm = true; }); std::vector<float> x (65536, 0.1f); const int lim = Multitrack::chunksFor (8000, 1); const bool st = m.startRecording(); int k = 0;
+        for (; k < lim + 8 && m.isRecording(); ++k) { m.process (x.data(), x.data(), x.data(), x.data(), x.data(), x.data(), 65536); std::fill (x.begin(), x.end(), 0.1f); m.service(); } m.service(); auto p = m.project();
+        check (st && mins[0] >= 14.9 && mins[1] >= 14.9 && m.hitLimit.load() && p->tracks[0].clips.size() == 1 && p->tracks[0].clips[0].len >= lim * kChunk && p->tracks[0].clips[0].a->ch[0][(size_t) lim * kChunk - 1] == 0.1f, "Magnetofon: nagranie do 15 minut przy kazdej czestotliwosci, na koncu komunikat (" + String (mins[0], 1) + " / " + String (mins[1], 1) + " min)");
+    }
+    {   // magnetofon: brzegi klipow, zapis glosnych nagran, dlugi projekt, eksport
+        using namespace eltmulti; String e; auto wave = [] (Multitrack& m, double f, double fs, int n, float g, bool tail) { auto a = std::make_shared<Audio>(); for (auto& c : a->ch) { c.resize ((size_t) n); for (int i = 0; i < n; ++i) c[(size_t) i] = g * (float) (tail ? std::sin (6.283185307179586 * f * i / fs) * jmin (1.0, (n - i) / (0.2 * fs)) : std::cos (6.283185307179586 * f * i / fs)); } a->finish (m.nextId()); return a; };
+        auto edge = [] (Multitrack& m, double fs) { auto p = m.project(); const auto b = Multitrack::renderMix (*p, fs, false); elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (fs, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93); float h = 0, pk = 0; const int n = b.getNumSamples(); for (int i = 0; i < n + 400; ++i) { const float x = i < n ? b.getSample (0, i) : 0.0f; float y = x; for (auto& u : f) y = u.process (0, y); pk = jmax (pk, std::abs (x)); if (i > 3000) h = jmax (h, std::abs (y)); } return 20.0 * std::log10 (h / pk + 1e-12); };
+        { Multitrack m; m.prepare (48000, 256); m.addClip (0, wave (m, 110, 48000, 96000, 0.5f, false), 0); const double a = edge (m, 48000); m.cutOut (0, 0, 30011, 50077); const double b = edge (m, 48000); check (jmax (a, b) < -45.0, "Magnetofon: koniec nagrania i wyciety srodek bez trzasku (" + String (jmax (a, b), 0) + " dB)"); }
+        { double w = -200; for (int k = 0; k < 4; ++k) { Multitrack m; m.prepare (48000, 256); m.addClip (0, wave (m, 110, 48000, 96000, 0.5f, true), 7 + k); m.splitAt (0, 0, 30011 + k * 37); m.splitAt (0, 1, 50077 + k * 53); w = jmax (w, edge (m, 48000)); m.prepare (44100, 256); w = jmax (w, edge (m, 44100)); } check (w < -80.0, "Magnetofon: podzial klipu bez sladu w dzwieku, takze po zmianie czestotliwosci karty (" + String (w, 0) + " dB)"); }
+        { const String nm = "Test glosny 49"; Multitrack::root().getChildFile (nm).deleteRecursively(); Multitrack m, q; m.prepare (48000, 256); q.prepare (48000, 256); m.newProject (nm); m.addClip (0, wave (m, 100, 48000, 9600, 1.4f, false), 0); m.saveProject (e); q.loadProject (nm, e); const auto a = m.project(), b = q.project(); check (b->tracks[0].clips.size() == 1 && a->tracks[0].clips[0].a->ch[0] == b->tracks[0].clips[0].a->ch[0], "Magnetofon: nagranie powyzej 0 dB wraca z dysku bez obcietych szczytow"); Multitrack::root().getChildFile (nm).deleteRecursively(); }
+        { const String nm = "Test dlugi 49"; Multitrack::root().getChildFile (nm).deleteRecursively(); Multitrack m, q; m.prepare (8000, 256); q.prepare (8000, 256); m.newProject (nm); for (int k = 0; k < 5; ++k) m.addClip (k % 3, wave (m, 100, 8000, 8000 * 540, 0.5f, false), 0); const bool s = m.saveProject (e), l = q.loadProject (nm, e); check (s && l && q.project()->tracks[0].clips.size() == 2, "Magnetofon: projekt z 45 minutami nagran otwiera sie z powrotem"); Multitrack::root().getChildFile (nm).deleteRecursively(); }
+        { Multitrack m; m.prepare (48000, 256); m.addClip (0, wave (m, 100, 48000, 150000, 1.4f, false), 0); m.setTrack (0, [] (Track& t) { t.vol = 1.0f; }); TemporaryFile tf (".wav"); const bool a = m.exportMix (tf.getFile(), false, e), hot = m.mixClipped, b = m.exportMix (tf.getFile(), true, e); String e2; const auto r = readAudioFile (tf.getFile(), 48000, 1, e2); auto p = m.project(); const auto x = Multitrack::renderMix (*p, 48000, true); float d = 1; if (r != nullptr && r->size() == x.getNumSamples()) { d = 0; for (int i = 0; i < r->size(); ++i) d = jmax (d, std::abs (r->ch[0][(size_t) i] - x.getSample (0, i))); }
+          check (a && hot && b && ! m.mixClipped && d < 1.0e-6f, "Eksport miksu: ostrzezenie powyzej 0 dB, znormalizowany plik zgodny z miksem"); }
+        { Multitrack m; m.addClip (0, wave (m, 100, 48000, 4800, 0.5f, false), 0); TemporaryFile tf; tf.getFile().createDirectory(); tf.getFile().getChildFile ("x").create(); e = {}; const bool a = m.exportMix (tf.getFile(), false, e); check (! a && e.isNotEmpty() && tf.getFile().getChildFile ("x").existsAsFile(), "Eksport miksu: nieudany zapis daje komunikat i nie rusza tego, co bylo"); tf.getFile().deleteRecursively(); }
+    }
+    {   // magnetofon i wyciszenie na czas strojenia w trakcie grania
+        static constexpr int N = 128; using MT = eltmulti::Track;      // static: kompilator Microsoftu nie widzi zwyklej stalej w lambdzie bez przechwytywania
+        auto run = [] (float amp, std::function<void (EltronusProcessor&)> init, std::function<void (EltronusProcessor&)> act)
+        {
+            EltronusProcessor p; p.applyPreset (16); p.setPlayConfigDetails (2, 2, 48000, N); p.setParam ("gate", 0.0f); p.prepareToPlay (48000, N);
+            auto a = std::make_shared<eltmulti::Audio>(); for (auto& c : a->ch) { c.resize (240000); for (int i = 0; i < 240000; ++i) c[(size_t) i] = 0.5f * (float) std::sin (6.283185307179586 * 110 * i / 48000 + 1.1); } a->finish (p.multi.nextId()); p.multi.addClip (0, a, 0); p.multi.addClip (1, a, 0);
+            init (p); p.refreshCab(); MidiBuffer mm; elt::Biquad f[3]; for (int i = 0; i < 3; ++i) f[i].highPass (48000, 9000, i == 0 ? 0.518 : i == 1 ? 0.707 : 1.93);
+            double ph = 0; float pk = 0, hf = 0; for (int b = 0; b < 360; ++b)
+            {
+                if (b == 300) act (p);
+                AudioBuffer<float> x (2, N); for (int i = 0; i < N; ++i) { const float v = amp * (float) std::sin (ph); ph += 6.283185307179586 * 110 / 48000; x.setSample (0, i, v); x.setSample (1, i, v); } p.processBlock (x, mm);
+                for (int i = 0; i < N; ++i) { float y = x.getSample (0, i); if (b > 200) pk = jmax (pk, std::abs (y)); for (auto& u : f) y = u.process (0, y); if (b >= 300) hf = jmax (hf, std::abs (y)); }
+            }
+            return 20.0 * std::log10 (hf / pk + 1e-12);
+        };
+        auto pl = [] (EltronusProcessor& p) { p.multi.setPos (50000); p.multi.play(); }; double w = -200; String ww;
+        auto one = [&] (const char* nm, double d) { if (d > w) { w = d; ww = nm; } };
+        one ("start", run (0, [] (EltronusProcessor& p) { p.multi.setPos (50111); }, [] (EltronusProcessor& p) { p.multi.play(); })); one ("stop", run (0, pl, [] (EltronusProcessor& p) { p.multi.stop(); }));
+        one ("przewiniecie", run (0, pl, [] (EltronusProcessor& p) { p.multi.setPos (150123); })); one ("petla", run (0, [&] (EltronusProcessor& p) { p.multi.loopStart = 50000; p.multi.loopEnd = 50000 + 300 * N + 1777; p.multi.loop = true; pl (p); }, [] (EltronusProcessor&) {}));
+        one ("glosnosc", run (0, pl, [] (EltronusProcessor& p) { p.multi.setTrack (0, [] (MT& t) { t.vol = 0.3f; }); })); one ("mute", run (0, pl, [] (EltronusProcessor& p) { p.multi.setTrack (0, [] (MT& t) { t.mute = true; }); })); one ("usuniecie", run (0, pl, [] (EltronusProcessor& p) { p.multi.deleteClip (0, 0); }));
+        check (w < -45.0, "Magnetofon: start, stop, przewijanie, petla, glosnosc, mute i edycja bez trzasku (najgorzej " + ww + ", " + String (w, 0) + " dB)");
+        auto tu = [] (bool on) { return [on] (EltronusProcessor& p) { p.engine.tunerMute = on; }; }; const double t = jmax (run (0.02f, tu (false), tu (true)), run (0.02f, tu (true), tu (false)));
+        check (t < -45.0, "Stroik: wyciszenie i powrot dzwieku bez trzasku (" + String (t, 0) + " dB)");
+        // od poczatku projektu pierwsze uderzenie zostaje cale, a po przejsciu miks jest co do probki
+        eltmulti::Multitrack m; m.prepare (48000, N); auto a = std::make_shared<eltmulti::Audio>(); for (auto& c : a->ch) c.assign (48000, 0.25f); a->finish (999002); m.addClip (0, a, 0); std::vector<float> l ((size_t) N), r ((size_t) N), z ((size_t) N, 0.0f);
+        auto go = [&] { std::fill (l.begin(), l.end(), 0.0f); std::fill (r.begin(), r.end(), 0.0f); m.process (l.data(), r.data(), z.data(), z.data(), z.data(), z.data(), N); }; m.play(); go(); const float first = l[0], ref = l[(size_t) N - 1]; m.setPos (20000); for (int k = 0; k < 4; ++k) go();
+        check (first == ref && ref > 0.0f && l[0] == ref && m.pos.load() == 20000 + 4 * N, "Magnetofon: pierwsze uderzenie cale, po przewinieciu poziom i miejsce dokladne");
+        const float v0 = m.project()->tracks[0].vol; for (int k = 0; k < 80; ++k) { m.setTrack (0, [k] (MT& tr) { tr.vol = 0.1f + 0.001f * (float) k; }); if (k % 3 == 0) m.service(); go(); } m.setTrack (0, [v0] (MT& tr) { tr.vol = v0; }); for (int q = 0; q < 12; ++q) { go(); m.service(); }
+        check (l[0] == ref, "Magnetofon: po serii szybkich zmian poziom jest dokladnie wg nastawy");
     }
     {   // wzmacniacz, kolumna (takze "bez kolumny") i paczka basowa przelaczane w trakcie grania
         double worst = -200, steady = 0; String ww; struct Sw { const char* id; int from, to; bool bass; };
@@ -870,7 +1109,7 @@ int main (int argc, char** argv)
         for (int k = 0; k < 3; ++k) for (int o = 0; o + 512 <= 16384; o += 512) { AudioBuffer<float> b (2, 512); for (int i = 0; i < 512; ++i) { b.setSample (0, i, v[(size_t) (o + i)]); b.setSample (1, i, v[(size_t) (o + i)]); } p.processBlock (b, mm); }
         elttuner::TunerPanel pan (p.engine.tapIn, p.engine.tunerMute); eltskin::KnobLAF lf; pan.setLookAndFeel (&lf); pan.setVisible (true); for (int i = 0; i < 6; ++i) pan.analyse();
         const double c = 1200.0 * std::log2 (pan.currentHz() / 61.74); check (std::abs (c + 12.0) < 4.0, "Stroik we wtyczce slyszy gitare sprzed wzmacniacza: " + String (pan.currentHz(), 2) + " Hz (" + String (c, 1) + " centa)");
-        p.engine.tunerMute = true; { AudioBuffer<float> b (2, 512); for (int i = 0; i < 512; ++i) { b.setSample (0, i, 0.2f); b.setSample (1, i, -0.2f); } p.processBlock (b, mm); check (b.getMagnitude (0, 512) == 0.0f, "Wyciszenie na czas strojenia: na wyjsciu cisza"); } p.engine.tunerMute = false;
+        p.engine.tunerMute = true; { AudioBuffer<float> b (2, 512); for (int i = 0; i < 512; ++i) { b.setSample (0, i, 0.2f); b.setSample (1, i, -0.2f); } p.processBlock (b, mm); check (b.getMagnitude (400, 112) == 0.0f, "Wyciszenie na czas strojenia: po 8 ms na wyjsciu cisza"); p.processBlock (b, mm); check (b.getMagnitude (0, 512) == 0.0f, "Wyciszenie na czas strojenia: dalej pelna cisza"); } p.engine.tunerMute = false;
         if (argc > 4) { auto im = pan.createComponentSnapshot (pan.getLocalBounds(), true, 1.0f); File o4 (argv[4]); o4.deleteFile(); PNGImageFormat pg; std::unique_ptr<OutputStream> s4 (o4.createOutputStream().release()); check (s4 != nullptr && pg.writeImageToStream (im, *s4), "Zrzut okna stroika: " + o4.getFullPathName()); }
         pan.setLookAndFeel (nullptr);
     }

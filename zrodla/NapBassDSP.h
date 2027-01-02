@@ -66,6 +66,7 @@ public:
     }
     void reset()
     {
+        rampFresh = true;
         std::fill (dl.begin(), dl.end(), 0.0f); std::fill (pk.begin(), pk.end(), 0.0f); w = pkW = 0; ph[0] = 0.0f; ph[1] = 0.5f; f0t = 80.0f; voiced = 0; decAcc = 0; decN = 0; sinceTrack = 0;
         ffLp = 0; ffState = 1; ffPrev = 0; envA = envS = 0; subPh = 0; cEnv = 0; cGain = 1; xo1 = xo2 = xo3 = xo4 = BQ(); for (int c = 0; c < 2; ++c) { for (auto& b : eq[c]) b.reset(); for (auto& b : cab[c]) b.reset(); lowF[c].reset(); lowF2[c].reset(); hiF[c].reset(); hiF2[c].reset(); dcX[c] = dcY[c] = dcOx[c] = dcOy[c] = 0; os[c] = osP[c] = 0; adPrev[c] = 0; }
     }
@@ -152,8 +153,13 @@ private:
         const float dry = cur[pDry], an = cur[pAnalog], sh = cur[pShift], sb = cur[pSub], comp = cur[pComp], d = cur[pDrive], blend = cur[pBlend]; const int head = (int) (cur[pHead] + 0.5f), cabT = (int) (cur[pCab] + 0.5f);
         const bool needPitch = alwaysTrack || sb > 0.0005f;
         const float mix = clampf (cur[pMix], 0.0f, 1.0f), lvl = std::pow (10.0f, cur[pLevel] / 20.0f); const float thrDb = -8.0f - 22.0f * comp, makeup = std::pow (10.0f, (comp * 12.0f) / 20.0f * 0.7f);
+        // glosnosc, przester, blend i kompresor przechodza liniowo przez caly kawalek: krecenie galka nie trzaska (stale ustawienia: dokladnie jak bez wygladzania)
+        const float to[5] = { lvl, d, blend, thrDb, makeup }; if (rampFresh) { std::copy (to, to + 5, ramp); compMix = comp > 0.001f ? 1.0f : 0.0f; rampFresh = false; }
+        float inc[5]; for (int k = 0; k < 5; ++k) inc[k] = (to[k] - ramp[k]) / (float) n; const float cmTo = comp > 0.001f ? 1.0f : 0.0f, cmStep = 1.0f / (0.010f * (float) fs);
         for (int i = 0; i < n; ++i)
         {
+            for (int k = 0; k < 5; ++k) ramp[k] = i == n - 1 ? to[k] : ramp[k] + inc[k];
+            const float lvlR = ramp[0], dR = ramp[1], blR = ramp[2], thrR = ramp[3], mkR = ramp[4]; if (compMix != cmTo) compMix = cmTo > compMix ? std::min (1.0f, compMix + cmStep) : std::max (0.0f, compMix - cmStep);
             float inL = L[i], inR = R[i]; if (! (std::abs (inL) <= 8.0f)) inL = 0.0f; if (! (std::abs (inR) <= 8.0f)) inR = 0.0f;       // zabezpieczenie przed smieciami z hosta (NaN itp.)
             const float mono = 0.5f * (inL + inR);
             dl[(size_t) (w & dlMask)] = mono; decAcc += mono; if (++decN >= 4) { pk[(size_t) (pkW & pkMask)] = decAcc * 0.25f; ++pkW; decAcc = 0; decN = 0; }
@@ -171,14 +177,14 @@ private:
             ++w;
             // --- kompresor (wartosc skuteczna w dB, 4:1, makijaz)
             const float lev = std::abs (sig); cEnv = lev > cEnv ? lev + (cEnv - lev) * compA : lev + (cEnv - lev) * compR; const float cdb = 20.0f * std::log10 (std::max (1.0e-6f, cEnv));
-            const float gr = cdb > thrDb ? -(cdb - thrDb) * (1.0f - 1.0f / 4.0f) : 0.0f; const float cg = std::pow (10.0f, gr / 20.0f); sig = comp > 0.001f ? sig * cg * makeup : sig;
+            const float gr = cdb > thrR ? -(cdb - thrR) * (1.0f - 1.0f / 4.0f) : 0.0f; const float cg = std::pow (10.0f, gr / 20.0f); if (compMix > 0.0f) { const float wc = sig * cg * mkR; sig = compMix >= 1.0f ? wc : sig + (wc - sig) * compMix; }
             // --- glowa: podzial pasma 220 Hz, gorne pasmo przez przester, blend
             float ol[2];
             for (int c = 0; c < 2; ++c)
             {
                 const float lo = lowF2[c].process (lowF[c].process (sig)), hi = hiF2[c].process (hiF[c].process (sig));
-                float drv = head > 0 ? driveStage (c, head, d, (lo * 0.6f + hi) * 1.0f) : lo + hi;           // przester na pelnym paśmie, ale blend miesza z czystym dołem
-                float y = lo * (1.0f - blend * 0.0f) * (head > 0 ? (1.0f - blend) : 1.0f) + drv * (head > 0 ? blend : 0.0f) + hi * (head > 0 ? (1.0f - blend) : 0.0f);
+                float drv = head > 0 ? driveStage (c, head, dR, (lo * 0.6f + hi) * 1.0f) : lo + hi;           // przester na pelnym paśmie, ale blend miesza z czystym dołem
+                float y = lo * (1.0f - blR * 0.0f) * (head > 0 ? (1.0f - blR) : 1.0f) + drv * (head > 0 ? blR : 0.0f) + hi * (head > 0 ? (1.0f - blR) : 0.0f);
                 if (head <= 0) y = drv;
                 for (auto& b : eq[c]) y = b.process (y);
                 const float y2 = y - dcX[c] + dcR1 * dcY[c]; dcX[c] = y; dcY[c] = y2; y = y2;
@@ -186,7 +192,7 @@ private:
                 ol[c] = y;
             }
             (void) cabT;
-            float oo[2] = { (inL * (1.0f - mix) + ol[0] * mix) * lvl, (inR * (1.0f - mix) + ol[1] * mix) * lvl };
+            float oo[2] = { (inL * (1.0f - mix) + ol[0] * mix) * lvlR, (inR * (1.0f - mix) + ol[1] * mix) * lvlR };
             for (int c = 0; c < 2; ++c) { const float y = oo[c] - dcOx[c] + dcR2 * dcOy[c]; dcOx[c] = oo[c]; dcOy[c] = y; oo[c] = y; }       // blokada skladowej stalej na wyjsciu
             L[i] = softLimit (oo[0]); R[i] = softLimit (oo[1]);
         }
@@ -195,6 +201,7 @@ private:
     std::vector<float> dl, pk; int dlMask = 0, pkMask = 0, w = 0, pkW = 0; float ph[2] { 0, 0.5f }, grain = 3000, ratio = 0.5f;
     float f0t = 80, voiced = 0, decAcc = 0; int decN = 0, sinceTrack = 0;
     BQ ffLp1, sqLp, sqLp2, xo1, xo2, xo3, xo4; float ffLp = 0, ffState = 1, ffPrev = 0, envA = 0, envS = 0, subPh = 0, envAtk = 0.01f, envRel = 0.001f;
+    float ramp[5] {}, compMix = 0; bool rampFresh = true;
     float cEnv = 0, cGain = 1, compA = 0.99f, compR = 0.999f, dcR1 = 0.995f, dcR2 = 0.9985f;
     BQ eq[2][5], cab[2][12], lowF[2], lowF2[2], hiF[2], hiF2[2]; int nCab = 0; float dcX[2] {}, dcY[2] {}, dcOx[2] {}, dcOy[2] {}, os[2] {}, osP[2] {}, adPrev[2] {};
 };

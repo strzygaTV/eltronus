@@ -19,7 +19,7 @@
 namespace eltmulti
 {
 using namespace juce;
-static const int kMaxTracks = 8, kPeakBlock = 64, kChunk = 1 << 16, kMaxChunks = 320, kUndoDepth = 40;
+static const int kMaxTracks = 8, kPeakBlock = 64, kChunk = 1 << 16, kMinChunks = 320, kMaxChunks = 2800, kUndoDepth = 40;
 enum Kind { kGuitar = 0, kBass, kDrums, kAny, kNumKinds };
 static const char* const kKindNames[kNumKinds] = { "Gitara", "Bas", "Perkusja", "Dowolna (cały miks)" };
 static const char* const kKindShort[kNumKinds] = { "GITARA", "BAS", "PERKUSJA", "MIKS" };
@@ -49,7 +49,9 @@ struct Track
 struct Project { std::vector<Track> tracks; String name { "Sesja" }; double bpm = 120.0; int64 length() const { int64 e = 0; for (auto& t : tracks) e = jmax (e, t.endSample()); return e; } };
 
 // Miks fragmentu projektu do l/r (DODAJE do bufora). skipArmed: sciezki gotowe do nagrywania milcza w trakcie nagrywania.
-inline void mixBlock (const Project& p, int64 pos, int n, float* l, float* r, bool skipArmed)
+// edge = dlugosc wygladzenia brzegu w probkach: klip uciety w srodku dzwieku nie trzaska. Miejsce podzialu, w ktorym dzwiek biegnie dalej, zostaje nietkniete,
+// tak samo poczatek calego nagrania (atak bebna albo kostki).
+inline void mixBlock (const Project& p, int64 pos, int n, float* l, float* r, bool skipArmed, int edge = 96)
 {
     bool anySolo = false; for (auto& t : p.tracks) if (t.solo) anySolo = true;
     for (auto& t : p.tracks)
@@ -61,6 +63,10 @@ inline void mixBlock (const Project& p, int64 pos, int n, float* l, float* r, bo
             if (c.a == nullptr || c.end() <= pos || c.start >= pos + n) continue;
             const int i0 = (int) jmax ((int64) 0, c.start - pos), i1 = (int) jmin ((int64) n, c.end() - pos);
             const float* sl = c.a->ch[0].data(); const float* sr = c.a->ch[1].data(); const int asz = c.a->size();
+            auto joins = [] (const Clip& a, const Clip& b) { return a.a == b.a && a.gain == b.gain && a.end() == b.start && std::abs (a.off + a.len - b.off) <= 1 && a.fadeOut == 0 && b.fadeIn == 0; };
+            int eIn = c.off > 0 && c.fadeIn < edge ? jmin (edge, c.len / 2) : 0, eOut = c.fadeOut < edge ? jmin (edge, c.len / 2) : 0;
+            if (c.start + eIn <= pos) eIn = 0; if (c.end() - eOut >= pos + n) eOut = 0;                                                       // brzeg poza tym blokiem
+            if (eIn > 0 || eOut > 0) for (auto& d : t.clips) { if (eIn > 0 && joins (d, c)) eIn = 0; if (eOut > 0 && joins (c, d)) eOut = 0; }
             for (int i = i0; i < i1; ++i)
             {
                 const int k = (int) (pos + i - c.start);                                       // numer probki w klipie
@@ -68,6 +74,8 @@ inline void mixBlock (const Project& p, int64 pos, int n, float* l, float* r, bo
                 float g = c.gain;
                 if (c.fadeIn > 0 && k < c.fadeIn) g *= (float) k / (float) c.fadeIn;
                 if (c.fadeOut > 0 && k > c.len - c.fadeOut) g *= (float) (c.len - k) / (float) c.fadeOut;
+                if (k < eIn) g *= (float) k / (float) eIn;
+                if (k >= c.len - eOut) g *= (float) (c.len - 1 - k) / (float) eOut;
                 l[i] += sl[si] * g * gl; if (r != nullptr) r[i] += sr[si] * g * gr;
             }
         }
@@ -75,11 +83,21 @@ inline void mixBlock (const Project& p, int64 pos, int n, float* l, float* r, bo
 }
 
 // Zapis i odczyt dzwieku w plikach WAV 24-bit
+// Najpierw plik tymczasowy obok, dopiero caly i sprawdzony zastepuje stary: pelny dysk nie niszczy tego, co bylo. fill (od, ile, l, r) podaje kolejne kawalki.
+inline bool writeWavSafe (const File& f, int n, double sr, int bits, const std::function<void (int, int, float*, float*)>& fill)
+{
+    const File t = f.getSiblingFile (f.getFileNameWithoutExtension() + "_zapis.tmp"); t.deleteFile(); bool good = false;
+    {
+        std::unique_ptr<FileOutputStream> os (t.createOutputStream()); if (os == nullptr) return false; WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), sr, 2, bits, {}, 0)); if (w == nullptr) { os.reset(); t.deleteFile(); return false; }
+        os.release(); AudioBuffer<float> b (2, 65536); good = true;
+        for (int o = 0; o < n && good; o += 65536) { const int m = jmin (65536, n - o); b.clear(); fill (o, m, b.getWritePointer (0), b.getWritePointer (1)); good = w->writeFromAudioSampleBuffer (b, 0, m); }
+    }
+    good = good && t.getSize() >= (int64) n * 2 * (bits / 8) + 44 && t.replaceFileIn (f); if (! good) t.deleteFile(); return good;
+}
+// Nagranie glosniejsze niz 0 dB idzie jako 32-bit float: 24 bity ucielyby mu szczyty
 inline bool writeWav (const File& f, const Audio& a, double sr)
 {
-    f.deleteFile(); std::unique_ptr<FileOutputStream> os (f.createOutputStream()); if (os == nullptr) return false;
-    WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), sr, 2, 24, {}, 0)); if (w == nullptr) return false; os.release();
-    const float* ch[2] = { a.ch[0].data(), a.ch[1].data() }; return w->writeFromFloatArrays (ch, 2, a.size());
+    return writeWavSafe (f, a.size(), sr, a.peakIn (0, a.size()) >= 1.0f ? 32 : 24, [&a] (int o, int m, float* l, float* r) { std::copy_n (a.ch[0].data() + o, m, l); std::copy_n (a.ch[1].data() + o, m, r); });
 }
 // Zmiana czestotliwosci probkowania: sinc z oknem Kaisera (96 punktow, tlumienie ok. -90 dB), bez opoznienia. Przy schodzeniu w dol ucina to, co nie miesci sie w nowym pasmie.
 inline void resampleSinc (const float* in, int n, double from, double to, float* out, int m)
@@ -113,13 +131,13 @@ inline void resampleSinc (const float* in, int n, double from, double to, float*
     }
 }
 // Wczytanie dowolnego pliku dzwiekowego (wav, aiff, flac, mp3, ogg), zamiana na stereo i na czestotliwosc sr
-inline std::shared_ptr<Audio> readAudioFile (const File& f, double sr, int newId, String& err)
+inline std::shared_ptr<Audio> readAudioFile (const File& f, double sr, int newId, String& err, bool own = false)       // own = plik projektu, zapisany przez program: bez limitow dla plikow z zewnatrz
 {
     if (! f.existsAsFile()) { err = "Nie ma takiego pliku."; return nullptr; }
-    if (f.getSize() > 700 * 1024 * 1024) { err = String::fromUTF8 ("Plik dźwiękowy jest za duży (ponad 700 MB)."); return nullptr; }
+    if (! own && f.getSize() > 700 * 1024 * 1024) { err = String::fromUTF8 ("Plik dźwiękowy jest za duży (ponad 700 MB)."); return nullptr; }
     AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
     if (r == nullptr || r->lengthInSamples <= 0 || r->numChannels < 1 || ! (r->sampleRate >= 8000.0 && r->sampleRate <= 768000.0)) { err = String::fromUTF8 ("Nie udało się odczytać tego pliku dźwiękowego."); return nullptr; }
-    const double maxSec = 3600.0; if ((double) r->lengthInSamples / r->sampleRate > maxSec) { err = String::fromUTF8 ("Plik dźwiękowy jest za długi (ponad godzina)."); return nullptr; }
+    const double maxSec = own ? 7200.0 : 3600.0; if ((double) r->lengthInSamples / r->sampleRate > maxSec) { err = String::fromUTF8 ("Plik dźwiękowy jest za długi (ponad godzina)."); return nullptr; }
     const int n = (int) r->lengthInSamples; AudioBuffer<float> in ((int) jmin (2u, r->numChannels), n); if (! r->read (&in, 0, n, 0, true, true)) { err = String::fromUTF8 ("Nie udało się odczytać tego pliku dźwiękowego."); return nullptr; }
     auto a = std::make_shared<Audio>(); const int m = (int) std::llround ((double) n * sr / r->sampleRate);
     for (int c = 0; c < 2; ++c)
@@ -152,9 +170,9 @@ public:
 
     void prepare (double newSr, int maxBlock)
     {
-        (void) maxBlock; if (! (newSr >= 8000.0 && newSr <= 768000.0)) newSr = 48000.0;
-        if (std::abs (newSr - sr) > 0.5 && sr > 0.0 && ! recording.load()) convertRate (sr, newSr);
-        sr = newSr; clickPhase = 0;
+        if (! (newSr >= 8000.0 && newSr <= 768000.0)) newSr = 48000.0;
+        if (std::abs (newSr - sr) > 0.5 && sr > 0.0) { finishNow(); convertRate (sr, newSr); }      // nagranie w toku konczy sie na starej czestotliwosci, zeby nie zmieszac dwoch
+        sr = newSr; clickPhase = 0; for (auto& x : tmp) x.assign ((size_t) jlimit (512, 16384, maxBlock), 0.0f); fadeN = 0; running = false;
     }
     double rate() const { return sr; }
 
@@ -164,7 +182,13 @@ public:
     {
         if (n <= 0) return;
         if (stopReq.exchange (false)) { recording = false; recDone = true; }
-        {   const SpinLock::ScopedTryLockType t (lock); if (t.isLocked()) audioProj = proj; }
+        {   const SpinLock::ScopedTryLockType t (lock); if (t.isLocked())
+            {   // zmiana projektu czeka, az skonczy sie poprzednie przejscie, a dawny projekt zabierze watek wiadomosci: tutaj nic nie jest zwalniane
+                if (fadeN == 0) retire (was.p);
+                if (keep != nullptr && trash == nullptr) trash = std::move (keep);
+                const bool restart = ! running || pos.load (std::memory_order_relaxed) != expect;      // start albo przewiniecie: od razu z najnowszymi sciezkami
+                if ((fadeN == 0 || restart) && keep == nullptr && audioProj != proj) incoming = proj;
+            } }
         const bool rec = recording.load (std::memory_order_acquire), play = playing.load (std::memory_order_relaxed) || rec;
         if (rec && recSet != nullptr)                                                      // nagrywanie: kazda uzbrojona sciezka bierze swoje zrodlo
         {
@@ -174,31 +198,47 @@ public:
                 const float* sl = rt->kind == kDrums ? drL : (rt->kind == kAny ? l : instL); const float* sr2 = rt->kind == kDrums ? (drR != nullptr ? drR : drL) : (rt->kind == kAny ? (r != nullptr ? r : l) : (instR != nullptr ? instR : instL));
                 for (int i = 0; i < n; ++i)
                 {
-                    const int idx = recCount + i, ci = idx / kChunk; if (ci >= rt->ready.load (std::memory_order_acquire) || ci >= kMaxChunks) { stopReq = true; break; }
+                    const int idx = recCount + i, ci = idx / kChunk; if (ci >= rt->ready.load (std::memory_order_acquire) || ci >= recChunks) { stopReq = true; hitLimit = true; break; }
                     float* c0 = rt->chunk[ci].get(); const int o = idx % kChunk; c0[o] = sl[i]; c0[kChunk + o] = sr2[i]; pk = jmax (pk, std::abs (sl[i]), std::abs (sr2[i]));
                 }
             }
             recLevelMilli.store ((int) (pk * 1000.0f), std::memory_order_relaxed); recCount += n;
         }
+        // Start, stop, przewiniecie, petla i kazda zmiana sciezek to krotkie przejscie od dawnego dzwieku do nowego: bez trzasku. Poza przejsciem miks idzie wprost.
+        int64 p = pos.load (std::memory_order_relaxed); const int64 p0 = p;
+        if (play)
+        {
+            const bool change = incoming != nullptr && incoming != audioProj; const bool jump = ! running || p != expect;
+            if (jump || change || rec != playRec)
+            {
+                if (running) beginFade (audioProj, expect, playRec, jump ? 0.0025 : 0.005); else if (p != 0) beginFade (nullptr, 0, false, 0.0025);      // start od zera: bez narastania, pierwsze uderzenie zostaje cale
+                adopt(); playRec = rec; running = true;
+            }
+        }
+        else if (running) { beginFade (audioProj, expect, playRec, 0.005); running = false; }
+        if (! play) adopt();
+        if (! play && fadeN > 0) { for (int done = 0; done < n && fadeN > 0;) { const int m = jmin (n - done, fadeN, (int) tmp[0].size()); part (nullptr, 0, m, l + done, r != nullptr ? r + done : nullptr, false); done += m; } }
         if (play && audioProj != nullptr)
         {
-            int64 p = pos.load (std::memory_order_relaxed); const bool lp = loop.load() && loopEnd.load() > loopStart.load() + 64; const int64 ls = loopStart.load(), le = loopEnd.load();
+            const bool lp = loop.load() && loopEnd.load() > loopStart.load() + 64; const int64 ls = loopStart.load(), le = loopEnd.load();
             for (int done = 0; done < n;)
             {
                 int m = n - done; if (lp && p < le) m = (int) jmin ((int64) m, le - p);
-                mixBlock (*audioProj, p, m, l + done, r != nullptr ? r + done : nullptr, rec);
+                if (fadeN > 0) { m = jmin (m, fadeN, (int) tmp[0].size()); part (audioProj.get(), p, m, l + done, r != nullptr ? r + done : nullptr, rec); }
+                else mixBlock (*audioProj, p, m, l + done, r != nullptr ? r + done : nullptr, rec, edgeFor (sr));
                 if (metronome.load (std::memory_order_relaxed)) click (l + done, r != nullptr ? r + done : nullptr, m, p);
-                p += m; done += m; if (lp && p >= le) p = ls;
+                p += m; done += m; if (lp && p >= le) { if (p == le && le - ls > (int64) (0.01 * sr)) beginFade (audioProj, p, rec, 0.0025); p = ls; }
             }
-            pos.store (p, std::memory_order_relaxed);
+            { int64 was0 = p0; pos.compare_exchange_strong (was0, p); } expect = p;      // przewiniecie w trakcie bloku nie ginie
             float op = 0.0f; for (int i = 0; i < n; ++i) op = jmax (op, std::abs (l[i]), r != nullptr ? std::abs (r[i]) : 0.0f); outLevelMilli.store ((int) (jmin (op, 8.0f) * 1000.0f), std::memory_order_relaxed);
         }
-        else { outLevelMilli.store (0, std::memory_order_relaxed); if (play) pos.store (pos.load() + n, std::memory_order_relaxed); }
+        else { outLevelMilli.store (0, std::memory_order_relaxed); if (play) { pos.store (p + n, std::memory_order_relaxed); expect = p + n; } }
     }
 
     // ---- sterowanie (watek wiadomosci)
     std::shared_ptr<const Project> project() const { const SpinLock::ScopedLockType s (lock); return proj; }
     void play() { playing = true; ++version; }
+    bool ending() const { return running || fadeN > 0; }                      // watek audio: po zatrzymaniu trzeba jeszcze dograc wyciszenie
     void stop() { if (recording.load()) stopRecording(); playing = false; ++version; }
     void rewind() { pos = 0; ++version; }
     void setPos (int64 p) { pos = jmax ((int64) 0, p); }
@@ -206,16 +246,21 @@ public:
     bool startRecording()
     {
         if (recording.load()) return true; auto p = project(); auto set = std::make_unique<std::vector<std::unique_ptr<RecTrack>>>();
-        for (size_t i = 0; i < p->tracks.size(); ++i) if (p->tracks[i].arm) { auto rt = std::make_unique<RecTrack>(); rt->track = (int) i; rt->kind = p->tracks[i].kind; rt->grow (4); set->push_back (std::move (rt)); }
+        for (size_t i = 0; i < p->tracks.size(); ++i) if (p->tracks[i].arm) { auto rt = std::make_unique<RecTrack>(); rt->track = (int) i; rt->kind = p->tracks[i].kind; rt->grow (jmax (4, (int) std::ceil (6.0 * sr / kChunk))); set->push_back (std::move (rt)); }
         if (set->empty()) return false;
-        discardRecording(); recStart = pos.load(); recCount = 0; recDone = false; stopReq = false; recSet = std::move (set); recStartTrackNames.clear();
+        discardRecording(); recChunks = chunksFor (sr, (int) set->size()); hitLimit = false; recStart = pos.load(); recCount = 0; recDone = false; stopReq = false; recSet = std::move (set); recStartTrackNames.clear();
         recording.store (true, std::memory_order_release); playing = true; ++version; return true;
     }
+    // najdluzsze jedno nagranie: 15 minut przy kazdej czestotliwosci karty, ale razem najwyzej ok. 1,5 GB pamieci na wszystkie nagrywane sciezki (nigdy mniej niz dawne 320 kawalkow)
+    static int chunksFor (double fs, int tracks) { return jlimit ((int) kMinChunks, (int) kMaxChunks, jmin ((int) std::ceil (900.0 * fs / kChunk), 3000 / jmax (1, tracks))); }
+    std::atomic<bool> hitLimit { false };                                      // nagranie samo sie skonczylo, bo doszlo do limitu: okno ma to powiedziec
     void stopRecording() { if (recording.load() || recSet != nullptr) { stopReq = true; } }
     // wolane regularnie z watku wiadomosci (zegar okna / wtyczki): dokarmia bufory nagrania i konczy nagranie, gdy audio je zatrzymalo
     void service()
     {
-        if (recSet != nullptr && recording.load()) for (auto& rt : *recSet) { const int need = jmin (kMaxChunks, (recCount.load() / kChunk) + 4); if (rt->ready.load() < need) rt->grow (need); }
+        { std::shared_ptr<const Project> old; const SpinLock::ScopedLockType s (lock); old = std::move (trash); }      // dawny projekt zwalniany poza watkiem audio
+        if (recSet != nullptr && recording.load()) for (auto& rt : *recSet) { const int need = jmin (recChunks, (recCount.load() / kChunk) + jmax (4, (int) std::ceil (6.0 * sr / kChunk)));      // zapas 6 s przy kazdej czestotliwosci
+            if (rt->ready.load() < need) rt->grow (need); }
         if (recDone.load()) { recDone = false; collectRecording(); }
     }
     // zakonczenie bez audio (testy, zamykanie): zatrzymuje i zbiera nagranie
@@ -285,20 +330,24 @@ public:
     }
 
     // ---- miks do pliku i do pamieci
-    static AudioBuffer<float> renderMix (const Project& p, double /*sr*/, bool normalize, float targetDb = -1.0f)
+    static int edgeFor (double fs) { return jmax (32, (int) (0.002 * fs)); }
+    static AudioBuffer<float> renderMix (const Project& p, double fs, bool normalize, float targetDb = -1.0f)
     {
         const int n = (int) jmin ((int64) 0x7fffffff / 4, p.length() + 1); AudioBuffer<float> b (2, jmax (1, n)); b.clear();
-        for (int o = 0; o < n; o += 4096) { const int m = jmin (4096, n - o); mixBlock (p, o, m, b.getWritePointer (0) + o, b.getWritePointer (1) + o, false); }
+        for (int o = 0; o < n; o += 4096) { const int m = jmin (4096, n - o); mixBlock (p, o, m, b.getWritePointer (0) + o, b.getWritePointer (1) + o, false, edgeFor (fs)); }
         const float pk = b.getMagnitude (0, n);
         if (normalize && pk > 1.0e-5f) b.applyGain (Decibels::decibelsToGain (targetDb) / pk);
         return b;
     }
+    bool mixClipped = false;                                                   // ostatni eksport byl glosniejszy niz 0 dB i plik ma uciete szczyty
     bool exportMix (const File& f, bool normalize, String& e)
     {
         auto p = project(); if (p->length() < 64) { e = "Nie ma jeszcze nic do wyeksportowania."; return false; }
-        auto b = renderMix (*p, sr, normalize); f.deleteFile(); std::unique_ptr<FileOutputStream> os (f.createOutputStream()); if (os == nullptr) { e = String::fromUTF8 ("Nie udało się zapisać pliku."); return false; }
-        WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), sr, 2, 24, {}, 0)); if (w == nullptr) { e = String::fromUTF8 ("Nie udało się zapisać pliku."); return false; } os.release();
-        return w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        const int n = (int) jmin ((int64) 0x7fffffff / 4, p->length() + 1), edge = edgeFor (sr); float pk = 0.0f;                             // kawalkami: godzinny miks nie zajmuje gigabajta pamieci
+        { AudioBuffer<float> b (2, 65536); for (int o = 0; o < n; o += 65536) { const int m = jmin (65536, n - o); b.clear(); mixBlock (*p, o, m, b.getWritePointer (0), b.getWritePointer (1), false, edge); pk = jmax (pk, b.getMagnitude (0, m)); } }
+        const float g = normalize && pk > 1.0e-5f ? Decibels::decibelsToGain (-1.0f) / pk : 1.0f; mixClipped = pk * g > 1.0f;
+        if (writeWavSafe (f, n, sr, 24, [&] (int o, int m, float* l, float* r) { mixBlock (*p, o, m, l, r, false, edge); if (g != 1.0f) { FloatVectorOperations::multiply (l, g, m); FloatVectorOperations::multiply (r, g, m); } })) return true;
+        e = String::fromUTF8 ("Nie udało się zapisać pliku."); return false;
     }
 
     // ---- projekty w folderach: <dane>/magnetofon/<nazwa>/projekt.xml + a<id>.wav
@@ -343,22 +392,24 @@ public:
     }
     bool loadProject (const String& name, String& e)
     {
+        // uszkodzony plik: "nan" przechodzi przez jlimit, wiec najpierw sprawdzenie, czy to w ogole liczba
+        auto num = [] (const XmlElement& q, const char* nm, double def, double lo, double hi) { const double v = q.getDoubleAttribute (nm, def); return std::isfinite (v) ? jlimit (lo, hi, v) : def; };
         const ScopedLock dl (disk); const auto dir = root().getChildFile (cleanName (name)); const auto print = fingerprint (dir.getChildFile ("projekt.xml")); auto x = parseXML (dir.getChildFile ("projekt.xml")); if (x == nullptr || ! x->hasTagName ("MAGNETOFON")) { e = "Nie ma takiego projektu."; return false; }
-        auto np = std::make_shared<Project>(); np->name = cleanName (name); np->bpm = jlimit (30.0, 400.0, x->getDoubleAttribute ("bpm", 120.0)); std::map<String, std::shared_ptr<Audio>> cache; int total = 0; std::set<int> have; StringArray bad;
+        auto np = std::make_shared<Project>(); np->name = cleanName (name); np->bpm = num (*x, "bpm", 120.0, 30.0, 400.0); std::map<String, std::shared_ptr<Audio>> cache; int64 total = 0; std::set<int> have; StringArray bad;
         const double fsr = x->getDoubleAttribute ("sr", sr), k = fsr >= 8000.0 && fsr <= 768000.0 ? sr / fsr : 1.0;                       // projekt zapisany przy innej czestotliwosci: polozenia i dlugosci na nowa
-        auto at = [k] (const XmlElement& c, const char* n) { return (int64) std::llround (jlimit (0.0, 1.0e12, c.getDoubleAttribute (n)) * k); };
+        auto at = [k, num] (const XmlElement& c, const char* n) { return (int64) std::llround (num (c, n, 0.0, 0.0, 1.0e12) * k); };
         auto fileId = [] (const String& fn) { const int v = fn.substring (1).getIntValue(); return v > 0 && v < 1000000000 && fn == "a" + String (v) + ".wav" ? v : 0; };
         for (auto& f : dir.findChildFiles (File::findFiles, false, "a*.wav")) idCounter = jmax (idCounter, fileId (f.getFileName()));      // plik zachowuje swoj numer, nowe nagrania dostaja wyzsze
         for (auto* xt : x->getChildWithTagNameIterator ("TRACK"))
         {
             if ((int) np->tracks.size() >= kMaxTracks) break; Track t; t.name = xt->getStringAttribute ("name").substring (0, 40); t.kind = jlimit (0, (int) kNumKinds - 1, xt->getIntAttribute ("kind"));
-            t.vol = (float) jlimit (0.0, 4.0, xt->getDoubleAttribute ("vol", 1.0)); t.pan = (float) jlimit (-1.0, 1.0, xt->getDoubleAttribute ("pan", 0.0)); t.mute = xt->getIntAttribute ("mute") != 0; t.solo = xt->getIntAttribute ("solo") != 0;
+            t.vol = (float) num (*xt, "vol", 1.0, 0.0, 4.0); t.pan = (float) num (*xt, "pan", 0.0, -1.0, 1.0); t.mute = xt->getIntAttribute ("mute") != 0; t.solo = xt->getIntAttribute ("solo") != 0;
             for (auto* xc : xt->getChildWithTagNameIterator ("CLIP"))
             {
                 const String fn = xc->getStringAttribute ("file"); if (! fn.matchesWildcard ("a*.wav", true) || fn.containsAnyOf ("/\\:")) continue;
-                auto& a = cache[fn]; if (a == nullptr) { String e2; const int id = fileId (fn); a = readAudioFile (dir.getChildFile (fn), sr, id > 0 ? id : nextId(), e2); if (a == nullptr) { bad.add (fn); continue; } if (id > 0) have.insert (id); total += a->size(); if (total > 40 * 60 * (int) sr) { e = String::fromUTF8 ("Projekt jest za duży."); return false; } }
-                Clip c; c.a = a; c.start = at (*xc, "start"); c.off = (int) jlimit ((int64) 0, (int64) a->size(), at (*xc, "off")); c.len = (int) jlimit ((int64) 0, (int64) (a->size() - c.off), at (*xc, "len"));
-                c.gain = (float) jlimit (0.0, 8.0, xc->getDoubleAttribute ("gain", 1.0)); c.fadeIn = (int) jlimit ((int64) 0, (int64) c.len, at (*xc, "fi")); c.fadeOut = (int) jlimit ((int64) 0, (int64) c.len, at (*xc, "fo")); if (c.len > 0) t.clips.push_back (c);
+                auto& a = cache[fn]; if (a == nullptr) { String e2; const int id = fileId (fn); a = readAudioFile (dir.getChildFile (fn), sr, id > 0 ? id : nextId(), e2, true); if (a == nullptr) { bad.add (fn); continue; } if (id > 0) have.insert (id); total += a->size(); if (total > (int64) (6.0 * 3600.0 * sr)) { e = String::fromUTF8 ("Projekt jest za duży."); return false; } }
+                Clip c; c.a = a; c.start = at (*xc, "start"); c.off = (int) jlimit ((int64) 0, (int64) a->size(), k == 1.0 ? at (*xc, "off") : c.start + (int64) std::llround ((num (*xc, "off", 0.0, 0.0, 1.0e12) - num (*xc, "start", 0.0, 0.0, 1.0e12)) * k)); c.len = (int) jlimit ((int64) 0, (int64) (a->size() - c.off), (int64) std::llround ((num (*xc, "start", 0.0, 0.0, 1.0e12) + num (*xc, "len", 0.0, 0.0, 1.0e12)) * k) - c.start);
+                c.gain = (float) num (*xc, "gain", 1.0, 0.0, 8.0); c.fadeIn = (int) jlimit ((int64) 0, (int64) c.len, at (*xc, "fi")); c.fadeOut = (int) jlimit ((int64) 0, (int64) c.len, at (*xc, "fo")); if (c.len > 0) t.clips.push_back (c);
             }
             np->tracks.push_back (std::move (t));
         }
@@ -386,7 +437,7 @@ private:
     struct RecTrack
     {
         int track = 0, kind = 0; std::unique_ptr<float[]> chunk[kMaxChunks]; std::atomic<int> ready { 0 };
-        void grow (int upTo) { upTo = jmin (upTo, (int) kMaxChunks); for (int i = ready.load(); i < upTo; ++i) { chunk[i].reset (new float[(size_t) kChunk * 2]()); ready.store (i + 1, std::memory_order_release); } }
+        void grow (int upTo) { upTo = jmin (upTo, (int) kMaxChunks); for (int i = ready.load(); i < upTo; ++i) { chunk[i].reset (new (std::nothrow) float[(size_t) kChunk * 2]()); if (chunk[i] == nullptr) return; ready.store (i + 1, std::memory_order_release); } }
     };
     static Clip* clipPtr (Project& p, int ti, int ci) { if (ti < 0 || ti >= (int) p.tracks.size()) return nullptr; auto& cs = p.tracks[(size_t) ti].clips; return ci >= 0 && ci < (int) cs.size() ? &cs[(size_t) ci] : nullptr; }
     void addTrackLocked (int kind) { { const String nm = defaultName (*proj, kind); proj->tracks.emplace_back(); proj->tracks.back().kind = kind; proj->tracks.back().name = nm; } }
@@ -399,20 +450,42 @@ private:
         for (auto& rt : *set)
         {
             auto a = std::make_shared<Audio>(); a->ch[0].assign ((size_t) n, 0.0f); a->ch[1].assign ((size_t) n, 0.0f);
-            for (int ci = 0; ci * kChunk < n; ++ci) { if (ci >= rt->ready.load()) break; const int m = jmin (kChunk, n - ci * kChunk); const float* c0 = rt->chunk[ci].get(); std::copy (c0, c0 + m, a->ch[0].begin() + ci * kChunk); std::copy (c0 + kChunk, c0 + kChunk + m, a->ch[1].begin() + ci * kChunk); }
+            for (int ci = 0; ci * kChunk < n; ++ci) { if (ci >= rt->ready.load()) break; const int m = jmin (kChunk, n - ci * kChunk); const float* c0 = rt->chunk[ci].get(); std::copy (c0, c0 + m, a->ch[0].begin() + ci * kChunk); std::copy (c0 + kChunk, c0 + kChunk + m, a->ch[1].begin() + ci * kChunk); rt->chunk[ci].reset(); }
             a->finish (nextId()); made.emplace_back (rt->track, a);
         }
         const int64 st = recStart;
-        edit ([&] (Project& p) { for (auto& m : made) if (m.first >= 0 && m.first < (int) p.tracks.size()) { Clip c; c.a = m.second; c.start = st; c.len = m.second->size(); p.tracks[(size_t) m.first].clips.push_back (c); } });
+        edit ([&] (Project& p) { for (auto& m : made) if (m.first >= 0 && m.first < (int) p.tracks.size()) { Clip c; c.a = m.second; c.start = st; c.len = m.second->size(); if (st > 0 && p.tracks[(size_t) m.first].kind != kDrums) c.fadeIn = jmin (c.len, edgeFor (sr)); p.tracks[(size_t) m.first].clips.push_back (c); } });
         recLevelMilli = 0; playing = false; ++version;
     }
     void convertRate (double from, double to)
     {
         std::map<int, std::shared_ptr<Audio>> cache; const double k = to / from;
-        editNoUndo ([&] (Project& p) { for (auto& t : p.tracks) for (auto& c : t.clips) { if (c.a == nullptr) continue; auto& a = cache[c.a->id]; if (a == nullptr) a = resampled (*c.a, from, to, nextId());
-            c.a = a; c.start = (int64) std::llround ((double) c.start * k); c.off = (int) std::llround ((double) c.off * k); c.len = jmin ((int) std::llround ((double) c.len * k), a->size() - c.off); c.fadeIn = (int) (c.fadeIn * k); c.fadeOut = (int) (c.fadeOut * k); } });
+        auto conv = [&] (Project& p) { for (auto& t : p.tracks) for (auto& c : t.clips) { if (c.a == nullptr) continue; auto& a = cache[c.a->id]; if (a == nullptr) a = resampled (*c.a, from, to, nextId());
+            const int64 fin = (int64) std::llround ((double) c.end() * k), rel = (int64) std::llround ((double) (c.off - c.start) * k); c.a = a; c.start = (int64) std::llround ((double) c.start * k); c.off = (int) jlimit ((int64) 0, (int64) a->size(), c.start + rel); c.len = jmin ((int) (fin - c.start), a->size() - c.off);      // koniec z miejsca konca: podzielone klipy stykaja sie dalej co do probki
+            c.fadeIn = (int) (c.fadeIn * k); c.fadeOut = (int) (c.fadeOut * k); } };
+        editNoUndo (conv);
+        std::vector<std::shared_ptr<Project>> u, d; { const SpinLock::ScopedLockType s (lock); u = undo; d = redo; }      // historia cofania tez, inaczej "Cofnij" przywracalo sciezki w dawnej czestotliwosci (zly stroj i miejsce)
+        for (auto* h : { &u, &d }) for (auto& q : *h) { auto n = std::make_shared<Project> (*q); conv (*n); q = n; }
+        { const SpinLock::ScopedLockType s (lock); undo.swap (u); redo.swap (d); }
+        loopStart = (int64) std::llround ((double) loopStart.load() * k); loopEnd = (int64) std::llround ((double) loopEnd.load() * k);
         pos = (int64) std::llround ((double) pos.load() * k);
     }
+    struct Voice { std::shared_ptr<const Project> p; int64 pos = 0; bool rec = false; };
+    void retire (std::shared_ptr<const Project>& p) { if (p == nullptr) return; if (p != audioProj && p != keep) keep = std::move (p); else p.reset(); }      // ostatni wlasciciel nie ginie w watku audio
+    void adopt() { if (incoming == nullptr) return; auto old = std::move (audioProj); audioProj = std::move (incoming); incoming = nullptr; if (old != was.p) retire (old); }
+    void beginFade (std::shared_ptr<const Project> p, int64 at, bool rec, double sec) { retire (was.p); was.p = std::move (p); was.pos = at; was.rec = rec; fadeLen = fadeN = jmax (16, (int) (sec * sr)); }
+    void part (const Project* now, int64 p, int m, float* l, float* r, bool rec)               // m <= fadeN i <= rozmiar tmp
+    {
+        float* a = tmp[0].data(); float* b = tmp[1].data(); const float k = 1.0f / (float) fadeLen;
+        for (int q = 0; q < 2; ++q)
+        {
+            const Project* src = q == 0 ? now : was.p.get(); if (src == nullptr) continue;
+            std::fill (a, a + m, 0.0f); std::fill (b, b + m, 0.0f); mixBlock (*src, q == 0 ? p : was.pos, m, a, b, q == 0 ? rec : was.rec, edgeFor (sr));
+            for (int i = 0; i < m; ++i) { const float o = (float) (fadeN - 1 - i) * k, w = q == 0 ? 1.0f - o : o; l[i] += a[i] * w; if (r != nullptr) r[i] += b[i] * w; }
+        }
+        was.pos += m; fadeN -= m;
+    }
+    Voice was; std::shared_ptr<const Project> incoming, keep, trash; std::vector<float> tmp[2] { std::vector<float> (512, 0.0f), std::vector<float> (512, 0.0f) }; int fadeN = 0, fadeLen = 1; int64 expect = 0; bool running = false, playRec = false;
     void click (float* l, float* r, int n, int64 p)                                       // metronom: krotkie "tyk" na kazdej cwiartce przy tempie projektu
     {
         const double bpm = jlimit (30.0, 300.0, (double) clickBpm.load()); const int64 beat = (int64) (sr * 60.0 / bpm);
@@ -423,7 +496,7 @@ private:
         }
     }
     double sr = 48000.0; mutable SpinLock lock; std::shared_ptr<Project> proj; std::shared_ptr<const Project> audioProj; std::vector<std::shared_ptr<Project>> undo, redo;
-    std::unique_ptr<std::vector<std::unique_ptr<RecTrack>>> recSet; std::atomic<int> recCount { 0 }; int64 recStart = 0; std::atomic<bool> recDone { false }, stopReq { false }; StringArray recStartTrackNames; int idCounter = 1000; double clickPhase = 0.0;
+    std::unique_ptr<std::vector<std::unique_ptr<RecTrack>>> recSet; std::atomic<int> recCount { 0 }; int64 recStart = 0; int recChunks = kMinChunks; std::atomic<bool> recDone { false }, stopReq { false }; StringArray recStartTrackNames; int idCounter = 1000; double clickPhase = 0.0;
     static int64 fingerprint (const File& f) { return f.existsAsFile() ? f.loadFileAsString().hashCode64() : 0; }
     CriticalSection disk; File ownDir; int64 ownPrint = 0; std::set<int> onDisk; StringArray unread;                                        // folder tego egzemplarza, odcisk ostatniego projekt.xml, numery zapisanych juz nagran, pliki, ktorych nie dalo sie odczytac (nie kasowac)
 };

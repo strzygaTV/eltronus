@@ -62,16 +62,15 @@ public:
         atk = 1.0f - std::exp (-1.0f / (0.001f * (float) fs)); rel = 1.0f - std::exp (-1.0f / (0.090f * (float) fs)); envRel = std::exp (-1.0f / (0.020f * (float) fs));
     }
     void reset() { cabFresh = true; prepare (fs, delay); }
-    int cabPlay = 0; float cabG = 1.0f; bool cabFresh = true;
+    int cabPlay = 0, headPlay = 1; float vNow[nb::pCount] {}; float cabG = 1.0f; bool cabFresh = true;
     void process (float* l, float* r, int n)                   // l i r: oba kanaly (wejscie mono powielone)
     {
-        if (cabFresh || (p.cab != cabPlay && cabG <= 0.0f)) { cabPlay = p.cab; if (cabFresh) cabG = 1.0f; cabFresh = false; } const bool cabOut = p.cab != cabPlay;     // inna paczka: dzwiek cichnie (6 ms), zmiana w ciszy, narasta (12 ms) - bez trzasku
+        const bool fresh = cabFresh; if (cabFresh || ((p.cab != cabPlay || p.head != headPlay) && cabG <= 0.0f)) { cabPlay = p.cab; headPlay = p.head; if (cabFresh) cabG = 1.0f; cabFresh = false; } const bool cabOut = p.cab != cabPlay || p.head != headPlay;     // inna paczka albo glowa: dzwiek cichnie (6 ms), zmiana w ciszy, narasta (12 ms) - bez trzasku
         float v[nb::pCount] {};
         v[nb::pDry] = 1.0f; v[nb::pAnalog] = 0.0f; v[nb::pShift] = 0.0f; v[nb::pSub] = 0.0f;             // BEZ oktawera: sama prawdziwa gitara basowa
-        v[nb::pComp] = nv::clampf (p.comp * 0.1f, 0.0f, 1.0f); v[nb::pHead] = (float) std::max (0, std::min (5, p.head)); v[nb::pDrive] = nv::clampf (p.drive, 0.0f, 10.0f);
+        v[nb::pComp] = nv::clampf (p.comp * 0.1f, 0.0f, 1.0f); v[nb::pHead] = (float) std::max (0, std::min (5, headPlay)); v[nb::pDrive] = nv::clampf (p.drive, 0.0f, 10.0f);
         v[nb::pBlend] = nv::clampf (p.blend * 0.1f, 0.0f, 1.0f); v[nb::pLowEq] = p.low; v[nb::pLoMid] = p.loMid; v[nb::pHiMid] = p.hiMid; v[nb::pTreble] = p.treble;
         v[nb::pCab] = (float) std::max (0, std::min (nb::kNumCabs - 1, cabPlay)); v[nb::pCabMic] = nv::clampf (p.mic * 0.1f, 0.0f, 1.0f); v[nb::pMix] = 1.0f; v[nb::pLevel] = p.levelDb;
-        dsp.setParams (v);
         // bramka: prog -78 dB (galka 0,1) ... -42 dB (galka 10); zamyka sie 4 dB nizej, podtrzymanie 80 ms (bas dlugo wybrzmiewa); galka 0 = wylaczona
         const bool gateOn = p.gate > 0.05f; const float thr = std::pow (10.0f, (-78.0f + 3.6f * p.gate) / 20.0f), thrClose = thr * 0.63f; const int holdN = (int) (0.080 * fs);
         for (int i = 0; i < n; ++i)
@@ -83,7 +82,19 @@ public:
             const float tgt = (! gateOn || open) ? 1.0f : 0.0f; gain += (tgt - gain) * (tgt > gain ? atk : rel);
             l[i] *= gain; r[i] *= gain;
         }
-        dsp.process (l, r, n);
+        // Galki dochodza plynnie (stala czasowa 12 ms, krok 16 probek); bez ruchu caly blok idzie od razu, co do probki jak dawniej
+        if (fresh) std::copy (v, v + nb::pCount, vNow);
+        const float k16 = 1.0f - (float) std::exp (-16.0 / (0.012 * fs));
+        for (int off = 0; off < n;)
+        {
+            bool moving = false;
+            for (int i = 0; i < nb::pCount; ++i) if (vNow[i] != v[i])
+            {
+                if (i == nb::pCab || i == nb::pHead) { vNow[i] = v[i]; continue; }
+                vNow[i] += (v[i] - vNow[i]) * k16; if (std::abs (vNow[i] - v[i]) < 1.0e-3f) vNow[i] = v[i]; moving = true;
+            }
+            const int m = moving ? std::min (16, n - off) : n - off; dsp.setParams (vNow); dsp.process (l + off, r + off, m); off += m;
+        }
         if (cabOut || cabG < 1.0f)
         {
             const float dn = 1.0f / (0.006f * (float) fs), up = 1.0f / (0.012f * (float) fs); const int wait = cabOut ? std::max (0, n - (int) std::ceil (cabG / dn)) : 0;

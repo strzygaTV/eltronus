@@ -21,8 +21,9 @@ public:
     void prepare (double sr, int maxBlock)
     {
         fs = sr; blockCap = jmax (16, maxBlock);
-        for (auto& s : slot) { const SpinLock::ScopedLockType l (s.lock); if (s.plugin != nullptr) { s.plugin->releaseResources(); setup (s, *s.plugin); } }
+        for (auto& s : slot) { const SpinLock::ScopedLockType l (s.lock); if (s.plugin != nullptr) { s.plugin->releaseResources(); setup (*s.plugin); fit (s); } s.mix = s.plugin != nullptr && s.on.load() ? 1.0f : 0.0f; }
     }
+    void transport (AudioPlayHead* p) { head = p; }                                     // watek dzwieku, na poczatku bloku: tempo i pozycja utworu dla wczytanych efektow (echo w rytmie)
     void processPre (float* x, int n) { for (int i = 0; i < kPreSlots; ++i) run (slot[i], x, nullptr, n); }
     void processPost (float* l, float* r, int n) { for (int i = kPreSlots; i < kSlots; ++i) run (slot[i], l, r, n); }
     // ---- interfejs dla pedalboardu (watek wiadomosci)
@@ -32,7 +33,14 @@ public:
     String name (int i) const override { return ok (i) ? slot[i].name : String(); }
     String error (int i) const override { return ok (i) ? slot[i].error : String(); }
     bool isOn (int i) const override { return ok (i) && slot[i].on.load(); }
-    void setOn (int i, bool b) override { if (ok (i)) { slot[i].on = b; ++ver; } }
+    void setOn (int i, bool b) override
+    {
+        if (! ok (i)) return; auto& s = slot[i];
+        if (b && ! s.on.load() && s.mix.load() <= 0.0f && s.plugin != nullptr) { const SpinLock::ScopedLockType l (s.lock); s.plugin->reset(); }      // wlaczony od nowa nie oddaje dawnego echa
+        s.on = b; ++ver;
+    }
+    // opoznienie wlaczonych wtyczek (watek wiadomosci): program muzyczny musi je znac, zeby wyrownac sciezki
+    int latency() const { int n = 0; for (auto& s : slot) if (s.plugin != nullptr && s.on.load()) n += jlimit (0, 1 << 20, s.plugin->getLatencySamples()); return n; }
     int version() const override { return ver.load(); }
     bool load (int i, const String& path, const MemoryBlock* state = nullptr) override
     {
@@ -46,16 +54,21 @@ public:
         String e2; auto inst = fm.createPluginInstance (*d, fs, blockCap, e2);
         if (inst == nullptr) { s.error = String::fromUTF8 ("Wtyczka nie dała się uruchomić."); ++ver; return false; }
         if (inst->getTotalNumInputChannels() < 1 || inst->getTotalNumOutputChannels() < 1) { s.error = String::fromUTF8 ("Ta wtyczka nie ma wejścia albo wyjścia dźwięku."); ++ver; return false; }
-        setup (s, *inst); if (state != nullptr && state->getSize() > 0) inst->setStateInformation (state->getData(), (int) state->getSize());
-        closeEditor (i);
-        std::unique_ptr<AudioPluginInstance> old; { const SpinLock::ScopedLockType l (s.lock); old = std::move (s.plugin); s.plugin = std::move (inst); }
-        old.reset(); s.path = path; s.name = d->name.substring (0, 60); s.on = true; ++ver; return true;
+        setup (*inst); if (state != nullptr && state->getSize() > 0) inst->setStateInformation (state->getData(), (int) state->getSize());
+        adopt (i, std::move (inst), path, d->name.substring (0, 60)); return true;
+    }
+    // gotowa wtyczka wchodzi na miejsce: dawna cichnie, nowa narasta
+    void adopt (int i, std::unique_ptr<AudioPluginInstance> inst, const String& path, const String& name)
+    {
+        auto& s = slot[i]; closeEditor (i); quiet (s);
+        std::unique_ptr<AudioPluginInstance> old; { const SpinLock::ScopedLockType l (s.lock); old = std::move (s.plugin); s.plugin = std::move (inst); fit (s); s.mix = 0.0f; s.leave = false; }
+        old.reset(); s.path = path; s.name = name; s.on = true; ++ver;
     }
     void unload (int i) override { if (ok (i)) { release (i); slot[i].savedPath.clear(); slot[i].savedState.reset(); } }      // uzytkownik zdjal wtyczke: znika tez z zapisu
     void release (int i)
     {
-        if (! ok (i)) return; auto& s = slot[i]; closeEditor (i);
-        std::unique_ptr<AudioPluginInstance> old; { const SpinLock::ScopedLockType l (s.lock); old = std::move (s.plugin); } old.reset(); s.path.clear(); s.name.clear(); s.error.clear(); ++ver;
+        if (! ok (i)) return; auto& s = slot[i]; closeEditor (i); quiet (s);
+        std::unique_ptr<AudioPluginInstance> old; { const SpinLock::ScopedLockType l (s.lock); old = std::move (s.plugin); s.mix = 0.0f; s.leave = false; } old.reset(); s.path.clear(); s.name.clear(); s.error.clear(); ++ver;
     }
     void showEditor (int i, Component* near) override
     {
@@ -118,31 +131,45 @@ public:
 private:
     struct Slot
     {
-        std::unique_ptr<AudioPluginInstance> plugin; SpinLock lock; AudioBuffer<float> buf; std::atomic<bool> on { true };
+        std::unique_ptr<AudioPluginInstance> plugin; SpinLock lock; AudioBuffer<float> buf; std::atomic<bool> on { true }, leave { false }; std::atomic<float> mix { 0.0f }; std::atomic<int> blocks { 0 };
         String path, name, error, savedPath; MemoryBlock savedState; bool savedOn = true; std::unique_ptr<DocumentWindow> win;
     };
     bool ok (int i) const { return i >= 0 && i < kSlots; }
-    void setup (Slot& s, AudioPluginInstance& p)
+    AudioPlayHead* head = nullptr;
+    void setup (AudioPluginInstance& p)
     {
         p.enableAllBuses(); p.setRateAndBufferSizeDetails (fs, blockCap); p.prepareToPlay (fs, blockCap);
-        s.buf.setSize (jlimit (2, 64, jmax (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels())), blockCap); s.buf.clear();
+    }
+    void fit (Slot& s)                                                          // tylko pod zamkiem miejsca: watek dzwieku moze wlasnie grac z tego bufora
+    {
+        auto& p = *s.plugin; s.buf.setSize (jlimit (2, 64, jmax (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels())), blockCap); s.buf.clear();
+    }
+    // watek wiadomosci: poczekaj, az wtyczka scichnie (ok. 10 ms), zanim zniknie. Gdy dzwiek nie idzie, nie ma na co czekac.
+    static void quiet (Slot& s)
+    {
+        if (s.plugin == nullptr || s.mix.load() <= 0.0f) return; s.leave = true; int seen = s.blocks.load(), idle = 0;
+        for (int k = 0; k < 150 && s.mix.load() > 0.0f && idle < 60; ++k) { Thread::sleep (1); const int b = s.blocks.load(); if (b == seen) ++idle; else { idle = 0; seen = b; } }
     }
     void run (Slot& s, float* l, float* r, int n)
     {
-        if (! s.on.load (std::memory_order_relaxed)) return;
+        const float to = s.on.load (std::memory_order_relaxed) && ! s.leave.load (std::memory_order_relaxed) ? 1.0f : 0.0f; if (to == 0.0f && s.mix.load (std::memory_order_relaxed) <= 0.0f) return;
         const SpinLock::ScopedTryLockType lk (s.lock); if (! lk.isLocked() || s.plugin == nullptr) return;
         const int cap = s.buf.getNumSamples(), nch = s.buf.getNumChannels(); if (cap < 1 || nch < 1) return;
+        float g = s.mix.load (std::memory_order_relaxed); const float st = 1.0f / (0.010f * (float) jmax (8000.0, fs)); s.blocks.fetch_add (1, std::memory_order_relaxed);      // wlaczenie i wylaczenie: 10 ms przejscia miedzy sygnalem z wtyczka i bez niej
         for (int o = 0; o < n; o += cap)
         {
             const int m = jmin (cap, n - o); s.buf.clear(); FloatVectorOperations::copy (s.buf.getWritePointer (0), l + o, m); if (nch > 1) FloatVectorOperations::copy (s.buf.getWritePointer (1), (r != nullptr ? r : l) + o, m);
-            AudioBuffer<float> view (s.buf.getArrayOfWritePointers(), nch, m); midi.clear(); s.plugin->processBlock (view, midi);
+            if (to > 0.0f && g < 1.0f) for (int c = 0; c < jmin (2, nch); ++c) { float q = g; float* w = s.buf.getWritePointer (c); for (int i = 0; i < m; ++i) { q = jmin (1.0f, q + st); w[i] *= q; } }      // wejscie tez narasta: echo ani poglos nie zaczyna sie od uciecia
+            AudioBuffer<float> view (s.buf.getArrayOfWritePointers(), nch, m); midi.clear(); s.plugin->setPlayHead (head); s.plugin->processBlock (view, midi); s.plugin->setPlayHead (nullptr);
             const int outs = jmin (s.plugin->getTotalNumOutputChannels(), nch); if (outs < 1) continue; const float* a = view.getReadPointer (0); const float* b = outs > 1 ? view.getReadPointer (1) : a;
             for (int i = 0; i < m; ++i)
             {
                 float xl = a[i], xr = b[i]; if (! std::isfinite (xl)) xl = 0.0f; if (! std::isfinite (xr)) xr = 0.0f; xl = jlimit (-8.0f, 8.0f, xl); xr = jlimit (-8.0f, 8.0f, xr);
+                if (g != to || g < 1.0f) { g = g < to ? jmin (to, g + st) : jmax (to, g - st); const float dl = l[o + i], dr = r != nullptr ? r[o + i] : dl; xl = dl + g * (xl - dl); xr = dr + g * (xr - dr); }
                 if (r != nullptr) { l[o + i] = xl; r[o + i] = xr; } else l[o + i] = 0.5f * (xl + xr);
             }
         }
+        s.mix.store (g, std::memory_order_relaxed);
     }
     AudioPluginFormatManager fm; Slot slot[kSlots]; MidiBuffer midi; double fs = 48000.0; int blockCap = 512; std::atomic<int> ver { 1 };
 };

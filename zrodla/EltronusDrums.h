@@ -75,6 +75,12 @@ public:
     }
     void latencyCompensation (int samples) { latency = jmax (0, samples); }
     bool kitReady() const { return builtKit.load() == kit.load(); }
+    // Eksport do pliku idzie szybciej niz liczenie zestawu (1-2 s): czekamy na zestaw, inaczej poczatek utworu wyszedlby bez bebnow. Tylko poza graniem na zywo.
+    void waitForKit()
+    {
+        const auto ready = [this] { if (! on.load() || kitReady()) return true; const SpinLock::ScopedLockType l (bankLock); return pendingKit == kit.load(); };
+        if (ready()) return; wake.signal(); for (int k = 0; k < 15000 && ! ready(); ++k) Thread::sleep (1);
+    }
     void buildNow() { const int k = kit.load(); nd::Synth s (48000.0); auto b = s.build (k); { const SpinLock::ScopedLockType l (bankLock); keep.push_back (b); pending = b; pendingKit = k; } }      // testy
 
     // ---- dzwiek: dodaje bebny do l/r (r moze byc nullptr = mono)
@@ -82,8 +88,8 @@ public:
     void process (float* l, float* r, int total, const HostPos& hp)
     {
         hostValid = hp.valid; hostPlaying = hp.playing; hostBpm = (float) hp.bpm;
-        if (! on.load()) { if (wasOn) { wasOn = false; dsp.reset(); allNotesOff = true; } return; }
-        wasOn = true;
+        const bool closing = ! on.load(); if (closing && (! wasOn || total <= 0)) { if (wasOn) { wasOn = false; dsp.reset(); allNotesOff = true; volS = -1.0f; } return; }      // wylaczenie: jeszcze jeden blok, w ktorym perkusja cichnie
+        wasOn = ! closing; fadeOut = closing;
         { const SpinLock::ScopedTryLockType tlk (bankLock); if (tlk.isLocked() && pending != nullptr && pendingKit == kit.load()) { dsp.synthBank = std::move (pending); pending = nullptr; builtKit = pendingKit; pendingKit = -1; } }
         double hostBeat = hp.ppq;
         for (int off = 0; off < total; off += blockCap)
@@ -106,7 +112,9 @@ public:
             pumpAudition();
             render (l + off, r != nullptr ? r + off : nullptr, n);
         }
+        if (closing) { dsp.reset(); allNotesOff = true; volS = -1.0f; fadeOut = false; }
     }
+    bool ending() const { return wasOn; }
 
     // ---- siatka
     int totalSteps() const { return jlimit (1, kMaxBars, bars.load()) * kStepsPerBar; }
@@ -252,7 +260,7 @@ public:
         sq.addEvent (MidiMessage::tempoMetaEvent ((int) std::lround (60000000.0 / jlimit (40.0, 300.0, (double) bpm.load()))), 0.0); sq.addEvent (MidiMessage::timeSignatureMetaEvent (4, 4), 0.0);
         for (int st = 0; st < n; ++st) for (int p = 0; p < kPieces; ++p) if (const int lv = step (p, st)) { sq.addEvent (MidiMessage::noteOn (10, nd::kMidi[p], (uint8) kVel[lv]), st * stepTicks); sq.addEvent (MidiMessage::noteOff (10, nd::kMidi[p]), st * stepTicks + stepTicks / 2); }
         sq.addEvent (MidiMessage::endOfTrack(), n * stepTicks); sq.updateMatchedPairs();
-        MidiFile mf; mf.setTicksPerQuarterNote (kTicks); mf.addTrack (sq); f.deleteFile(); FileOutputStream out (f); return out.openedOk() && mf.writeTo (out);
+        MidiFile mf; mf.setTicksPerQuarterNote (kTicks); mf.addTrack (sq); MemoryOutputStream out; return mf.writeTo (out) && f.replaceWithData (out.getData(), out.getDataSize());      // dawny plik znika dopiero, gdy nowy jest caly
     }
 
     // ---- wlasna wtyczka perkusyjna VST3 (tylko watek wiadomosci)
@@ -394,7 +402,8 @@ private:
     }
     void render (float* l, float* r, int n)
     {
-        const float g = vol.load(); bool done = false;
+        const float gT = fadeOut ? 0.0f : vol.load(); if (volS < 0.0f) volS = gT; const float g0 = volS, gInc = (gT - g0) / (float) jmax (1, n); volS = gT; bool done = false;      // glosnosc przechodzi plynnie przez blok
+        const auto gAt = [&] (int i) { return gInc == 0.0f ? gT : g0 + gInc * (float) (i + 1); };
         if (source.load() == srcPlugin)
         {
             const SpinLock::ScopedTryLockType lk (plugLock);
@@ -404,7 +413,7 @@ private:
                 const int outs = jmin (plugin->getTotalNumOutputChannels(), plugBuf.getNumChannels()); const float* a = outs > 0 ? view.getReadPointer (0) : nullptr; const float* b = outs > 1 ? view.getReadPointer (1) : a;
                 if (a != nullptr) for (int i = 0; i < n; ++i)
                 {
-                    float xl = a[i], xr = b[i]; if (! std::isfinite (xl)) xl = 0.0f; if (! std::isfinite (xr)) xr = 0.0f; xl = jlimit (-4.0f, 4.0f, xl) * g; xr = jlimit (-4.0f, 4.0f, xr) * g;
+                    float xl = a[i], xr = b[i]; if (! std::isfinite (xl)) xl = 0.0f; if (! std::isfinite (xr)) xr = 0.0f; xl = jlimit (-4.0f, 4.0f, xl) * gAt (i); xr = jlimit (-4.0f, 4.0f, xr) * gAt (i);
                     if (r != nullptr) { l[i] += xl; r[i] += xr; } else l[i] += 0.5f * (xl + xr);
                 }
                 done = true;
@@ -414,7 +423,7 @@ private:
         {
             dsp.humanize = humanize.load(); dsp.roomOn = roomOn.load(); dsp.roomPreset = 1; dsp.roomMixOverride = roomMix.load() * 0.6f; dsp.master = 0.8f;
             dsp.render (tl.data(), tr.data(), n); dsp.finish (tl.data(), tr.data(), n);
-            if (! done) for (int i = 0; i < n; ++i) { if (r != nullptr) { l[i] += tl[(size_t) i] * g; r[i] += tr[(size_t) i] * g; } else l[i] += 0.5f * (tl[(size_t) i] + tr[(size_t) i]) * g; }
+            if (! done) for (int i = 0; i < n; ++i) { const float g = gAt (i); if (r != nullptr) { l[i] += tl[(size_t) i] * g; r[i] += tr[(size_t) i] * g; } else l[i] += 0.5f * (tl[(size_t) i] + tr[(size_t) i]) * g; }
         }
     }
     void setupPlugin (AudioPluginInstance& p)
@@ -442,7 +451,7 @@ private:
     }
     void stopBuilder() { if (worker.joinable()) worker.join(); }
 
-    double fs = 48000.0, pos = 0.0; std::atomic<int> latency { 0 }; int blockCap = 512, pendingKit = -1; std::atomic<int> builtKit { -1 };
+    bool fadeOut = false; float volS = -1.0f; double fs = 48000.0, pos = 0.0; std::atomic<int> latency { 0 }; int blockCap = 512, pendingKit = -1; std::atomic<int> builtKit { -1 };
     bool wasPlaying = false, wasOn = false, allNotesOff = false; std::vector<float> tl, tr; MidiBuffer midi; int offNotes[64] {}, offCount = 0;
     SpinLock bankLock, seqLock, plugLock; std::shared_ptr<nd::Bank> pending; std::vector<std::shared_ptr<nd::Bank>> keep; std::thread worker; WaitableEvent wake;
     std::shared_ptr<MidiSeq> seq, seqPending, seqUi; bool seqDirty = false;

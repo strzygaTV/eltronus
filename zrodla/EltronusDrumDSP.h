@@ -261,7 +261,7 @@ public:
     static constexpr int kMaxVoices = 64;
     void prepare (double sr)
     {
-        fs = sr; busInit = false; envG = envP = 0.0f; room.prepare (sr); bankCache.fill (nullptr); setKit (kit); roomDirty = true; for (auto& v : voices) v.active = false; counter = 0;
+        fs = sr; fresh = true; busInit = false; envG = envP = 0.0f; room.prepare (sr); bankCache.fill (nullptr); setKit (kit); roomDirty = true; for (auto& v : voices) v.active = false; counter = 0;
         bufL.assign (4096, 0.0f); bufR.assign (4096, 0.0f);
     }
     void setKit (int k) { kit = std::max (0, std::min (nd::kNumKits - 1, k)); }
@@ -343,14 +343,16 @@ public:
             L[i] = sl * master; R[i] = sr * master;
         }
         // Pogloss jest najdrozsza czescia automatu: nie liczymy go, gdy miks = 0 albo gdy od sekundy nic nie gra i pogloss wybrzmial (ponizej -120 dB).
-        const bool dryOnly = roomMixOverride == 0.0f; float inPk = 0.0f; for (int i = 0; i < n; ++i) inPk = std::max (inPk, std::max (std::abs (L[i]), std::abs (R[i])));
+        const float mixNow = roomOn ? roomMixOverride : 0.0f; const bool dryOnly = mixNow == 0.0f;                     // wylaczony pokoj = miks schodzi plynnie do zera i po sekundzie pogloss zasypia (bez uciecia ogona)
+        float inPk = 0.0f; for (int i = 0; i < n; ++i) inPk = std::max (inPk, std::max (std::abs (L[i]), std::abs (R[i])));
+        if (fresh) { fresh = false; if (! roomOn) { dryN = (int) fs; wasDry = true; } }                          // start z wylaczonym pokojem: od razu spi, nic nie liczy
         if (dryOnly) { if (dryN < (int) fs) dryN += n; } else dryN = 0;
         const bool sleepDry = dryN >= (int) fs; if (sleepDry && ! wasDry) room.reset(); wasDry = sleepDry;       // sekunda zapasu: galka miksu ma czas dojsc do zera
         if (inPk > 1.0e-6f) quietN = 0;
-        if (roomOn && ! sleepDry && quietN < (int) fs)
+        if (! sleepDry && quietN < (int) fs)
         {
             int roomSafe = roomPreset; if (roomSafe < 0) roomSafe = 0; if (roomSafe > nr::kNumPresets - 1) roomSafe = nr::kNumPresets - 1; float p[nr::pCount]; std::memcpy (p, nr::kPresets[roomSafe].v, sizeof (p));
-            if (roomMixOverride >= 0.0f) { p[nr::pMix] = roomMixOverride; }
+            if (mixNow >= 0.0f) { p[nr::pMix] = mixNow; }
             p[nr::pDecay] = std::max (0.2f, std::min (4.0f, p[nr::pDecay] * roomTime)); room.setParams (p); room.process (L, R, n);
             float outPk = 0.0f; for (int i = 0; i < n; ++i) outPk = std::max (outPk, std::max (std::abs (L[i]), std::abs (R[i]))); if (outPk > 1.0e-6f) quietN = 0; else quietN += n;
         }
@@ -374,10 +376,10 @@ public:
     }
     bool anyActive() const { for (auto& v : voices) if (v.active) return true; return false; }
     bool roomAsleep() const { return ! roomOn || wasDry || quietN >= (int) fs; }                    // (testy)
-    void reset() { for (auto& v : voices) v.active = false; room.reset(); quietN = dryN = 0; wasDry = false; }
+    void reset() { for (auto& v : voices) v.active = false; room.reset(); quietN = dryN = 0; wasDry = false; fresh = true; }
     nr::RoomDSP room;
 private:
-    double fs = 44100.0; int kit = 0; Voice voices[kMaxVoices]; int counter = 0; int quietN = 0, dryN = 0; bool wasDry = false; uint32_t rngS = 12345; bool roomDirty = false;
+    double fs = 44100.0; int kit = 0; Voice voices[kMaxVoices]; int counter = 0; int quietN = 0, dryN = 0; bool wasDry = false, fresh = true; uint32_t rngS = 12345; bool roomDirty = false;
     std::array<std::shared_ptr<Bank>, 8> bankCache; std::vector<float> bufL, bufR;
 };
 } // namespace nd

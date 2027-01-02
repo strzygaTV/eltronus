@@ -76,7 +76,7 @@ public:
     }
     void reset()
     {
-        std::fill (dl.begin(), dl.end(), 0.0f); std::fill (dr.begin(), dr.end(), 0.0f); wp = 0; env = 0.0f; g = 0.0f; open = true; holdCnt = 0;
+        std::fill (dl.begin(), dl.end(), 0.0f); std::fill (dr.begin(), dr.end(), 0.0f); wp = 0; env = 0.0f; g = 0.0f; open = true; holdCnt = 0; snap = true; fadeLeft = 0;
         for (auto& f : hp) f.reset(); for (auto& f : lp) f.reset();
     }
     double rate() const { return fs; }
@@ -92,15 +92,23 @@ public:
     void process (float* l, float* r, int n, const float* p)
     {
         if (dl.empty()) prepare (fs);
-        const bool on = p[pOn] >= 0.5f, expander = p[pMode] >= 0.5f, listen = p[pListen] >= 0.5f;
+        // Wlaczenie, wylaczenie, odsluch i wyprzedzenie przechodza plynnie (10 ms), glosnosc tez: bez trzasku w trakcie grania. Sama nauka progu nie rusza dzwieku.
+        const Way want { p[pOn] >= 0.5f ? (p[pListen] >= 0.5f ? 2 : 1) : 0, std::min (dlen - 1, latencyFor (p[pLook])) }; const float outG = std::pow (10.0f, p[pOut] / 20.0f);
+        if (snap) { now = was = want; outSm = outG; fadeLeft = 0; snap = false; }
+        if (want.kind == 0 && now.kind == 0 && fadeLeft == 0 && ! learning.load())                                // wylaczona: tylko pamiec wyprzedzenia, zeby wlaczenie nie zaczynalo od ciszy
+        {
+            now = want; for (int i = 0; i < n; ++i) { dl[(size_t) wp] = l[i]; dr[(size_t) wp] = r[i]; if (++wp >= dlen) wp = 0; } return;
+        }
+        const int fadeN = std::max (1, (int) (0.010 * fs)); const float outK = 1.0f - (float) std::exp (-1.0 / (0.004 * fs));
+        const bool expander = p[pMode] >= 0.5f;
         const float thr = p[pThr], range = std::min (0.0f, p[pRange]), hyst = std::max (0.0f, p[pHyst]), ratio = std::max (1.01f, p[pRatio]);
         if (p[pHp] != lastHp) { lastHp = p[pHp]; for (auto& f : hp) f.set (true, fs, lastHp); }
         if (p[pLp] != lastLp) { lastLp = p[pLp]; for (auto& f : lp) f.set (false, fs, lastLp); }
         const bool useLp = lastLp < 19900.0f;
         { const int rq = learnReq.exchange (0); if (rq > 0) { learnMax = -120.0f; learnLeft = rq; learnSkip = std::min (rq / 2, (int) (0.25 * fs)); } }   // pierwsze 250 ms pomijane: wybrzmienie tego, co grano przed kliknieciem
         const float atk = coef (p[pAttack]), rel = coef (p[pRelease]), envRel = (float) std::exp (-1.0 / (fs * 0.004));       // obwiednia szczytowa: natychmiast w gore, 4 ms w dol
-        const int holdN = (int) (std::max (0.0f, p[pHold]) * 0.001f * fs), look = std::min (dlen - 1, latencyFor (p[pLook]));
-        const float outG = std::pow (10.0f, p[pOut] / 20.0f); float pk = -120.0f, gr = 0.0f;
+        const int holdN = (int) (std::max (0.0f, p[pHold]) * 0.001f * fs);
+        float pk = -120.0f, gr = 0.0f;
         for (int i = 0; i < n; ++i)
         {
             const float xl = l[i], xr = r[i]; float sl = hp[0].run (xl), sr = hp[1].run (xr); if (useLp) { sl = lp[0].run (sl); sr = lp[1].run (sr); }
@@ -122,16 +130,31 @@ public:
                 targ = open ? 0.0f : range;
             }
             g += (targ - g) * (targ > g ? atk : rel); if (g < gr) gr = g;
-            dl[(size_t) wp] = xl; dr[(size_t) wp] = xr; int rp = wp - look; if (rp < 0) rp += dlen; if (++wp >= dlen) wp = 0;
-            const float yl = dl[(size_t) rp], yr = dr[(size_t) rp];
-            if (listen) { l[i] = sl * outG; r[i] = sr * outG; }
-            else if (on) { const float gl = std::exp (g * 0.11512925f) * outG; l[i] = yl * gl; r[i] = yr * gl; }
-            else { l[i] = yl; r[i] = yr; }
+            dl[(size_t) wp] = xl; dr[(size_t) wp] = xr; 
+            if (fadeLeft == 0 && ! (now == want))
+            {
+                if (now.kind == 0) { outSm = outG; if (learnLeft == 0) { g = 0.0f; open = true; holdCnt = holdN; } }      // wlaczenie: od otwartej
+                was = now; now = want; fadeLeft = fadeN;
+            }
+            if (outSm != outG) { outSm += (outG - outSm) * outK; if (std::abs (outSm - outG) < 1.0e-5f) outSm = outG; }
+            const float gl = std::exp (g * 0.11512925f) * outSm;
+            auto take = [&] (const Way& w, float& a, float& b)
+            {
+                if (w.kind == 0) { a = xl; b = xr; return; }
+                if (w.kind == 2) { a = sl * outSm; b = sr * outSm; return; }
+                int rp = wp - w.look; if (rp < 0) rp += dlen; a = dl[(size_t) rp] * gl; b = dr[(size_t) rp] * gl;
+            };
+            float yl, yr; take (now, yl, yr);
+            if (fadeLeft > 0) { float ol, orr; take (was, ol, orr); const float k = (float) --fadeLeft / (float) fadeN; yl += (ol - yl) * k; yr += (orr - yr) * k; }
+            if (++wp >= dlen) wp = 0;
+            l[i] = yl; r[i] = yr;
         }
         if (! (env < 1.0e6f) || ! (g <= 0.0f) || ! (g > -400.0f)) { env = 0.0f; g = 0.0f; for (auto& f : hp) f.reset(); for (auto& f : lp) f.reset(); }      // bledna liczba na wejsciu nie zostaje w pamieci
         if (pk > inPeakDb.load()) inPeakDb = pk; if (gr < grMinDb.load()) grMinDb = gr; lastInDb = pk; lastGrDb = gr; isOpen = open;
     }
 private:
+    struct Way { int kind, look; bool operator== (const Way& o) const { return kind == o.kind && look == o.look; } };      // kind: 0 bez bramki, 1 bramka, 2 odsluch detektora
+    Way now { 0, 0 }, was { 0, 0 }; int fadeLeft = 0; float outSm = 1.0f; bool snap = true;
     float coef (float ms) const { return 1.0f - (float) std::exp (-2.2 / (std::max (0.01f, ms) * 0.001 * fs)); }      // czas = dojscie do ok. 90 % drogi (w dB)
     double fs = 48000.0; std::vector<float> dl, dr; int dlen = 0, wp = 0, holdCnt = 0, learnLeft = 0, learnSkip = 0; float env = 0, g = 0, lastHp = -1, lastLp = -1, learnMax = -120; bool open = true; Biquad hp[2], lp[2];
 };

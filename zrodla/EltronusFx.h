@@ -125,7 +125,12 @@ public:
         for (int i = 0; i < pdCount; ++i) { s << "|" << i << ":" << (on[i].load() ? 1 : 0) << ":" << (placed[i].load() ? 1 : 0) << ":" << type[i].load() << ":"; for (int k = 0; k < kPedals[i].nKnobs; ++k) s << (k ? "," : "") << String (v[i][k].load(), 2); }
         return s;
     }
-    void fromString (const String& t)
+    void fromString (const String& t)                                // nastawy wchodza wprost: watek dzwieku nie widzi po drodze pustej deski (krotka przerwa w echu i przesterze)
+    {
+        Settings s; s.parse (t); for (int i = 0; i < pdCount; ++i) { type[i] = s.type[i].load(); for (int k = 0; k < kMaxKnobs; ++k) v[i][k] = s.v[i][k].load(); placed[i] = s.placed[i].load(); on[i] = s.on[i].load(); }
+        for (int i = 0; i < kNumPre; ++i) orderPre[i] = s.orderPre[i].load(); for (int i = 0; i < kNumPost; ++i) orderPost[i] = s.orderPost[i].load(); ++version;
+    }
+    void parse (const String& t)
     {
         resetAll(); const auto p = StringArray::fromTokens (cleanSettingsText (t), "|", ""); if (p.size() < 4) return;
         auto ord = [] (const StringArray& ids, std::atomic<int>* dst, int cnt, bool pre)             // kolejnosc: podane kostki (tylko poprawne, bez powtorzen), potem reszta grupy

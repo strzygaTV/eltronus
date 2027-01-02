@@ -20,27 +20,39 @@ enum Mode { off = 0, ampOnly = 1, fullRig = 2 };
 class Host
 {
 public:
-    // Wolane z watku audio przez elt::Engine; false = brak modelu (albo trwa wczytywanie) -> gra zwykly przedwzmacniacz
+    // Wolane z watku audio przez elt::Engine; false = brak modelu -> gra zwykly przedwzmacniacz. Gra "live"; nowy model wchodzi dopiero przez commit(),
+    // ktore silnik wola w chwili ciszy. Odczyty z okna i zapis projektu uzywaja innego zamka, wiec nie wyrzucaja modelu z toru.
     bool process (const float* in, float* out, int n)
     {
-        const SpinLock::ScopedTryLockType tl (lock);
-        if (! tl.isLocked() || model == nullptr) return false;
+        const SpinLock::ScopedTryLockType tl (run);
+        if (! tl.isLocked() || live == nullptr) return false;
         const float gi = Decibels::decibelsToGain (inDb.load (std::memory_order_relaxed));
         float go = Decibels::decibelsToGain (outDb.load (std::memory_order_relaxed));
-        if (normalize.load (std::memory_order_relaxed) && info.hasLoudness) go *= Decibels::decibelsToGain ((float) (-18.0 - info.loudnessDb));   // wyrownanie do -18 dB jak w NAM
+        if (normalize.load (std::memory_order_relaxed) && liveHasLoud) go *= Decibels::decibelsToGain ((float) (-18.0 - liveLoud));   // wyrownanie do -18 dB jak w NAM
+        if (gainSnap) { giSm = rise ? 0.0f : gi; goSm = go; gainSnap = rise = false; }
         for (int p = 0; p < n; p += kBlock)
         {
             const int k = jmin (kBlock, n - p);
-            for (int i = 0; i < k; ++i) tmp[(size_t) i] = in[p + i] * gi;
-            eltnamcore::process (*model, tmp.data(), out + p, k);
-            for (int i = 0; i < k; ++i) { const float y = out[p + i] * go; out[p + i] = std::isfinite (y) ? jlimit (-4.0f, 4.0f, y) : 0.0f; }
+            for (int i = 0; i < k; ++i) { glide (giSm, gi); tmp[(size_t) i] = in[p + i] * giSm; }
+            eltnamcore::process (*live, tmp.data(), out + p, k);
+            for (int i = 0; i < k; ++i) { glide (goSm, go); const float y = out[p + i] * goSm; out[p + i] = std::isfinite (y) ? jlimit (-4.0f, 4.0f, y) : 0.0f; }
         }
         return true;
     }
+    int askedSerial() const { return serial.load (std::memory_order_acquire); }                  // rosnie przy kazdym wczytaniu i usunieciu modelu
+    // Watek audio, w ciszy: wczytany model zaczyna grac. false = zamek zajety, sprobuj w nastepnym bloku
+    bool commit()
+    {
+        const SpinLock::ScopedTryLockType a (lock); if (! a.isLocked()) return false;
+        const SpinLock::ScopedTryLockType b (run); if (! b.isLocked()) return false;
+        swapIn(); return true;
+    }
     void prepare (double sr)
     {
-        std::shared_ptr<eltnamcore::Model> m; { const SpinLock::ScopedLockType sl (lock); hostSr = sr; m = model; }
-        if (m != nullptr) { const SpinLock::ScopedLockType sl (lock); eltnamcore::reset (*m, hostSr, kBlock); }
+        std::shared_ptr<eltnamcore::Model> old;
+        const SpinLock::ScopedLockType sl (lock); const SpinLock::ScopedLockType rl (run);
+        hostSr = sr; glideK = 1.0f - (float) std::exp (-1.0 / (0.012 * jmax (8000.0, sr))); old = std::move (trash); swapIn(); gainSnap = true; rise = false;
+        if (live != nullptr) eltnamcore::reset (*live, hostSr, kBlock);
     }
     // Wczytanie poza watkiem audio; false + err przy bledzie
     bool load (const File& f, String& err)
@@ -50,8 +62,8 @@ public:
         if (m == nullptr) { err = describeError (String::fromUTF8 (e.c_str())); return false; }
         double sr; { const SpinLock::ScopedLockType sl (lock); sr = hostSr; }
         eltnamcore::reset (*m, sr, kBlock);
-        std::shared_ptr<eltnamcore::Model> old;
-        { const SpinLock::ScopedLockType sl (lock); old = model; model = m; info = inf; file = f; }
+        std::shared_ptr<eltnamcore::Model> old, old2;
+        { const SpinLock::ScopedLockType sl (lock); old = std::move (model); old2 = std::move (trash); model = m; info = inf; file = f; ++serial; }
         return true;                                                                           // stary model zwalniany tutaj, nie w watku audio
     }
     // Surowy tekst bledu biblioteki -> zrozumialy komunikat (szczegol zostaje w nawiasie)
@@ -61,7 +73,8 @@ public:
         if (e.containsIgnoreCase ("parse") || e.containsIgnoreCase ("json")) return eltlang::tr ("plik jest uszkodzony albo to nie jest model .nam");
         return e;
     }
-    void clear() { std::shared_ptr<eltnamcore::Model> old; const SpinLock::ScopedLockType sl (lock); old = std::move (model); file = File(); }
+    void clear() { std::shared_ptr<eltnamcore::Model> old, old2; const SpinLock::ScopedLockType sl (lock); old = std::move (model); old2 = std::move (trash); file = File(); ++serial; }
+    void sweep() { std::shared_ptr<eltnamcore::Model> old; const SpinLock::ScopedLockType sl (lock); old = std::move (trash); }      // zwalnia model, ktory przestal grac (watek okna, nigdy audio)
     bool hasModel() const { const SpinLock::ScopedLockType sl (lock); return model != nullptr; }
     File modelFile() const { const SpinLock::ScopedLockType sl (lock); return file; }
     eltnamcore::Info modelInfo() const { const SpinLock::ScopedLockType sl (lock); return info; }
@@ -86,6 +99,13 @@ public:
     std::atomic<float> inDb { 0.0f }, outDb { 0.0f }; std::atomic<bool> normalize { true };
 private:
     static constexpr int kBlock = 512;
+    void swapIn()                                                                              // pod oboma zamkami; stary model czeka w "trash", zeby nie zwalniac pamieci w watku audio
+    {
+        if (live == model) return;
+        trash = std::move (live); live = model; liveHasLoud = info.hasLoudness; liveLoud = info.loudnessDb; gainSnap = true; rise = true;      // wejscie modelu narasta od zera: siec nie zaczyna od skoku w pol nuty
+    }
+    void glide (float& v, float to) const { if (v != to) { v += (to - v) * glideK; if (std::abs (v - to) < 1.0e-5f * to) v = to; } }
+    std::shared_ptr<eltnamcore::Model> live, trash; SpinLock run; std::atomic<int> serial { 0 }; bool liveHasLoud = false, gainSnap = true, rise = false; double liveLoud = 0.0; float giSm = 1.0f, goSm = 1.0f, glideK = 0.0017f;
     mutable SpinLock lock; std::shared_ptr<eltnamcore::Model> model; eltnamcore::Info info; File file; double hostSr = 48000.0;
     std::vector<float> tmp = std::vector<float> ((size_t) kBlock, 0.0f);
 };
@@ -137,7 +157,7 @@ public:
         normBtn.setBounds (b.removeFromTop (26)); b.removeFromTop (8); help.setBounds (b);
     }
 private:
-    void timerCallback() override { refresh(); }
+    void timerCallback() override { host.sweep(); refresh(); }
     void refresh()
     {
         if (modeBox.getSelectedId() != mode.load() + 1) modeBox.setSelectedId (mode.load() + 1, dontSendNotification);

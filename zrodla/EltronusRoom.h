@@ -129,6 +129,7 @@ public:
         }
         for (int o = 0; o < n; o += kMax) if (running.load (std::memory_order_relaxed)) part (l + o, r != nullptr ? r + o : nullptr, jmin (kMax, n - o), want);
     }
+    void park() { g = 0.0f; primeN = fadeN = 0; stage = 0; stale = true; running = false; }      // watek dzwieku: wtyczka obejscia, dawny ogon ma nie wrocic (wyczysci go service)
     bool busy() const { return stage.load() != 0; }
 
 private:

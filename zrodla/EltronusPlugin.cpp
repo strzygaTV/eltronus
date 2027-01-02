@@ -30,7 +30,7 @@
 #endif
 using namespace juce;
 #ifndef ELTRONUS_VERSION
- #define ELTRONUS_VERSION "3.0.1"
+ #define ELTRONUS_VERSION "3.0.2"
 #endif
 
 static StringArray namesOf (const char* const* arr, int n) { StringArray s; for (int i = 0; i < n; ++i) s.add (eltlang::tr (arr[i])); return s; }
@@ -80,7 +80,7 @@ public:
         : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::stereo(), true).withOutput ("Out", AudioChannelSet::stereo(), true)),
           apvts (*this, nullptr, "ELTRONUS", layout())
     {
-        engine.extPre = [this] (float* x, int n) { rack.processPre (x, n); }; engine.namStage = [this] (const float* i, float* o, int n) { return nam.process (i, o, n); }; engine.extPost = [this] (float* l, float* r, int n) { rack.processPost (l, r, n); room.process (l, r, n, isNonRealtime()); };      // ROOM: za kostkami i wtyczkami, przed korektorem i limiterem
+        engine.extPre = [this] (float* x, int n) { rack.processPre (x, n); }; engine.namStage = [this] (const float* i, float* o, int n) { return nam.process (i, o, n); }; engine.namSerial = [this] { return nam.askedSerial(); }; engine.namCommit = [this] { return nam.commit(); }; engine.extPost = [this] (float* l, float* r, int n) { rack.processPost (l, r, n); room.process (l, r, n, isNonRealtime()); };      // ROOM: za kostkami i wtyczkami, przed korektorem i limiterem
         room.attach (apvts);
         rack.trust = [] (const String& p) { eltdrums::Trusted::add (p); };
         for (int i = 0; i < 8; ++i) knob[i] = apvts.getRawParameterValue (kKnobIds[i]);
@@ -165,7 +165,15 @@ public:
     double getTailLengthSeconds() const override { return jmax (2.0, room.tailSeconds()); }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    bool hasEditor() const override { return true; }
+    // Program muzyczny pyta o to tuz przed otwarciem okna. Niektore programy przy zamykaniu tylko chowaja dawne okno i od razu prosza o nowe; JUCE odmawial,
+    // dopoki dawne istnialo, i zamiast wtyczki pokazywalo sie systemowe okno z suwakami. Dawne okno przestaje wiec byc "tym jedynym" i nowe zawsze powstaje.
+    bool hasEditor() const override
+    {
+        auto* mm = MessageManager::getInstanceWithoutCreating();
+        if (wrapperType == wrapperType_VST3 && mm != nullptr && mm->currentThreadHasLockedMessageManager())
+            if (auto* old = getActiveEditor()) const_cast<EltronusProcessor*> (this)->editorBeingDeleted (old);
+        return true;
+    }
     AudioProcessorEditor* createEditor() override;
     bool isBusesLayoutSupported (const BusesLayout& b) const override
     {
@@ -185,24 +193,51 @@ public:
         if (! (sr >= 8000.0 && sr <= 768000.0)) sr = 44100.0;
         maxBlock = jlimit (16, 32768, maxBlock);
         eltlog::add ("karta gotowa: " + String (sr) + " Hz, blok " + String (maxBlock) + ", wejsc " + String (getTotalNumInputChannels()) + ", wyjsc " + String (getTotalNumOutputChannels()));
+        if (isNonRealtime() && MessageManager::existsAndIsCurrentThread()) loadPending();      // eksport zaraz po otwarciu projektu: wtyczki VST3 i magnetofon musza byc wczytane przed pierwsza probka
         const ScopedLock sl (prepLock); const SpinLock::ScopedLockType al (audioLock); prepared = false;
         try
         {
-            engine.prepare (sr, maxBlock); lastLatencyReported = engine.latency() + engine.gateProLatency(); setLatencySamples (lastLatencyReported); nam.prepare (sr); room.prepare (sr);
-            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (lastLatencyReported); monoR.setSize (1, jmax (16, maxBlock)); wasBass = false; modeFresh = true; prepared = true;
+            engine.prepare (sr, maxBlock); lastLatencyReported = engine.latency() + engine.gateProLatency() + rack.latency(); setLatencySamples (lastLatencyReported); nam.prepare (sr); room.prepare (sr);
+            engine.setCab (cabSettings()); bass.prepare (sr, engine.latency()); drums.prepare (sr, maxBlock); multi.prepare (sr, maxBlock); for (auto* v : { &mIL, &mIR, &mDL, &mDR }) v->assign ((size_t) maxBlock, 0.0f); tab.prepare (sr); rack.prepare (sr, maxBlock); drums.latencyCompensation (lastLatencyReported); monoR.setSize (1, jmax (16, maxBlock)); swCurve.assign ((size_t) jmax (16, maxBlock), 1.0f); for (auto& d : byDry) d.assign ((size_t) jmax (16, maxBlock), 0.0f); for (auto& d : byBuf) d.assign ((size_t) kByLen, 0.0f); byG = -1.0f; wasBass = false; modeFresh = true; prepared = true;
         }
         catch (...) { prepared = false; }                                         // np. brak pamieci: cisza zamiast awarii
     }
     std::atomic<float> outPeak { 0.0f };                                       // dla miernika w oknie
     void releaseResources() override {}
     using AudioProcessor::processBlock;
-    void processBlock (AudioBuffer<float>& b, MidiBuffer&) override
+    void processBlock (AudioBuffer<float>& b, MidiBuffer&) override { block (b, false); }
+    void processBlockBypassed (AudioBuffer<float>& b, MidiBuffer&) override { block (b, true); }
+    // Obejscie z programu muzycznego: sygnal z wejscia opozniony o tyle, ile wtyczka zglasza (sciezka nie ucieka), przejscie 10 ms w obie strony, po powrocie bez dawnego echa.
+    void block (AudioBuffer<float>& b, bool bypassed)
     {
         ScopedNoDenormals nd;
-        const int n = b.getNumSamples(), inCh = getTotalNumInputChannels(), outCh = b.getNumChannels();
-        if (n <= 0 || outCh < 1) return;
+        const int n = b.getNumSamples(), outCh = b.getNumChannels(); if (n <= 0 || outCh < 1) return;
+        if (isNonRealtime()) { refreshCab(); drums.waitForKit(); }                                        // eksport szybszy niz czas rzeczywisty: automatyka kolumny i mikrofonow od razu, bez czekania na zegar okna (przed zamkiem dzwieku, jak w prepareToPlay)
         const SpinLock::ScopedTryLockType al (audioLock);
         if (! prepared || ! al.isLocked()) { b.clear(); return; }                 // karta jeszcze nie gotowa albo wlasnie sie przelacza: cisza
+        const float to = bypassed ? 0.0f : 1.0f; if (byG < 0.0f) byG = to;
+        const int lat = jlimit (0, kByLen - 1, getLatencySamples()); float* l = b.getWritePointer (0); float* r = outCh > 1 ? b.getWritePointer (1) : nullptr; const float* in2 = r != nullptr && getTotalNumInputChannels() > 1 ? r : l;
+        const int len = jmin ((int) kByLen, jmax (1024, nextPowerOfTwo (lat + 1))), mask = len - 1; byW &= mask;       // tylko tyle pamieci, ile trzeba: krotki bufor zostaje w pamieci podrecznej procesora
+        if (byG == 1.0f && to == 1.0f)
+        {
+            for (int o = jmax (0, n - len); o < n; ) { const int m = jmin (n - o, len - byW); FloatVectorOperations::copy (byBuf[0].data() + byW, l + o, m); FloatVectorOperations::copy (byBuf[1].data() + byW, in2 + o, m); byW = (byW + m) & mask; o += m; }
+            render (b); return;
+        }
+        if ((int) byDry[0].size() < n) for (auto& d : byDry) d.resize ((size_t) n);
+        for (int i = 0; i < n; ++i) { byBuf[0][byW] = l[i]; byBuf[1][byW] = in2[i]; const int q = (byW - lat) & mask; byDry[0][(size_t) i] = byBuf[0][q]; byDry[1][(size_t) i] = byBuf[1][q]; byW = (byW + 1) & mask; }
+        if (byG == 0.0f && to == 1.0f) { engine.clearState(); engine.startFade(); wasBass = false; }
+        if (byG > 0.0f || to > 0.0f)
+        {
+            render (b); const float st = 1.0f / (0.010f * (float) jmax (8000.0, getSampleRate()));
+            for (int i = 0; i < n; ++i) { byG = byG < to ? jmin (to, byG + st) : jmax (to, byG - st); l[i] = byDry[0][(size_t) i] + byG * (l[i] - byDry[0][(size_t) i]); if (r != nullptr) r[i] = byDry[1][(size_t) i] + byG * (r[i] - byDry[1][(size_t) i]); }
+            if (byG == 0.0f) room.park();
+        }
+        else { FloatVectorOperations::copy (l, byDry[0].data(), n); if (r != nullptr) FloatVectorOperations::copy (r, byDry[1].data(), n); }
+        for (int c = 2; c < outCh; ++c) b.clear (c, 0, n);
+    }
+    void render (AudioBuffer<float>& b)
+    {
+        const int n = b.getNumSamples(), inCh = getTotalNumInputChannels(), outCh = b.getNumChannels();
         auto& p = engine.p;
         p.gain = knob[0]->load(); p.bass = knob[1]->load(); p.mid = knob[2]->load(); p.treble = knob[3]->load(); p.presence = knob[4]->load();
         p.level = knob[5]->load(); p.gate = knob[6]->load(); p.tight = knob[7]->load(); p.lamp = lampParam->load(); p.lowCut = cabKnob[4]->load(); p.highCut = cabKnob[5]->load();
@@ -210,9 +245,19 @@ public:
         // GITARA / BAS i "Nowe modelowanie": najpierw stare brzmienie cichnie (6 ms), potem przelaczenie w ciszy i narastanie (12 ms) - bez trzasku
         { const bool wb = isBass(); const int wg = isNewGen() ? 1 : 0; if (modeFresh || swG <= 0.0f) { bassNow = wb; genNow = wg; } if (modeFresh) { swG = 1.0f; modeFresh = false; } swOut = wb != bassNow || wg != genNow; }
         engine.gen = genNow; engine.pedals.setGen (genNow);
+        engine.duck = nullptr;
+        if (swOut || swG < 1.0f)
+        {
+            if ((int) swCurve.size() < n) swCurve.resize ((size_t) n); const float fs = (float) jmax (8000.0, getSampleRate()), dn = 1.0f / (0.006f * fs), up = 1.0f / (0.012f * fs);
+            const int wait = swOut ? jmax (0, n - (int) std::ceil (swG / dn)) : 0;                    // duzy bufor: sciszenie na samym koncu, zeby nie bylo dluzszej dziury
+            for (int i = 0; i < n; ++i) { if (! swOut) swG = jmin (1.0f, swG + up); else if (i >= wait) swG = jmax (0.0f, swG - dn); swCurve[(size_t) i] = swG; }
+            if (swOut && swG < 1.0e-3f) { swG = 0.0f; swCurve[(size_t) n - 1] = 0.0f; }               // reszta z zaokraglen nie moze przedluzyc ciszy o caly bufor
+            engine.duck = swCurve.data();
+        }
         float* l = b.getWritePointer (0); float* r = outCh > 1 ? b.getWritePointer (1) : nullptr;
         if (r != nullptr && inCh < 2) FloatVectorOperations::copy (r, l, n);           // wejscie mono -> oba kanaly
         eltdrums::Machine::HostPos hp;
+        rack.transport (getPlayHead());
         if (wrapperType != wrapperType_Standalone) if (auto* ph = getPlayHead()) if (const auto pi = ph->getPosition())
         { hp.valid = true; hp.playing = pi->getIsPlaying(); if (const auto q = pi->getPpqPosition()) hp.ppq = *q; else hp.valid = false; if (const auto t = pi->getBpm()) hp.bpm = *t; }
         tab.process (l, r, n, hp);                                                 // tabulatura gra jak gitara wpieta do wejscia: przez kostki, wzmacniacz i kolumne
@@ -237,16 +282,10 @@ public:
             bass.process (l, r2, n); engine.postStage (l, r, n);
         }
         else { if (wasBass) { wasBass = false; engine.clearState(); engine.startFade(); } engine.process (l, r, n); }
-        if (swOut || swG < 1.0f)
-        {
-            const float fs = (float) jmax (8000.0, getSampleRate()), dn = 1.0f / (0.006f * fs), up = 1.0f / (0.012f * fs);
-            const int wait = swOut ? jmax (0, n - (int) std::ceil (swG / dn)) : 0;                    // duzy bufor: sciszenie na samym koncu, zeby nie bylo dluzszej dziury
-            for (int i = 0; i < n; ++i) { if (! swOut) swG = jmin (1.0f, swG + up); else if (i >= wait) swG = jmax (0.0f, swG - dn); l[i] *= swG; if (r != nullptr) r[i] *= swG; }
-            if (swOut && swG < 1.0e-3f) swG = 0.0f;                                                   // reszta z zaokraglen nie moze przedluzyc ciszy o caly bufor
-        }
-        const bool mOn = (int) mIL.size() >= n && (multi.playing.load (std::memory_order_relaxed) || multi.recording.load (std::memory_order_relaxed));
+        if (engine.duck != nullptr) { FloatVectorOperations::multiply (l, swCurve.data(), n); if (r != nullptr) FloatVectorOperations::multiply (r, swCurve.data(), n); engine.duck = nullptr; }      // takze calosc: przy GITARA / BAS kostki zaczynaja od zera
+        const bool mOn = (int) mIL.size() >= n && (multi.playing.load (std::memory_order_relaxed) || multi.recording.load (std::memory_order_relaxed) || multi.ending());
         if (mOn) { FloatVectorOperations::copy (mIL.data(), l, n); FloatVectorOperations::copy (mIR.data(), r != nullptr ? r : l, n); }     // wyjscie wzmacniacza (bez perkusji) - zrodlo nagrania gitary i basu
-        if (drums.on.load (std::memory_order_relaxed))                           // automat perkusyjny: dokladany za wzmacniaczem (bebny nie ida przez piec)
+        if (drums.on.load (std::memory_order_relaxed) || drums.ending())                           // automat perkusyjny: dokladany za wzmacniaczem (bebny nie ida przez piec)
         {
             drums.process (l, r, n, hp);
             for (int i = 0; i < n; ++i) { l[i] = jlimit (-1.5f, 1.5f, l[i]); if (r != nullptr) r[i] = jlimit (-1.5f, 1.5f, r[i]); }
@@ -341,7 +380,7 @@ public:
         // Zapis moze pochodzic z projektu z innego komputera albo uszkodzonego: przyjmujemy tylko rozsadny rozmiar i poprawny tekst (UTF-8).
         if (data == nullptr || size <= 8 || size > 4 * 1024 * 1024) return;
         if (! CharPointer_UTF8::isValidString ((const char*) data + 8, size - 8)) return;
-        if (auto x = getXmlFromBinary (data, size)) setStateXml (*x);
+        if (auto x = getXmlFromBinary (data, size)) { setStateXml (*x); if (isNonRealtime() && MessageManager::existsAndIsCurrentThread()) loadPending(); }
     }
     // project = false: preset albo A/B, czyli samo brzmienie. Perkusja, tabulatura, magnetofon i wtyczki VST3 zostaja wtedy nietkniete.
     void setStateXml (const XmlElement& x, bool project = true)
@@ -388,20 +427,23 @@ public:
     std::unique_ptr<XmlElement> stateXml() { std::unique_ptr<XmlElement> x (apvts.copyState().createXml()); x->setAttribute ("ir", irPath); saveIrLevel (*x); x->setAttribute ("program", currentProgram); x->setAttribute ("programs", elt::kNumPresets); x->setAttribute ("micMove", micsToString()); x->setAttribute ("eq", engine.eq.toString()); x->setAttribute ("gate", engine.gateSet.toString()); x->setAttribute ("gatePro", engine.gateProToString()); x->setAttribute ("pedals", engine.pedals.toString()); x->setAttribute ("mics", micMask.load()); saveNam (*x); return x; }
 private:
 public:
+    void loadProjectPending() { if (multi.statePending && ! multi.isRecording()) { multi.statePending = false; if (multi.stateName.isNotEmpty() && eltmulti::Multitrack::projectNames().contains (eltmulti::Multitrack::cleanName (multi.stateName))) { String e; multi.loadProject (multi.stateName, e); } } }
+    void loadPending() { loadProjectPending(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); }      // watek wiadomosci
     void multiTimer()
     {
         multi.service();
-        if (multi.statePending && ! multi.isRecording()) { multi.statePending = false; if (multi.stateName.isNotEmpty() && eltmulti::Multitrack::projectNames().contains (eltmulti::Multitrack::cleanName (multi.stateName))) { String e; multi.loadProject (multi.stateName, e); } }
+        loadProjectPending();
         if (++multiTick >= 100) { multiTick = 0; if (multi.dirty.load() && ! multi.isRecording()) { String e; multi.saveProject (e); } }      // samoczynny zapis co ok. 5 s
     }
 private:
-    void timerCallback() override { multiTimer(); refreshCab(); { const int want = engine.latency() + engine.gateProLatency(); if (want != lastLatencyReported) { lastLatencyReported = want; drums.latencyCompensation (want); setLatencySamples (want); } } room.service(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
+    void timerCallback() override { multiTimer(); refreshCab(); { const int want = engine.latency() + engine.gateProLatency() + rack.latency(); if (want != lastLatencyReported) { lastLatencyReported = want; drums.latencyCompensation (want); setLatencySamples (want); } } room.service(); if (drums.savedPluginPending) drums.loadSavedPlugin(); if (rack.pending) rack.loadSaved(); if (armTicks > 0 && --armTicks == 0) eltlog::disarm(); }
 public:
     bool safeStart = false; int armTicks = 0;                                  // tryb bezpieczny po awarii; znacznik "ryzykowna operacja" znika po 10 s spokojnej pracy
     void armRisk (const String& why, int ticks = 200) { eltlog::arm (why); armTicks = ticks; }
 private:
     std::atomic<float>* knob[8] {}; std::atomic<float>* cabKnob[6] {}; std::atomic<float>* model {}, * boost {}, * cab {}, * mic1 {}, * mic2 {};
-    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = 5.0f; std::atomic<bool> wahSync { false }; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false; bool modeFresh = true, bassNow = false, swOut = false; int genNow = 1; float swG = 1.0f;
+    std::atomic<float>* bKnob[10] {}; std::atomic<float>* wahParam {}; float lastWah = 5.0f; std::atomic<bool> wahSync { false }; std::atomic<float>* genParam {}; std::atomic<float>* lampParam {}; std::atomic<float>* bassMode {}, * bHead {}, * bCab {}; AudioBuffer<float> monoR; bool wasBass = false; bool modeFresh = true, bassNow = false, swOut = false; int genNow = 1; float swG = 1.0f; std::vector<float> swCurve, byDry[2], byBuf[2]; static constexpr int kByLen = 65536; int byW = 0; float byG = -1.0f;      // obejscie (bypass)
+    
     CriticalSection prepLock; SpinLock audioLock; std::atomic<bool> prepared { false }; bool forceCab = false;
 };
 
